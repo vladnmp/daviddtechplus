@@ -39,12 +39,13 @@ test('/lab-chart replay hides the later candles, Next walks forward, the end goe
   expect(start).toMatch(/^Bar replay from 2026-11-16 \d\d:00 UTC: 10 later candles hidden\./)
 
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await pane.find({ type: 'Text', text: /^REPLAY/ }))?.text).toMatch(/^REPLAY .+ · 10 candles hidden · what comes next\?$/)
-  // The live price would give it away.
-  expect((await pane.find({ type: 'Text', text: /^BTC-PERP/ }))?.text).not.toContain('97,123')
+  expect((await pane.find({ type: 'Text', text: /candles are hidden/ }))?.text).toMatch(/^It is .+ UTC\. 10 candles are hidden\. What comes next\?$/)
+  // The live price would give it away: the header says practice, no price.
+  expect(await pane.find({ type: 'Text', text: 'BTC practice' })).toBeTruthy()
+  expect(await pane.find({ type: 'Text', text: /97,123/ })).toBeFalsy()
   expect(await pane.find({ type: 'Button', key: 'replay' })).toBeFalsy()
   await pane.press({ key: 'replay-next' })
-  expect((await pane.find({ type: 'Text', text: /^REPLAY/ }))?.text).toMatch(/· 9 candles hidden/)
+  expect((await pane.find({ type: 'Text', text: /candles are hidden/ }))?.text).toMatch(/ 9 candles are hidden/)
   await pane.unmount()
 
   expect((await $.command.run(typed('lab-chart', 'next 3'))).text).toMatch(/^Replay at .+ UTC, close [\d,.]+; 6 candles still hidden\.$/)

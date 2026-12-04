@@ -83,7 +83,7 @@ test('/lab tour off stops it, and the /lab menu offers it', async ($, on) => {
   mock.clock(on, { now: NOW })
   memStore(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run(typed('lab', ''))).text).toMatch(/\/lab tour: a 2-minute guided try-out/)
+  expect((await $.command.run(typed('lab', ''))).text).toMatch(/\/lab tour shows you around in 2 minutes/)
   await $.command.run(typed('lab', 'tour'))
   expect((await $.command.run(typed('lab', 'tour off'))).text).toBe('Tour off. /lab tour starts it again.')
   expect((await $.command.run(typed('lab-chart', 'ETH 1h'))).text).not.toMatch(/Tour/)

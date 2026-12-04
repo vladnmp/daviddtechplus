@@ -34,10 +34,20 @@ export type DeskInput = {
   ghost?: Ghost | null
   /** The desk's live chart (not a save, a card, a replay or a chart scrolled back): a soft pulse at the last close. */
   live?: boolean
+  /** Drawing width (default W): the desktop pane passes its own, so the chart fills it. */
+  width?: number
+  /** Height of the price pane (default PRICE_H). */
+  priceH?: number
+  /** Height of each pane under the price, px; the default 96. */
+  lowerH?: number
+  /** Leave the coin and interval out of the corner: the desktop pane names them above the chart. */
+  bare?: boolean
+  /** Fill the frame it sits in, stretched to it: the desktop pane's frame is as wide as the pane. */
+  fluid?: boolean
 }
 
 const THEMES = {
-  dark: { panel: '#16181c', grid: '#262a31', text: '#9198a1', bright: '#d1d4dc', cross: '#9198a1' },
+  dark: { panel: '#16181c', grid: '#23272e', text: '#9198a1', bright: '#d1d4dc', cross: '#9198a1' },
   light: { panel: '#fafafa', grid: '#e9ecf0', text: '#6b7280', bright: '#1f2937', cross: '#6b7280' },
 } as const
 
@@ -48,18 +58,32 @@ export const INKS = {
 } as const
 
 export const W = 720
-const LEGEND = 24
+const LEGEND = 28
 const PRICE_H = 300
-const LOWER_H = 92
-const TIME_H = 22
-const SCALE = 64
+const LOWER_H = 96
+const TIME_H = 26
+/** The price scale's least width; a long price widens it. */
+const SCALE_MIN = 72
 /** Units per candle at the default zoom; DeskInput.pitch changes it. */
 export const DEFAULT_PITCH = 8
-const CH = 6.6 // one 11px monospace character
+/** The chart's words and numbers: a plain sans, big enough to read without leaning in. */
+const FS = 13
+const CH = 7.4 // about one character at FS
+/** Small labels: Fibonacci levels, pins, shaded spans, the range's name. */
+const FS_S = 11.5
+const CH_S = 6.6
+const SANS = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
 export const MAX_SVG = 131_072
 
-export function svgHeight(lower: number): number {
-  return LEGEND + PRICE_H + LOWER_H * lower + TIME_H
+export function svgHeight(lower: number, priceH = PRICE_H, lowerH = LOWER_H): number {
+  return LEGEND + priceH + lowerH * lower + TIME_H
+}
+
+/** Units per candle that suit a chart this wide: about 9, between 50 and 130 candles across. */
+export function autoPitch(width: number): number {
+  const plot = Math.max(100, width - SCALE_MIN - 4)
+  const n = Math.max(50, Math.min(130, plot / 9))
+  return Math.round((plot / n) * 10) / 10
 }
 
 function hex(c: number): string {
@@ -135,7 +159,7 @@ function areaOf(a: readonly (number | null)[], b: readonly (number | null)[], X:
 
 type Pane = { study: Study; y0: number; lo: number; hi: number; Y: (v: number) => number; labels: { v: number; text: string }[] }
 
-function lowerPane(study: Study, y0: number): Pane {
+function lowerPane(study: Study, y0: number, paneH = LOWER_H): Pane {
   let lo = Infinity
   let hi = -Infinity
   for (const s of study.series) for (const v of s.values) if (v !== null && Number.isFinite(v)) {
@@ -169,8 +193,8 @@ function lowerPane(study: Study, y0: number): Pane {
     const step = (ticks[1] ?? 0) - (ticks[0] ?? 0) || Math.abs(ticks[0] ?? 1)
     labels = ticks.map(v => ({ v, text: study.kind === 'obv' ? fmtCompact(v) : fmtTick(v, step) }))
   }
-  const top = y0 + 18
-  const h = LOWER_H - 24
+  const top = y0 + 22
+  const h = paneH - 30
   const Y = (v: number) => top + ((hi - v) / (hi - lo)) * h
   return { study, y0, lo, hi, Y, labels }
 }
@@ -179,11 +203,22 @@ export type SvgDetail = 'full' | 'no-hover-values' | 'no-hover'
 
 /** The chart as an SVG document; falls back to less hover detail to stay under the frame's size limit. */
 export function deskSvg(input: DeskInput, interval: string, coin: string, fanLabel: string | null): string {
-  for (const detail of ['full', 'no-hover-values', 'no-hover'] as const) {
-    const svg = deskSvgAt(input, interval, coin, fanLabel, detail)
+  // The desktop's pane-wide chart first shows fewer, wider candles, so hovering still gives every value.
+  // Less detail comes only after that, on the widest candles tried, so the fewest candles carry it.
+  const p0 = input.pitch ?? DEFAULT_PITCH
+  let widest = input
+  for (const k of input.fluid ? [1, 1.2, 1.45, 1.75, 2.1, 2.5, 3] : [1]) {
+    const pitch = Math.round(p0 * k * 10) / 10
+    if (k > 1 && ((input.width ?? W) / pitch < 60 || pitch > 40)) break
+    widest = k === 1 ? input : { ...input, pitch }
+    const svg = deskSvgAt(widest, interval, coin, fanLabel, 'full')
+    if (svg.length <= 110_000) return svg
+  }
+  for (const detail of ['no-hover-values', 'no-hover'] as const) {
+    const svg = deskSvgAt(widest, interval, coin, fanLabel, detail)
     if (svg.length <= (detail === 'no-hover' ? MAX_SVG : 110_000)) return svg
   }
-  return deskSvgAt({ ...input, studies: [] }, interval, coin, fanLabel, 'no-hover')
+  return deskSvgAt({ ...widest, studies: [] }, interval, coin, fanLabel, 'no-hover')
 }
 
 export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanLabel: string | null, detail: SvgDetail): string {
@@ -191,18 +226,25 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   const isCb = pal === PALETTES.colorblind
   const inks = isCb ? INKS.colorblind : INKS.classic
   const th = THEMES[input.theme ?? 'dark']
-  const PITCH = Math.max(2, Math.min(24, input.pitch ?? DEFAULT_PITCH))
+  const PITCH = Math.max(2, Math.min(40, input.pitch ?? DEFAULT_PITCH))
   const BODY = Math.max(1, Math.round(PITCH * 0.7 * 10) / 10)
   const studies = input.studies ?? []
   const lowers = studies.filter(s => s.pane === 'lower').slice(0, 2)
   const prices = studies.filter(s => s.pane === 'price')
-  const H = svgHeight(lowers.length)
-  const plotRight = W - SCALE
+  const VW = Math.max(280, Math.round(input.width ?? W))
+  const PH = Math.max(160, Math.round(input.priceH ?? PRICE_H))
+  const LH = Math.max(70, Math.round(input.lowerH ?? LOWER_H))
+  const H = svgHeight(lowers.length, PH, LH)
+  // The scale fits the longest price it shows.
+  let topPrice = 0
+  for (const c of input.candles.slice(-300)) topPrice = Math.max(topPrice, c.h)
+  const SCALE = Math.max(SCALE_MIN, Math.ceil(Math.max(fmtPrice(topPrice).length, fmtPrice(input.candles.at(-1)?.c ?? 0).length) * CH + 18))
+  const plotRight = VW - SCALE
   const hasFan = input.fan !== null && input.candles.length > 0
   const ghost = !hasFan && input.ghost && input.candles[input.ghost.anchor] ? input.ghost : null
   // Paths ahead keep the candles' own spacing, so ten candles ahead look ten candles long.
   const ghostAhead = ghost ? ghost.median.length - (input.candles.length - 1 - ghost.anchor) : 0
-  const fanW = hasFan ? Math.round(plotRight * 0.22) : ghost && ghostAhead > 0 ? Math.min(Math.round(plotRight * 0.3), Math.max(100, ghostAhead * PITCH + 14)) : 0
+  const fanW = hasFan ? Math.max(Math.round(plotRight * 0.22), Math.min(160, Math.round(plotRight * 0.3))) : ghost && ghostAhead > 0 ? Math.min(Math.round(plotRight * 0.3), Math.max(100, ghostAhead * PITCH + 14)) : 0
   const plotW = plotRight - fanW
   const n = Math.max(1, Math.floor(plotW / PITCH))
   const candles = input.candles.slice(-n)
@@ -210,8 +252,8 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   // Compare: the other coin from its anchor candle, as a % line in its own ink.
   const cmp = input.compare ? compareStudy(input.compare.coin, input.candles, input.compare.candles, input.compare.from) : null
   const shownPrices = [...prices, ...(cmp ? [cmp] : [])].map(cut)
-  /** Where the legend's last row ends (rows at 16 + 14k): marks keep their labels below it. */
-  const legendBottom = 16 + 14 * shownPrices.length + 5
+  /** Where the legend's last row ends (rows at 19 + 18k): marks keep their labels below it. */
+  const legendBottom = 19 + 18 * shownPrices.length + 6
   const cmpShown = shownPrices.find(s => s.pctOf !== undefined)
   const shownLowers = lowers.map(cut)
   const last = candles[candles.length - 1]
@@ -219,7 +261,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   const down = hex(pal.down)
   const fanInk = hex(pal.fan)
 
-  // Scale on candles and the fan only: a long average far away never squashes the candles.
+  // Scale on the candles and the fan first; lines and levels near them widen it below. A long average far away never squashes the candles.
   let lo = Infinity
   let hi = -Infinity
   for (const c of candles) {
@@ -242,9 +284,18 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     lo = Math.min(lo, v)
     hi = Math.max(hi, v)
   }
-  // A level or zone near the candles widens the scale to show it; one far away stays off the chart.
+  // A level, zone or price line near the candles widens the scale to show it; one far away stays off the chart.
   if (Number.isFinite(lo)) {
     const reach = (hi - lo) * 0.3
+    const [lo0, hi0] = [lo, hi]
+    for (const s of shownPrices) {
+      if (s.pctOf !== undefined) continue
+      for (const se of s.series) for (const v of se.values) {
+        if (v === null || !Number.isFinite(v) || v < lo0 - reach || v > hi0 + reach) continue
+        lo = Math.min(lo, v)
+        hi = Math.max(hi, v)
+      }
+    }
     for (const m of input.marks ?? []) {
       if (m.kind === 'note' || m.kind === 'pin' || m.kind === 'span') continue
       for (const p of [m.price, m.price2 ?? m.price]) if (p >= lo - reach && p <= hi + reach) {
@@ -265,8 +316,8 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   lo -= pad
   hi += pad
   const pTop = LEGEND
-  const pBot = LEGEND + PRICE_H
-  const Y = (p: number) => pTop + ((hi - p) / (hi - lo)) * PRICE_H
+  const pBot = LEGEND + PH
+  const Y = (p: number) => pTop + ((hi - p) / (hi - lo)) * PH
   const x0 = plotW - candles.length * PITCH
   const X = (i: number) => x0 + i * PITCH + PITCH / 2
   const bottom = H - TIME_H
@@ -303,37 +354,48 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   }
 
   const out: string[] = []
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11">`)
+  // Fluid: as wide and tall as the frame, stretched to it; the pane draws it at about this size, so nothing looks stretched.
+  const box = input.fluid ? 'width="100%" height="100%" preserveAspectRatio="none"' : `width="${VW}" height="${H}"`
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${H}" ${box} font-family="${SANS}" font-size="${FS}">`)
   out.push(
-    `<style>.g{stroke:${th.grid};stroke-width:1}.t{fill:${th.text}}.b{fill:${th.bright}}.k{fill:${th.panel};fill-opacity:.72}` +
-      `.h{display:none;pointer-events:none}.c:hover .h{display:inline}.c:hover~.def{display:none}.def{pointer-events:none}` +
-      `.x{stroke:${th.cross};stroke-dasharray:3 3}.hit{fill:transparent}.u{fill:${up};stroke:${up}}.d{fill:${down};stroke:${down}}` +
+    `<style>text{font-variant-numeric:tabular-nums}.g{stroke:${th.grid};stroke-width:1}.t{fill:${th.text}}.b{fill:${th.bright}}.k{fill:${th.panel};fill-opacity:.86}` +
+      `.h{display:none;pointer-events:none}.c:hover .h{display:inline}.c:hover~.def{display:none}.def{pointer-events:none}svg:has(.c:hover) .ta{opacity:.2}` +
+      `.x{fill:none;stroke:${th.cross};stroke-dasharray:3 3}.hit{fill:transparent}.u{fill:${up};stroke:${up}}.d{fill:${down};stroke:${down}}` +
+      `.xb{fill:${th.bright}}.xf{fill:${th.panel};font-weight:600}.m{text-anchor:middle}.ut{fill:${up}}.dt{fill:${down}}` +
       `.ln{fill:none;stroke-width:1.5;stroke-linejoin:round}</style>`,
   )
-  out.push(`<clipPath id="pp"><rect x="0" y="${pTop}" width="${plotRight}" height="${PRICE_H}"/></clipPath>`)
-  out.push(`<rect width="${W}" height="${H}" rx="8" fill="${th.panel}"/>`)
+  out.push(`<clipPath id="pp"><rect x="0" y="${pTop}" width="${plotRight}" height="${PH}"/></clipPath>`)
+  out.push(`<rect width="${VW}" height="${H}" rx="8" fill="${th.panel}"/>`)
 
   // Grid: round prices across, round times down.
-  const ticks = niceTicks(lo, hi, 5)
+  const ticks = niceTicks(lo, hi, Math.max(5, Math.min(9, Math.round(PH / 48))))
   const tickStep = ticks.length > 1 ? (ticks[1] as number) - (ticks[0] as number) : Math.abs(hi - lo) || 1
   for (const p of ticks) {
+    // A price too close to the chart's top or bottom edge would be cut by the pane under it: left out.
+    if (Y(p) < pTop + 8 || Y(p) > pBot - 7) continue
+    // Nor where the last price's tag sits on the scale.
+    if (last && Math.abs(Y(p) - Y(last.c)) < 17) {
+      out.push(`<line class="g" x1="0" x2="${plotRight}" y1="${f1(Y(p))}" y2="${f1(Y(p))}"/>`)
+      continue
+    }
     const y = f1(Y(p))
-    out.push(`<line class="g" x1="0" x2="${plotRight}" y1="${y}" y2="${y}"/><text class="t" x="${plotRight + 6}" y="${f1(Y(p) + 4)}">${esc(fmtTick(p, tickStep))}</text>`)
+    out.push(`<line class="g" x1="0" x2="${plotRight}" y1="${y}" y2="${y}"/><text class="t" x="${plotRight + 8}" y="${f1(Y(p) + 4.5)}">${esc(fmtTick(p, tickStep))}</text>`)
   }
-  const tt = timeTicks(candles)
+  const tt = timeTicks(candles, Math.max(5, Math.min(12, Math.floor((VW - 80) / 70))))
   for (const { i, isDay } of tt) {
     const x = f1(X(i))
     const c = candles[i] as Candle
-    out.push(`<line class="g" x1="${x}" x2="${x}" y1="${pTop}" y2="${bottom}" stroke-opacity=".6"/>`)
-    out.push(`<text class="${isDay ? 'b' : 't'}" x="${x}" y="${H - 7}" text-anchor="middle">${esc(tickLabel(c.t, interval, isDay))}</text>`)
+    out.push(`<line class="g" x1="${x}" x2="${x}" y1="${pTop}" y2="${bottom}" stroke-opacity=".5"/>`)
+    // Faded while a candle is hovered, so the hovered time's tag reads alone, as on TradingView.
+    out.push(`<text class="${isDay ? 'b' : 't'} ta" x="${x}" y="${H - 9}" text-anchor="middle">${esc(tickLabel(c.t, interval, isDay))}</text>`)
   }
-  out.push(`<line class="g" x1="${plotRight}" x2="${plotRight}" y1="0" y2="${bottom}"/><line class="g" x1="0" x2="${W}" y1="${bottom}" y2="${bottom}"/>`)
+  out.push(`<line class="g" x1="${plotRight}" x2="${plotRight}" y1="0" y2="${bottom}"/><line class="g" x1="0" x2="${VW}" y1="${bottom}" y2="${bottom}"/>`)
 
   // Volume along the bottom of the price pane.
   let vmax = 0
   for (const c of candles) vmax = Math.max(vmax, c.v)
   if (vmax > 0) {
-    const vh = PRICE_H * 0.16
+    const vh = PH * 0.16
     const ups: string[] = []
     const downs: string[] = []
     candles.forEach((c, i) => {
@@ -361,7 +423,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     const x2 = X(i2) + PITCH / 2
     const sc = m.ink ?? inks[2]
     out.push(`<rect x="${f1(x1)}" y="${pTop}" width="${f1(Math.max(1, x2 - x1))}" height="${f1(pBot - pTop)}" fill="${sc}" fill-opacity="${isLight ? '.07' : '.09'}"/>`)
-    if (m.label) out.push(`<text class="t" x="${f1(x1 + 4)}" y="${f1(pBot - 6)}" fill="${sc}" font-size="10">${esc(m.label)}</text>`)
+    if (m.label) out.push(`<text class="t" x="${f1(x1 + 4)}" y="${f1(pBot - 6)}" fill="${sc}" font-size="${FS_S}">${esc(m.label)}</text>`)
   }
   for (const m of marks) if (m.kind === 'zone') {
     const y1 = Y(m.price2 ?? m.price)
@@ -369,7 +431,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     const zc = inks[1]
     out.push(`<rect x="0" y="${f1(y1)}" width="${markEnd}" height="${f1(Math.max(1, y2 - y1))}" fill="${zc}" fill-opacity="${isLight ? '.08' : '.1'}"/>`)
     out.push(`<path d="M0 ${f1(y1)}H${markEnd}M0 ${f1(y2)}H${markEnd}" stroke="${zc}" stroke-opacity=".35"/>`)
-    out.push(`<text class="b" x="6" y="${f1(y1 + 12)}" fill-opacity=".85">${esc(`${m.label ? m.label + ' ' : ''}${fmtMark(m.price)}–${fmtMark(m.price2 ?? m.price)}`)}</text>`)
+    out.push(`<text class="b" x="6" y="${f1(y1 + 15)}" fill-opacity=".85">${esc(`${m.label ? m.label + ' ' : ''}${fmtMark(m.price)}–${fmtMark(m.price2 ?? m.price)}`)}</text>`)
   }
   out.push('</g>')
 
@@ -420,8 +482,15 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     // The whole label, smaller when the zone is narrow; just the horizon when even that does not fit.
     const fanText = fanLabel ? `DaviddTech+ · ${fanLabel}` : 'DaviddTech+ range'
     const room = fanW - 8
-    const [txt, size] = fanText.length * CH <= room ? [fanText, ''] : fanText.length * 6 <= room ? [fanText, ' font-size="10"'] : [(fanLabel ?? fanText).slice(0, Math.floor(room / 6)), ' font-size="10"']
-    out.push(`<text class="t" x="${fx + 5}" y="${pTop + 12}"${size}>${esc(txt)}</text>`)
+    // A narrow zone stacks the name over the horizon, so the range always says whose it is.
+    const stacked = fanLabel !== null && fanText.length * CH_S > room && 'DaviddTech+'.length * CH_S <= room && fanLabel.length * CH_S <= room
+    const [txt, size] = fanText.length * CH <= room ? [fanText, ''] : fanText.length * CH_S <= room ? [fanText, ` font-size="${FS_S}"`] : [(fanLabel ?? fanText).slice(0, Math.floor(room / CH_S)), ` font-size="${FS_S}"`]
+    // Under the indicator rows when their boxes reach over the zone, so the name is never covered.
+    const legendRight = Math.max(0, ...shownPrices.map(s => 4 + (s.label.length + 1) * CH + 16 + 24 * CH))
+    const fy = fx + 5 < legendRight ? Math.max(pTop + 15, legendBottom + 10) : pTop + 15
+    if (stacked) {
+      out.push(`<text class="t" x="${fx + 5}" y="${fy}" font-size="${FS_S}">DaviddTech+</text><text class="t" x="${fx + 5}" y="${fy + 14}" font-size="${FS_S}">${esc(fanLabel)}</text>`)
+    } else out.push(`<text class="t" x="${fx + 5}" y="${fy}"${size}>${esc(txt)}</text>`)
   }
 
   // Paths ahead (moments like now): what came after each look-alike, thin, and their middle in the layer's ink.
@@ -437,13 +506,13 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     out.push(`<polyline points="${pts(ghost.median)}" fill="none" stroke="${ink}" stroke-width="2" stroke-linejoin="round"><title>${esc(`middle of ${ghost.label}`)}</title></polyline>`)
     out.push(`<circle cx="${f1(x0)}" cy="${f1(Y(anchor.c))}" r="2.5" fill="${ink}"/>`)
     const room = fanW - 8
-    const txt = ghost.label.length * 6 <= room ? ghost.label : 'look-alikes'.length * 6 <= room ? 'look-alikes' : ''
+    const txt = ghost.label.length * CH_S <= room ? ghost.label : 'look-alikes'.length * CH_S <= room ? 'look-alikes' : ''
     // Just over the highest path, so the name sits on what it names.
     // When the paths reach the top of the plot, the name goes under the lowest one instead.
     const all = [...ghost.median, ...ghost.paths.flat()]
     const above = Y(anchor.c * (1 + Math.max(...all))) - 6
     const ty = above >= pTop + 12 ? above : Math.min(pBot - 4, Y(anchor.c * (1 + Math.min(...all))) + 14)
-    if (txt) out.push(`<text class="t" x="${plotW + 5}" y="${f1(ty)}" font-size="10">${esc(txt)}</text>`)
+    if (txt) out.push(`<text class="t" x="${plotW + 5}" y="${f1(ty)}" font-size="${FS_S}">${esc(txt)}</text>`)
   }
 
   // Candles: filled both ways (hollow up candles on the colorblind palette, a second cue beside the hue).
@@ -501,12 +570,12 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
       const y = Y(m.price)
       out.push(`<line x1="0" x2="${markEnd}" y1="${f1(y)}" y2="${f1(y)}" stroke="${th.bright}" stroke-opacity=".45" stroke-dasharray="6 4"/>`)
       if (m.label) {
-        const w = m.label.length * CH + 8
-        const lx = labelX(y - 15, 13, w)
-        out.push(`<rect class="k" x="${f1(lx)}" y="${f1(y - 15)}" width="${f1(w)}" height="13" rx="2"/><text class="b" x="${f1(lx + 4)}" y="${f1(y - 5)}" fill-opacity=".9">${esc(m.label)}</text>`)
+        const w = m.label.length * CH + 10
+        const lx = labelX(y - 19, 17, w)
+        out.push(`<rect class="k" x="${f1(lx)}" y="${f1(y - 19)}" width="${f1(w)}" height="17" rx="3"/><text class="b" x="${f1(lx + 5)}" y="${f1(y - 6)}" fill-opacity=".9">${esc(m.label)}</text>`)
       }
-      if (y > pTop + 9 && y < pBot - 9)
-        tags.push(`<rect x="${plotRight + 1}" y="${f1(y - 9)}" width="${SCALE - 3}" height="18" rx="3" fill="${th.bright}"/><text x="${plotRight + 6}" y="${f1(y + 4)}" fill="${th.panel}">${esc(fmtMark(m.price))}</text>`)
+      if (y > pTop + 11 && y < pBot - 11)
+        tags.push(`<rect x="${plotRight + 1}" y="${f1(y - 11)}" width="${SCALE - 3}" height="22" rx="3" fill="${th.bright}"/><text x="${plotRight + 7}" y="${f1(y + 4.5)}" font-weight="600" fill="${th.panel}">${esc(fmtMark(m.price))}</text>`)
     } else if (m.kind === 'trend' && m.t !== undefined && m.t2 !== undefined && m.price2 !== undefined && candles.length > 1) {
       // A ray through two candles, extended right like TradingView's trend line; points placed by time.
       const first = candles[0] as Candle
@@ -535,10 +604,10 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
         out.push(`<line x1="0" x2="${markEnd}" y1="${f1(y)}" y2="${f1(y)}" stroke="${gold}" stroke-opacity="${isEdge ? '.7' : '.5'}"${isEdge ? '' : ' stroke-dasharray="3 3"'}/>`)
         // Above its line on the left; on the right end where the legend sits. A soft backing keeps it readable.
         const text = `${x.r} (${fmtPrice(x.price)})`
-        const ty = y - 13 < pTop ? y + 12 : y - 4
-        const w = text.length * 6 + 6
-        const lx = labelX(ty - 9, 12, w)
-        out.push(`<rect class="k" x="${f1(lx)}" y="${f1(ty - 9)}" width="${f1(w)}" height="12" rx="2"/><text class="t" x="${f1(lx + 3)}" y="${f1(ty)}" font-size="10">${esc(text)}</text>`)
+        const ty = y - 15 < pTop ? y + 14 : y - 5
+        const w = text.length * CH_S + 8
+        const lx = labelX(ty - 11, 15, w)
+        out.push(`<rect class="k" x="${f1(lx)}" y="${f1(ty - 11)}" width="${f1(w)}" height="15" rx="2"/><text class="t" x="${f1(lx + 4)}" y="${f1(ty)}" font-size="${FS_S}">${esc(text)}</text>`)
       }
     } else if (m.kind === 'pin' && m.t !== undefined) {
       // A layer pin: an arrow under the candle pointing up, over it pointing down, or a dot at its price.
@@ -569,11 +638,11 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
       // near the price scale; it never crosses the scale or the left edge, and a thin halo keeps it clear of wicks.
       if (m.label) {
         const isBeside = ly - 9 < pTop || ly > pBot
-        const w = m.label.length * 6
+        const w = m.label.length * CH_S
         const isLeft = isBeside && x + 7 + w > plotRight
         const tx = isBeside ? (isLeft ? x - 7 : x + 7) : Math.min(plotRight - w / 2 - 2, Math.max(w / 2 + 2, x))
         const anchor = isBeside ? (isLeft ? 'end' : 'start') : 'middle'
-        out.push(`<text class="t" x="${f1(tx)}" y="${f1(isBeside ? py + 3.5 : ly)}" fill="${pc}" font-size="10" text-anchor="${anchor}" stroke="${th.panel}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${esc(m.label)}</text>`)
+        out.push(`<text class="t" x="${f1(tx)}" y="${f1(isBeside ? py + 3.5 : ly)}" fill="${pc}" font-size="${FS_S}" text-anchor="${anchor}" stroke="${th.panel}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${esc(m.label)}</text>`)
       }
     } else if (m.kind === 'note' && m.t !== undefined) {
       const i = candles.findIndex(c => c.t === m.t)
@@ -582,9 +651,9 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
       const x = X(i)
       const y = Y(c.h) - 6
       out.push(`<path d="M${f1(x - 4)} ${f1(y - 7)}h8l-4 6Z" fill="${th.bright}"/>`)
-      const w = m.label.length * CH + 8
+      const w = m.label.length * CH + 10
       const lx = Math.max(2, Math.min(plotW - w - 2, x - w / 2))
-      out.push(`<rect x="${f1(lx)}" y="${f1(y - 24)}" width="${f1(w)}" height="15" rx="3" fill="${th.bright}"/><text x="${f1(lx + 4)}" y="${f1(y - 13)}" fill="${th.panel}">${esc(m.label)}</text>`)
+      out.push(`<rect x="${f1(lx)}" y="${f1(y - 28)}" width="${f1(w)}" height="19" rx="3" fill="${th.bright}"/><text x="${f1(lx + 5)}" y="${f1(y - 14)}" fill="${th.panel}">${esc(m.label)}</text>`)
     }
   }
   out.push('</g>')
@@ -596,7 +665,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     const col = last.c >= last.o ? up : down
     const txt = hex(last.c >= last.o ? pal.upText : pal.downText)
     out.push(`<line x1="0" x2="${plotRight}" y1="${f1(y)}" y2="${f1(y)}" stroke="${col}" stroke-opacity=".8" stroke-dasharray="1 3"/>`)
-    out.push(`<rect x="${plotRight + 1}" y="${f1(y - 9)}" width="${SCALE - 3}" height="18" rx="3" fill="${col}"/><text x="${plotRight + 6}" y="${f1(y + 4)}" fill="${txt}">${esc(fmtPrice(last.c))}</text>`)
+    out.push(`<rect x="${plotRight + 1}" y="${f1(y - 11)}" width="${SCALE - 3}" height="22" rx="3" fill="${col}"/><text x="${plotRight + 7}" y="${f1(y + 4.5)}" font-weight="600" fill="${txt}">${esc(fmtPrice(last.c))}</text>`)
     // Live: a still dot at the last close with a ring that swells and fades every 2.4 s. The ring is hidden unless
     // it animates, so wherever motion is off (or reduced) only the still dot shows.
     const lx = X(candles.length - 1)
@@ -607,12 +676,16 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   }
 
   // Lower panes.
-  const panes = shownLowers.map((s, k) => lowerPane(s, pBot + LOWER_H * k))
+  const panes = shownLowers.map((s, k) => lowerPane(s, pBot + LH * k, LH))
   for (const p of panes) {
     const s = p.study
     const col = ink(s)
-    out.push(`<line class="g" x1="0" x2="${W}" y1="${p.y0}" y2="${p.y0}"/>`)
-    for (const l of p.labels) out.push(`<text class="t" x="${plotRight + 6}" y="${f1(p.Y(l.v) + 4)}">${esc(l.text)}</text>`)
+    out.push(`<line class="g" x1="0" x2="${VW}" y1="${p.y0}" y2="${p.y0}"/>`)
+    // A short pane keeps the outer labels and drops a middle one that would touch them.
+    const order = p.labels.length > 2 ? [p.labels[0], p.labels[p.labels.length - 1], ...p.labels.slice(1, -1)] : p.labels
+    const keep: { v: number; text: string }[] = []
+    for (const l of order) if (l && keep.every(k => Math.abs(p.Y(k.v) - p.Y(l.v)) >= 14)) keep.push(l)
+    for (const l of keep) out.push(`<text class="t" x="${plotRight + 8}" y="${f1(p.Y(l.v) + 4.5)}">${esc(l.text)}</text>`)
     const levels = s.scale && Number.isFinite(s.scale.min) ? [...s.scale.levels].sort((a, b) => a - b) : []
     if (levels.length >= 2) {
       // The band between the outer levels (RSI 30-70, Stoch 20-80), dashed edges, a dotted middle.
@@ -653,26 +726,37 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   }
 
   // The legend: what each row says never moves; the values follow the hovered candle, else the cursor.
-  const rowsY = (k: number) => 16 + 14 * k
+  const rowsY = (k: number) => 19 + 18 * k
   const studyRows = shownPrices.map((s, k) => ({ s, y: rowsY(k + 1), x: 6 }))
-  const paneRows = panes.map(p => ({ s: p.study, y: p.y0 + 13, x: 6 }))
-  const labelW = (s: Study) => (s.label.length + 1) * CH + 14
+  const paneRows = panes.map(p => ({ s: p.study, y: p.y0 + 16, x: 6 }))
+  const labelW = (s: Study) => (s.label.length + 1) * CH + 16
   for (const r of [...studyRows, ...paneRows]) {
     const col = r.s.kind === 'supertrend' ? inks[4] : mainInk(r.s)
-    out.push(`<rect class="k" x="${r.x - 2}" y="${r.y - 10}" width="${f1(labelW(r.s) + 24 * CH)}" height="13" rx="2"/>`)
-    out.push(`<rect x="${r.x}" y="${r.y - 8}" width="8" height="8" rx="1.5" fill="${col}"/><text class="t" x="${r.x + 12}" y="${r.y}">${esc(r.s.label)}</text>`)
+    out.push(`<rect class="k" x="${r.x - 2}" y="${r.y - 13}" width="${f1(labelW(r.s) + 24 * CH)}" height="17" rx="3"/>`)
+    out.push(`<rect x="${r.x}" y="${r.y - 10}" width="10" height="10" rx="2" fill="${col}"/><text class="t" x="${r.x + 14}" y="${r.y}">${esc(r.s.label)}</text>`)
   }
   const headX = 6
-  const head = `${coin} · ${interval}`
-  out.push(`<rect class="k" x="${headX - 2}" y="${rowsY(0) - 10}" width="${f1((head.length + 52) * CH)}" height="13" rx="2"/>`)
-  out.push(`<text class="b" x="${headX}" y="${rowsY(0)}" font-weight="600">${esc(head)}</text>`)
-  const ohlcX = headX + (head.length + 2) * CH
+  const head = input.bare ? '' : `${coin} · ${interval}`
+  if (head) out.push(`<text class="b" x="${headX}" y="${rowsY(0)}" font-weight="600">${esc(head)}</text>`)
+  const ohlcX = head ? headX + (head.length + 2) * CH : headX
+  // The top row: the hovered candle's prices in words when they fit, else in letters, else its close alone.
+  const room = plotRight - ohlcX - 8
+  const priceLen = fmtPrice(last?.c ?? 0).length
+  const form = ((priceLen + 8) * 4 + 8) * CH <= room ? 'words' : ((priceLen + 3) * 4 + 8) * CH <= room ? 'letters' : 'close'
   const legendAt = (i: number, withValues: boolean): string => {
     const c = candles[i]
     if (!c) return ''
     const ch = c.o === 0 ? null : ((c.c - c.o) / c.o) * 100
-    const col = c.c >= c.o ? up : down
-    let g = `<text x="${f1(ohlcX)}" y="${rowsY(0)}" class="t">O <tspan fill="${col}">${esc(fmtPrice(c.o))}</tspan> H <tspan fill="${col}">${esc(fmtPrice(c.h))}</tspan> L <tspan fill="${col}">${esc(fmtPrice(c.l))}</tspan> C <tspan fill="${col}">${esc(fmtPrice(c.c))}</tspan> <tspan fill="${col}">${esc(fmtPct(ch))}</tspan></text>`
+    const cls = c.c >= c.o ? 'ut' : 'dt'
+    const v = (n: number) => `<tspan class="${cls}">${esc(fmtPrice(n))}</tspan>`
+    const pct = `<tspan class="${cls}">${esc(fmtPct(ch))}</tspan>`
+    const row =
+      form === 'words'
+        ? `Open ${v(c.o)}\u2002 High ${v(c.h)}\u2002 Low ${v(c.l)}\u2002 Close ${v(c.c)}\u2002 ${pct}`
+        : form === 'letters'
+          ? `O ${v(c.o)} H ${v(c.h)} L ${v(c.l)} C ${v(c.c)} ${pct}`
+          : `Close ${v(c.c)} ${pct}`
+    let g = `<text x="${f1(ohlcX)}" y="${rowsY(0)}" class="t">${row}</text>`
     if (withValues) {
       for (const r of [...studyRows, ...paneRows]) {
         g += `<text x="${f1(r.x + labelW(r.s))}" y="${r.y}">${legendSpans(r.s, i)}</text>`
@@ -680,15 +764,18 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     }
     return g
   }
+  // The crosshair on a candle: down through it, across at its close, with its close on the scale and its time below.
   const crossAt = (i: number): string => {
-    const x = f1(X(i))
+    const x = X(i)
     const c = candles[i] as Candle
+    const y = Y(c.c)
     const t = fmtTime(c.t, interval)
-    const w = t.length * CH + 10
+    const w = t.length * CH + 14
     return (
-      `<line class="x" x1="${x}" x2="${x}" y1="${pTop}" y2="${bottom}"/>` +
-      `<rect x="${f1(Math.max(0, Math.min(plotRight - w, X(i) - w / 2)))}" y="${bottom + 2}" width="${f1(w)}" height="17" rx="3" fill="${th.bright}"/>` +
-      `<text x="${f1(Math.max(w / 2, Math.min(plotRight - w / 2, X(i))))}" y="${bottom + 14}" text-anchor="middle" fill="${th.panel}">${esc(t)}</text>`
+      `<path class="x" d="M${f1(x)} ${pTop}V${bottom}M0 ${f1(y)}H${plotRight}"/>` +
+      `<rect class="xb" x="${plotRight + 1}" y="${f1(y - 11)}" width="${SCALE - 3}" height="22" rx="3"/><text class="xf" x="${plotRight + 7}" y="${f1(y + 4.5)}">${esc(fmtPrice(c.c))}</text>` +
+      `<rect class="xb" x="${f1(Math.max(0, Math.min(plotRight - w, x - w / 2)))}" y="${bottom + 2}" width="${f1(w)}" height="21" rx="3"/>` +
+      `<text class="xf m" x="${f1(Math.max(w / 2, Math.min(plotRight - w / 2, x)))}" y="${bottom + 17}">${esc(t)}</text>`
     )
   }
 

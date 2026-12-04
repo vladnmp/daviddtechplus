@@ -92,6 +92,7 @@ test('a watchlist from an earlier session comes back at start; a coin press open
   await ui.unmount()
   expect(w.opens).toEqual(['lab-desk-chart'])
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await pane.find({ type: 'Text', text: /^ETH-PERP/ }))?.text).toContain('3,456.7')
+  // The desktop's header: the coin and its price, big (the last candle's close, the chart tag's number).
+  expect((await pane.find({ type: 'Text', text: /^ETH / }))?.text).toMatch(/^ETH {2}[\d,.]+$/)
   await pane.unmount()
 })

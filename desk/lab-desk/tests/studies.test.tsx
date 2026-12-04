@@ -6,7 +6,9 @@ import type { On } from 'claude-code'
 
 import { changeList, MAX_STUDIES } from '../hooks/indicators'
 import { CHART_TOOL_NAME, READ_TOOL_NAME } from '../hooks/register'
-import { NOW, PANE, engine, typed } from './fixtures'
+import { autoPitch } from '../hooks/svg'
+import { nextSuggestion } from '../hooks/tour'
+import { NOW, PANE, candlesFixture, engine, typed } from './fixtures'
 
 function memStore(on: On): Map<string, unknown> {
   const m = new Map<string, unknown>()
@@ -94,14 +96,21 @@ test('Claude\'s chart tool switches coin and interval and paints; chart_read ret
   expect(String(bad.result ?? bad.deny)).toMatch(/No Hyperliquid perp named NOPE; kept ETH\./)
 })
 
-test('/lab opens the chart and lists what the desk does', async ($, on) => {
+test('/lab opens the chart with a short welcome; /lab help lists what the desk does', async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
   const text = (await $.command.run(typed('lab', ''))).text ?? ''
-  expect(text).toMatch(/^Lab desk, read-only\. BTC 1h chart open\. Indicators: none\./)
-  expect(text).toMatch(/\/lab-ind ema 50, rsi/)
+  expect(text).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\./)
+  // Short: a few lines, and one next step at the end.
+  expect(text.split('\n').length).toBeLessThanOrEqual(8)
+  expect(text.split('\n').at(-1)).toMatch(/^Next: \/lab tour .+ \/lab help\.$/)
+  // The dim suggestion in the empty prompt box is the tour itself.
+  expect(nextSuggestion(text)).toBe('/lab tour')
   expect(w.opens).toEqual(['lab-desk-chart'])
+  const help = (await $.command.run(typed('lab', 'help'))).text ?? ''
+  expect(help).toMatch(/\/lab-ind ema 50, rsi/)
+  expect(help.split('\n').filter(l => l.startsWith('Next:')).length).toBe(1)
 })
 
 test('preset chips under the chart add a set, light up, and take it off again', async ($, on) => {
@@ -109,23 +118,36 @@ test('preset chips under the chart add a set, light up, and take it off again', 
   mock.clock(on, { now: NOW })
   const store = memStore(on)
   await $.command.run(typed('lab-chart', 'BTC 1h'))
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const pane = await $.ui.mount({ ...PANE, surface })
-    expect((await pane.find({ type: 'Button', key: 'set-trend' }))?.props?.variant).toBe('secondary')
-    await pane.unmount()
-  }
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.press({ key: 'set-momentum' })
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await term.find({ type: 'Button', key: 'set-trend' }))?.props?.variant).toBe('secondary')
+  await term.press({ key: 'set-momentum' })
   expect(store.get('studies')).toEqual(['rsi 14', 'macd 12 26 9'])
-  expect((await pane.find({ type: 'Button', key: 'set-momentum' }))?.props?.variant).toBe('primary')
+  expect((await term.find({ type: 'Button', key: 'set-momentum' }))?.props?.variant).toBe('primary')
+  await term.press({ key: 'set-momentum' })
+  expect(store.get('studies')).toEqual([])
+  await term.unmount()
+  // The desktop: one "Show on chart" picker; a set replaces what is on, Price only clears it.
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const show = async () => (await pane.find({ type: 'Select', key: 'show' }))?.props
+  expect((await show())?.value).toBe('none')
+  await pane.select({ key: 'show', value: 'momentum' })
+  expect(store.get('studies')).toEqual(['rsi 14', 'macd 12 26 9'])
+  expect((await show())?.value).toBe('momentum')
   const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
   expect(svg).toContain('RSI 14')
-  await pane.press({ key: 'set-momentum' })
+  await pane.select({ key: 'show', value: 'trend' })
+  expect((await show())?.value).toBe('trend')
+  expect(store.get('studies')).not.toContain('rsi 14')
+  await $.command.run(typed('lab-ind', 'rsi'))
+  // A mix of its own shows as such, and picking it again changes nothing.
+  expect((await show())?.value).toBe('mine')
+  expect(((await show())?.options as { value: string; label?: string }[]).at(-1)?.label).toMatch(/^Your own: /)
+  await pane.select({ key: 'show', value: 'none' })
   expect(store.get('studies')).toEqual([])
   await pane.unmount()
 })
 
-test('desktop zoom buttons show more or fewer candles; the terminal has none', async ($, on) => {
+test('the desktop chart is drawn as wide as its pane, candles sized to it; no zoom buttons anywhere', async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -133,18 +155,16 @@ test('desktop zoom buttons show more or fewer candles; the terminal has none', a
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await term.find({ type: 'Button', key: 'zoom-in' })).toBeUndefined()
   await term.unmount()
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const hits = async () => (String((await pane.find({ type: 'Svg' }))?.props?.source ?? '').match(/class="hit"/g) ?? []).length
-  const normal = await hits()
-  await pane.press({ key: 'zoom-in' })
-  const closer = await hits()
-  await pane.press({ key: 'zoom-out' })
-  await pane.press({ key: 'zoom-out' })
-  const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
-  expect(closer).toBeLessThan(normal)
-  // Zoomed out, each candle is 5 units wide instead of 8 (the fixture has 60 candles, all shown already).
-  expect(svg).toMatch(/class="hit" x="[\d.]+" y="\d+" width="5"/)
-  await pane.unmount()
+  for (const cols of [100, 200, 50]) {
+    const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: cols } })
+    expect(await pane.find({ type: 'Button', key: 'zoom-in' })).toBeUndefined()
+    const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
+    const w = Math.round(cols * 7.7)
+    expect(svg).toContain(`viewBox="0 0 ${w} `)
+    // The fixture's 60 candles all show, each as wide as suits that width.
+    expect(svg).toMatch(new RegExp(`class="hit" x="[\\d.]+" y="\\d+" width="${autoPitch(w)}"`))
+    await pane.unmount()
+  }
 })
 
 test('Explain chart fills the prompt with a plain question about what is painted', async ($, on) => {
@@ -154,12 +174,117 @@ test('Explain chart fills the prompt with a plain question about what is painted
   await $.command.run(typed('lab-chart', 'ETH 4h'))
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await pane.press({ key: 'explain' })
-  expect(w.fills.at(-1)).toMatch(/^Read the Lab desk chart \(chart_read\) for ETH 4h and explain the recent price action/)
+  expect(w.fills.at(-1)).toBe('Explain my Lab desk chart, ETH 4 hours, in plain words: what the price has been doing lately. Then paint the indicators that fit it best.')
   await pane.unmount()
   await $.command.run(typed('lab-ind', 'ema 50, rsi'))
   const again = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await again.press({ key: 'explain' })
-  expect(w.fills.at(-1)).toBe('Read the Lab desk chart (chart_read) and explain in plain words what EMA 50 · RSI 14 show on ETH 4h right now. Then add one indicator that would help and say why.')
+  expect(w.fills.at(-1)).toBe('Explain my Lab desk chart, ETH 4 hours, in plain words: what EMA 50 and RSI 14 show right now. Then add one indicator that would help and say why.')
   for (const f of w.fills) expect(f).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
   await again.unmount()
+})
+
+test('the VS Code and phone panes draw the new layout: pickers, the chart, the buttons', async ($, on) => {
+  engine(on)
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  for (const surface of ['vscode', 'mobile'] as const) {
+    const pane = await $.ui.mount({ ...PANE, surface })
+    expect(await pane.find({ type: 'Svg' })).toBeDefined()
+    expect(await pane.find({ type: 'Select', key: 'interval' })).toBeDefined()
+    expect(await pane.find({ type: 'Button', key: 'explain' })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /^BTC / })).toBeDefined()
+    await pane.unmount()
+  }
+})
+
+test('a button asks Claude in one press, as the person; words already typed stay in the box', async ($, on) => {
+  const w = engine(on)
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  const sent: { text: string; asUser: boolean }[] = []
+  on('prompt.submit', (_, e) => {
+    sent.push({ text: e.text, asUser: e.origin?.kind === 'plugin' && e.origin.asUser === true })
+    return { text: e.text }
+  })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'explain' })
+  await pane.press({ key: 'like' })
+  expect(sent).toEqual([
+    { text: 'Explain my Lab desk chart, BTC 1 hour, in plain words: what the price has been doing lately. Then paint the indicators that fit it best.', asUser: true },
+    { text: "When did BTC 1 hour last look like it does now, and what came after? Use the Lab desk's history and tell me in plain words.", asUser: true },
+  ])
+  // Sent, so nothing went into the box.
+  expect(w.fills).toEqual([])
+  for (const s of sent) expect(s.text).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
+  await pane.unmount()
+})
+
+test('where the app takes no prompt from a plugin, the question waits in the box after any typed words', async ($, on) => {
+  const w = engine(on)
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  let draft = ''
+  on('prompt.read', () => ({ value: { text: draft, cursor: draft.length } }))
+  on('prompt.submit', () => ({ drop: 'a dialog is open' }))
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'explain' })
+  expect(w.fills.at(-1)).toMatch(/^Explain my Lab desk chart/)
+  draft = 'my own words'
+  await pane.press({ key: 'explain' })
+  expect(w.fills.at(-1)).toMatch(/^\n\nExplain my Lab desk chart/)
+  await pane.unmount()
+})
+
+test('Practice on a chart with too few candles says why nothing changed', async ($, on) => {
+  engine(on, { candles: () => candlesFixture(20) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => (toasts.push(String((e as { text?: unknown }).text ?? '')), { value: undefined }))
+  await $.command.run(typed('lab-chart', 'BTC 1w'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'replay' })
+  expect(toasts.at(-1)).toMatch(/^Practice needs at least 30 candles/)
+  // Still live: the Practice button is there, not Next candle.
+  expect(await pane.find({ type: 'Button', key: 'replay-next' })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('with only painted lines on the chart, Explain asks about the price, never "what  show"', async ($, on) => {
+  engine(on)
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  const sent: string[] = []
+  on('prompt.submit', (_, e) => (sent.push(e.text), { text: e.text }))
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  await $.tool.call({ tool: CHART_TOOL_NAME, layers: [{ name: 'my line', values: [1, 2, 3] }] } as never)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'explain' })
+  expect(sent.at(-1)).toMatch(/what the price has been doing lately/)
+  await pane.unmount()
+})
+
+test('Show me around puts /lab tour in an empty box and says to press Enter; typed words stay', async ($, on) => {
+  const w = engine(on)
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  let draft = ''
+  on('prompt.read', () => ({ value: { text: draft, cursor: draft.length } }))
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => (toasts.push(String((e as { text?: unknown }).text ?? '')), { value: undefined }))
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'tour' })
+  expect(w.fills.at(-1)).toBe('/lab tour')
+  expect(toasts.at(-1)).toBe('Press Enter to start the tour.')
+  draft = 'my own words'
+  const before = w.fills.length
+  await pane.press({ key: 'tour' })
+  expect(w.fills.length).toBe(before)
+  expect(toasts.at(-1)).toBe('Type /lab tour in the chat to start the tour.')
+  await pane.unmount()
 })

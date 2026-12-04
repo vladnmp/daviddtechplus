@@ -20,7 +20,7 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     fill: '/lab-ind trend',
-    say: 'paints a set of indicators: EMA 20, 50 and 200. The chips under the chart do the same.',
+    say: 'paints a set of indicators: EMA 20, 50 and 200. After the tour, one press in the pane does the same.',
     done: (c, a) => c === 'lab-ind' && a.trim() !== '' && !/^(what|explain|learn|plot|export|remove|clear|list|help)\b/.test(first(a)),
   },
   {
@@ -40,14 +40,14 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     fill: '/lab-chart replay',
-    say: 'bar replay: the last candles hide, so you can read the chart without seeing what came next.',
+    say: 'practice: the last candles hide, so you can read the chart without seeing what came next. Next candle in the pane shows one more.',
     done: (c, a) => c === 'lab-chart' && first(a) === 'replay',
   },
 ]
 
 /** The last fill: a question for Claude, not a command. */
 export const TOUR_QUIZ =
-  "Quiz me on this bar replay: read the Lab desk chart (chart_read), ask me one question about what it shows and what I expect next, and don't say what came next. After I answer, step the replay forward with the chart tool and tell me how it went."
+  "Quiz me on my practice chart: read the Lab desk chart (chart_read), ask me one question about what it shows and what I expect next, and don't say what came next. After I answer, show the next candles with the chart tool and tell me how I did."
 
 /** Verbs that end the command in a "Next:" line: "/lab-chart SOL 4h opens it". */
 const NEXT_VERB = /^(opens|paints|lists|says|puts|picks|changes|removes|hides|jumps|goes|checks|stops|makes|draws|shows|adds|saves|loads|turns|sets|finds|runs|gives)$/
@@ -89,7 +89,7 @@ export function tourText(i: number, isFilled: boolean): string {
   const step = TOUR[i]
   if (!step) {
     const where = isFilled ? 'It is in the prompt box: Enter sends it to Claude.' : `Type it in the chat: ${TOUR_QUIZ}`
-    return `Tour done. Last one: ask Claude to quiz you on the replay. ${where} /lab lists everything else.`
+    return `Tour done. Last one: ask Claude to quiz you on your practice chart. ${where} /lab help lists everything else.`
   }
   const where = isFilled ? 'It is in the prompt box: press Enter.' : `Type: ${step.fill}`
   return `Tour ${i + 1}/${total} · ${step.fill}: ${step.say} ${where}${i === 0 ? ' (/lab tour off stops the tour.)' : ''}`

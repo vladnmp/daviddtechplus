@@ -52,7 +52,7 @@ import { EXPORT_SPLIT, exportFile, markerPine, pineScript, pythonScript, strateg
 import { FILE_HEADER, marketLabel, parseCandleFile } from './files'
 import type { ExportLang } from './export'
 import { MAX_ALERTS, MAX_WHEN, alertText, hitAlerts, hitText, parseAlert, parseWhenAlert, whenHitText, whenScanText } from './alerts'
-import { deskAlt, deskSvg, shareCard } from './svg'
+import { autoPitch, deskAlt, deskSvg, shareCard, svgHeight } from './svg'
 import { addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, removeLayers } from './layers'
 import { AHEAD_DEFAULT, AHEAD_MAX, LIKE_WINDOW, afterStudy, afterText, day, likeNow, likeText, parseCondition, pct } from './history'
 import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, SEEN_SHARE, acrossText, cutIndex, fundingNote, honestTest, moodLine, moodSplit, parseTest, runTest, seedOf, specKey, specWords, testText, withFunding } from './honest'
@@ -111,6 +111,33 @@ const CHART_BUSY_MS = 45_000
 /** A 'missing' or 'error' forecast is asked again after this, when the chart is shown again. */
 const FORECAST_RETRY_MS = 60_000
 const PANE_INTERVALS = ['5m', '15m', '1h', '4h', '1d'] as const
+/** Desktop: CSS px per pane column and per row, measured in the app; the chart is drawn at the pane's width. */
+const PX_PER_COL = 7.7
+const ROW_PX = 20.6
+/** Desktop, in CSS px as measured in the app: a line of text, a button or picker row, the gap between rows. */
+const LINE_PX = 20
+const CTRL_PX = 28
+const GAP_PX = 10
+/** Desktop: rows a line of items takes when it wraps at `width` px (each item's px, `gap` between). */
+function wrapRows(items: number[], width: number, gap: number): number {
+  let rows = 1
+  let x = 0
+  for (const w of items) {
+    if (x > 0 && x + gap + w > width) {
+      rows++
+      x = w
+    } else x += (x > 0 ? gap : 0) + w
+  }
+  return rows
+}
+/** Desktop: a button's px from its label (and its key chip). */
+const buttonPx = (label: string, hotkey = false) => Math.round(label.length * 7.2 + 18 + (hotkey ? 24 : 0))
+/** Desktop: lines a wrapped text of `chars` takes at `width` px. */
+const textLinesPx = (chars: number, width: number) => Math.max(1, Math.ceil((chars * 6.8) / Math.max(100, width)))
+/** The desktop's Coin picker: the chart's coin, the watchlist, then these. */
+const COIN_CHOICES = ['BTC', 'ETH', 'SOL', 'HYPE', 'XRP', 'DOGE'] as const
+const DESK_INTERVALS = ['5m', '15m', '1h', '4h', '1d', '1w'] as const
+const IV_WORDS: Record<string, string> = { '1m': '1 minute', '5m': '5 minutes', '15m': '15 minutes', '1h': '1 hour', '4h': '4 hours', '1d': '1 day', '1w': '1 week' }
 /** Below this many chart rows the terminal pane goes compact. */
 const COMPACT_BELOW = 14
 /** One-press indicator sets under the chart: label and PRESETS key. A lit chip takes its set off again. */
@@ -1476,7 +1503,7 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
   await update($, replay, () => at)
   await update($, cursor, () => 0)
   await showStatus($)
-  return `Bar replay from ${utcText(at)} UTC: ${c.length - 1 - i} later candles hidden. Next (n) shows one more, /${CHART_COMMAND} next 10 jumps, /${CHART_COMMAND} replay off goes live. Read the chart, say what you expect, then press Next.`
+  return `Bar replay from ${utcText(at)} UTC: ${c.length - 1 - i} later candles hidden. Read the chart and say what you expect, then press Next candle (n) in the pane to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live (x) or /${CHART_COMMAND} replay off ends it.`
 }
 
 /** Walks bar replay `n` candles forward (back when negative); reaching the live candle turns replay off. */
@@ -1574,7 +1601,7 @@ async function chartReport($: EngineInterface, note: string, rows: number): Prom
     note,
     `Chart: ${view.coin} ${view.interval}, ${view.candles.length} candles${view.error ? ` (last refresh failed: ${view.error})` : ''}.`,
     at > 0 && last
-      ? `Bar replay is on at ${utcText(last.t)} UTC (close ${fmtPrice(last.c)}): the person is practising, so the later candles are hidden from you too. Do not say or guess what came next; ask what they expect, then they press Next.`
+      ? `Bar replay is on at ${utcText(last.t)} UTC (close ${fmtPrice(last.c)}): the person is practising, so the later candles are hidden from you too. Do not say or guess what came next; ask what they expect, then they press Next candle.`
       : ctx
         ? `Price ${fmtPrice(ctx.price)}, 24h ${fmtPct(changePct(ctx))}, ${fundingText(ctx.funding)}.`
         : '',
@@ -1907,8 +1934,10 @@ async function loadForecast($: EngineInterface, coin: string, isAsked = false): 
       : { coin, horizon, at: now, status: 'error', fan: null, note: 'DaviddTech+ answered without a forecast path.' }
     break
   }
-  await update($, forecast, () => view)
   if (view.status === 'ok') await $.store.set(key, { at: now, view }).catch(() => undefined)
+  // A slow answer for a coin the chart has already left never covers the range of the coin shown now.
+  const onChart = (await read($, chart))?.coin
+  if (onChart === undefined || onChart === coin) await update($, forecast, () => view)
 }
 
 /** Points the chart at a coin and interval, opens the pane and starts its refresh. */
@@ -3088,7 +3117,7 @@ export const register: Register = (on, rawOptions) => {
       .register({ name: IND_COMMAND, description: 'Indicators on the chart: ema 50, bb, rsi, stoch rsi, macd, adx, vwap, or a set: trend, momentum', argumentHint: '[indicator] | remove [indicator] | clear | help' })
       .catch(() => undefined)
     await $.command
-      .register({ name: MENU_COMMAND, description: 'Lab desk: open the chart and see everything it can do; /lab tour for a guided try-out', argumentHint: '[tour]' })
+      .register({ name: MENU_COMMAND, description: 'Lab desk: open the chart; /lab tour for a 2-minute try-out, /lab help for every command', argumentHint: '[tour | help]' })
       .catch(() => undefined)
     await $.command
       .register({ name: ALERT_COMMAND, description: 'Alert, said once: BTC above 65000, or a condition: SOL rsi < 30', argumentHint: '[coin] [above|below] [price] | [coin] [condition] | remove [n] | clear' })
@@ -3355,7 +3384,8 @@ export const register: Register = (on, rawOptions) => {
     const view = await read($, chart)
     const panes = await $.ui.panes().catch(() => [])
     let opened = ''
-    if (!view || !panes.some(p => p.id === PANE_ID)) {
+    // /lab help is a list: it shows even when Hyperliquid can't be reached, and opens nothing.
+    if (sub !== 'help' && (!view || !panes.some(p => p.id === PANE_ID))) {
       let m: Market | null = null
       try {
         m = await marketNow($)
@@ -3367,29 +3397,50 @@ export const register: Register = (on, rawOptions) => {
       opened = `${coin} ${view?.interval ?? '1h'} chart open. `
     }
     const ids = (await read($, studies)) ?? []
+    if (sub === 'help') {
+      return {
+        text: [
+          'Every Lab desk command. Or just ask in your own words.',
+          'The chart',
+          `· /${CHART_COMMAND} ETH 4h: another coin or timeframe (the pickers in the pane do it too)`,
+          `· /${IND_COMMAND} ema 50, rsi: indicators; sets: ${Object.keys(PRESETS).join(', ')}`,
+          `· /${MARK_COMMAND} 65000 resistance: draw a level; two prices draw a zone; trend lows, fib`,
+          `· /${CHART_COMMAND} compare ETH: another coin over the chart as a % line`,
+          `· /${CHART_COMMAND} replay: practice, the later candles hidden; Next candle (n) shows one more`,
+          `· /${CHART_COMMAND} save: the chart as a picture (SVG) and its numbers (CSV) in lab-charts/`,
+          `· /${WATCH_COMMAND}: live prices above the prompt`,
+          `· /${ALERT_COMMAND} BTC above 65000 or /${ALERT_COMMAND} SOL rsi < 30: told once when it happens`,
+          'The past',
+          `· /${SCAN_COMMAND} oversold (or uptrend, golden cross, rsi < 30): one check across your watchlist`,
+          `· /${AFTER_COMMAND} rsi < 30: what happened after it, over years of candles, against any candle`,
+          `· /${LIKE_COMMAND}: moments like now, and what came after them`,
+          'Testing ideas',
+          `· /${TEST_COMMAND} rsi < 30 exit rsi > 50: the honest test, with fees, funding, an unseen part and a luck check`,
+          `· /${SWARM_COMMAND} SOL 4h deep: rule; rule; ...: many rules at once, judged together`,
+          `· /${WORKSHOP_COMMAND} <your idea>: your idea built and tested in one go, with a TradingView marker`,
+          'Your own',
+          `· /${TV_COMMAND} on: your TradingView alerts on the desk; /${TV_COMMAND} score shows what came after each`,
+          `· /${TRADES_COMMAND} 0x…: your own Hyperliquid trades on the chart; /${TRADES_COMMAND} review finds where they do worse than your usual`,
+          `· /${RULES_COMMAND}: your trading rules, one a line; /${LOOK_COMMAND} long SOL here: the 3 strongest reasons against an idea`,
+          `· /${IND_COMMAND} export pine (or python): the indicators for TradingView or a notebook`,
+          `Next: /${MENU_COMMAND} tour shows you around in 2 minutes.`,
+        ].join('\n'),
+      }
+    }
+    // The welcome: what is open, four things to ask, one next step. Every command sits behind /lab help.
+    const now = await read($, chart)
+    const coinNow = now?.coin ?? 'BTC'
+    const ivNow = IV_WORDS[now?.interval ?? '1h'] ?? now?.interval ?? '1h'
     return {
       text: [
-        `Lab desk, read-only. ${opened}Indicators: ${listText(ids)}.`,
-        `· /${MENU_COMMAND} tour: a 2-minute guided try-out, one command at a time`,
-        `· /${CHART_COMMAND} ETH 4h: another coin or interval (buttons in the pane too)`,
-        `· /${IND_COMMAND} ema 50, rsi: paint indicators; sets: ${Object.keys(PRESETS).join(', ')} (chips under the chart)`,
-        `· /${SCAN_COMMAND} oversold (or uptrend, golden cross, rsi < 30): check every watchlist coin for one condition`,
-        `· /${AFTER_COMMAND} rsi < 30: what happened after it, over years of candles, against any candle`,
-        `· /${LIKE_COMMAND}: moments like now, the closest past shapes and what came after them, drawn ahead`,
-        `· /${TEST_COMMAND} rsi < 30 exit rsi > 50: the honest test, with fees, funding, an unseen part and a luck check; add across BTC ETH SOL for several coins, deep for years of candles`,
-        `· /${SWARM_COMMAND} SOL 4h deep: rule; rule; ...: many rules at once, judged together; or ask Claude "find me something on SOL 4h"`,
-        `· /${WORKSHOP_COMMAND} <your idea>: the Workshop builds and tests it in one go: the verdict, a TradingView marker, the bench`,
-        `· /${MARK_COMMAND} 65000 resistance: draw a level; two prices draw a zone; trend lows, fib: drawing tools`,
-        `· /${IND_COMMAND} export pine (or python): take the indicators to TradingView or a notebook`,
-        `· /${CHART_COMMAND} save: the chart as a picture (SVG) and its numbers (CSV) in lab-charts/`,
-        `· /${CHART_COMMAND} compare ETH: another coin over the chart as a % line`,
-        `· /${CHART_COMMAND} replay: bar replay, the later candles hidden; Next (n) shows one more, practise reading the chart`,
-        `· /${ALERT_COMMAND} BTC above 65000 or /${ALERT_COMMAND} SOL rsi < 30: told once when it happens`,
-        `· /${WATCH_COMMAND}: live prices above the prompt`,
-        `· /${TV_COMMAND} on: your TradingView alerts on the desk; /${TV_COMMAND} score shows what came after each`,
-        `· /${TRADES_COMMAND} 0x…: your own Hyperliquid trades on the chart; /${TRADES_COMMAND} review finds where they do worse than your usual`,
-        `· /${RULES_COMMAND}: your own trading rules, one a line; /${LOOK_COMMAND} long SOL here: the 3 strongest reasons against an idea`,
-        '· Or just ask: "show SOL 4h with RSI and the 200 EMA", "what happened after a golden cross on BTC 1d?", "test going long at RSI under 30"',
+        `Lab desk${opened ? ' is open' : ''}: ${coinNow} ${ivNow}, ${((await read($, replay)) ?? 0) > 0 ? 'practice (the later candles hidden)' : 'live prices'}, read-only.`,
+        ...(ids.length > 0 ? [`On the chart: ${listText(ids)}.`] : []),
+        'Ask in your own words, for example:',
+        '· "Explain this chart"',
+        '· "Show RSI and the 200 EMA"',
+        `· "What happened after RSI went under 30 on ${coinNow}?"`,
+        '· "Test going long when RSI is under 30"',
+        `Next: /${MENU_COMMAND} tour shows you around in 2 minutes. Every command: /${MENU_COMMAND} help.`,
       ].join('\n'),
     }
   })
@@ -3958,29 +4009,215 @@ export const register: Register = (on, rawOptions) => {
       } else {
         picture = <Text dimColor>The pane is too small for the chart; widen it to see candles.</Text>
       }
-    } else {
-      const { Svg } = $.ui.resolve(e)
-      const source = deskSvg({ ...input, studies: list, marks: mine, theme: desk.theme, pitch: ZOOM_PITCH[await read($, zoom)] ?? 8, live: replayAt === 0 && back === 0 && !isOld }, view.interval, view.coin, fanLabel)
-      // The chart's own size, given outright: the desktop's frame otherwise kept its default 150 px height and
-      // shrank the chart to fit it.
-      const box = svgSize(source)
-      picture = <Svg source={source} alt={deskAlt(view.coin, view.interval, view.candles, fan !== null, list)} {...box} isInteractive />
     }
     const lastPrice = view.candles[view.candles.length - 1]?.c ?? ctx?.price ?? 0
     const caption = fan ? fanCaption(fan, lastPrice, fmtPrice, Math.max(20, Math.floor(e.props.bodyColumns))) : null
     const question = nextQuestion(view.coin, desk.options.horizon, ctx?.price ?? null, fmtPrice)
-    const ask = async (text: string = question) => {
-      const filled = await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))
+    // Into the message box: an empty box takes it, words already there are kept and it goes after them.
+    const fillBox = async (text: string) => {
+      const draft = (await $.prompt.read().catch(() => null))?.text ?? ''
+      const filled = await $.prompt.fill(draft.trim() === '' ? { text } : { text: `\n\n${text}`, mode: 'append' }).catch(() => ({ isFilled: false }))
       if (!filled.isFilled) $.ui.toast(`Type this in the chat: ${text}`)
     }
-    // A plain question about what is on screen; Claude answers it from chart_read's numbers.
+    // One press asks Claude: the question goes in as the person's own words, its own turn once Claude is free.
+    // Words already typed stay in the box. Where the app takes nothing from a plugin, the question waits in the box.
+    // While Claude is still answering, a press waits its turn: a toast says so, so nobody presses twice.
+    const waitNote = async (what: string) => {
+      // `state` is on newer versions of Claude Code; an older one has none, and the toast is left out.
+      const info = (await $.session.info().catch(() => null)) as { state?: { status?: string } } | null
+      if (info?.state?.status === 'busy') $.ui.toast(`${what} as soon as Claude has finished.`)
+    }
+    const ask = async (text: string = question) => {
+      await waitNote('Your question goes in')
+      const sent = await $.prompt.submit({ text, asUser: true }).catch(() => ({ drop: 'not sent' }))
+      if (sent.drop !== undefined) await fillBox(text)
+    }
+    // The tour is a command, and a mod's own call never reaches its own commands: the box gets /lab tour, Enter starts it.
+    // Words already typed stay; then the toast says what to type.
+    const tourPress = () =>
+      void (async () => {
+        const draft = (await $.prompt.read().catch(() => null))?.text ?? ''
+        const filled = draft.trim() === '' ? await $.prompt.fill({ text: `/${MENU_COMMAND} tour` }).catch(() => ({ isFilled: false })) : { isFilled: false }
+        $.ui.toast(filled.isFilled ? 'Press Enter to start the tour.' : `Type /${MENU_COMMAND} tour in the chat to start the tour.`)
+      })()
+    // Practice needs candles to hide: while they load (or on a coin with few), a toast says why nothing changed.
+    const practicePress = async () => {
+      await startReplay($, '')
+      if (((await read($, replay)) ?? 0) === 0) $.ui.toast('Practice needs at least 30 candles on the chart. Wait a moment for them to load, or pick a shorter timeframe.')
+    }
+    // Plain questions about what is on screen, as a person would ask them; Claude reads the numbers with chart_read.
+    const chartWords = `${view.coin} ${IV_WORDS[view.interval] ?? view.interval}`
+    const studyWords = specsOf(ids).map(specLabel).join(', ').replace(/, ([^,]*)$/, ' and $1')
     const explain =
-      list.length > 0
-        ? `Read the Lab desk chart (chart_read) and explain in plain words what ${listText(ids)} show on ${view.coin} ${view.interval} right now. Then add one indicator that would help and say why.`
-        : `Read the Lab desk chart (chart_read) for ${view.coin} ${view.interval} and explain the recent price action in plain words. Then paint the indicators that fit it best.`
-    const quiz = `Quiz me on this bar replay: read the Lab desk chart (chart_read) for ${view.coin} ${view.interval}, ask me one question about what the chart shows and what I expect next, and don't say what came next. After I answer, step the replay forward with the chart tool and tell me how it went.`
+      studyWords !== ''
+        ? `Explain my Lab desk chart, ${chartWords}, in plain words: what ${studyWords} show right now. Then add one indicator that would help and say why.`
+        : `Explain my Lab desk chart, ${chartWords}, in plain words: what the price has been doing lately. Then paint the indicators that fit it best.`
+    const quiz = `Quiz me on my practice chart, ${chartWords}: ask me one question about what it shows and what I expect next, without saying what came next. After I answer, show the next candles on the chart and tell me how I did.`
     const moveCursor = (by: number) => update($, cursor, n => Math.max(0, Math.min(view.candles.length - 1, n + by)))
     const staleRow = isOld ? `Stale ${ageText(age ?? 0)}${view.error ? ` · ${view.error}` : ''} · retrying every ${period / 1000} s` : null
+    if (e.surface !== 'terminal') {
+      const { Svg, Select, Link } = $.ui.resolve(e)
+      const isDesktop = e.surface === 'desktop'
+      const rows = Math.max(10, Math.floor(e.props.scroll.bodyRows))
+      const lowerCount = list.filter(s => s.pane === 'lower').slice(0, 2).length
+      // The desktop's frame is as wide as the pane: the chart is drawn at that width and as tall as the pane allows.
+      const width = isDesktop ? Math.max(300, Math.round(cols * PX_PER_COL)) : undefined
+      const setNow = ids.length === 0 ? 'none' : (PRESET_CHIPS.find(([, set]) => { const m = PRESETS[set] ?? []; return m.length === ids.length && m.every(id => ids.includes(id)) })?.[1] ?? 'mine')
+      const mixText = listText(ids)
+      const showOptions = [
+        { value: 'none', label: 'Price only' },
+        ...PRESET_CHIPS.map(([label, set]) => ({ value: set as string, label })),
+        ...(setNow === 'mine' ? [{ value: 'mine', label: `Your own: ${mixText.length > 26 ? mixText.slice(0, 25) + '…' : mixText}` }] : []),
+      ]
+      // Practice: the time it is in words a person reads at a glance ("2 Dec, 03:00").
+      const at = new Date(view.candles.at(-1)?.t ?? replayAt)
+      const atText = `${at.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][at.getUTCMonth()]}, ${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`
+      const practiceLine = `It is ${atText} UTC. ${hidden === 1 ? '1 candle is' : `${hidden} candles are`} hidden. What comes next?`
+      // The chart takes what the pane has left: the px of everything around it, counting the rows that wrap.
+      let priceH: number | undefined
+      let lowerH: number | undefined
+      if (width !== undefined) {
+        const showLabel = showOptions.find(o => o.value === setNow)?.label ?? ''
+        const pickRows = wrapRows([125, 165, 150 + showLabel.length * 7.2], width, 16)
+        const buttons: [string, boolean][] =
+          replayAt > 0
+            ? [['Next candle', true], ['Quiz me', false], ['Back to live', true], ['Show me around', false]]
+            : [['Explain this chart', false], ...(isMissing ? [] : [[`Where could ${view.coin} go?`, false] as [string, boolean]]), ['Similar times in the past', false], ['Practice', false], ['Show me around', false]]
+        const buttonRowsPx = wrapRows(buttons.map(([l, k]) => buttonPx(l, k)), width, 8)
+        const block = (n: number, h: number) => n * h + (n - 1) * GAP_PX + GAP_PX
+        let around = 20 + 32 + GAP_PX + (replayAt > 0 ? textLinesPx(practiceLine.length, width) * LINE_PX : 0)
+        around += block(pickRows, CTRL_PX) + block(buttonRowsPx, CTRL_PX) + GAP_PX
+        if (caption) around += block(2, LINE_PX)
+        if (isMissing) around += block(textLinesPx(72, width), LINE_PX)
+        if (fcNow && fcNow.coin === view.coin && fcNow.status === 'error') around += block(textLinesPx(fcNow.note.length, width), LINE_PX)
+        if (fcNow && fcNow.coin === view.coin && fcNow.status === 'ask') around += block(textLinesPx(fcNow.note.length + 30, width), CTRL_PX)
+        if (isOld) around += block(1, 44)
+        // The footer: three short lines (READ-ONLY and the time, where the data comes from, the source).
+        around += 3 * 17 + 16
+        // The panes under the price give up some height in a short pane, so the footer stays in view.
+        const room = rows * ROW_PX - around - svgHeight(0, 0)
+        lowerH = lowerCount === 0 ? undefined : Math.round(Math.max(70, Math.min(110, room * 0.22)))
+        priceH = Math.round(Math.max(lowerCount === 0 ? 200 : 160, Math.min(width, 720, room - lowerCount * (lowerH ?? 0))))
+      }
+      const source =
+        view.candles.length === 0
+          ? null
+          : deskSvg(
+              { ...input, cursor: 0, studies: list, marks: mine, theme: desk.theme, pitch: width === undefined ? ZOOM_PITCH[await read($, zoom)] ?? 8 : autoPitch(width), live: replayAt === 0 && !isOld, width, priceH, lowerH, bare: true, fluid: isDesktop },
+              view.interval,
+              view.coin,
+              fanLabel,
+            )
+      const own = source === null ? {} : svgSize(source)
+      // Desktop: the height alone, so the frame spans the pane; elsewhere the chart's own size.
+      const frame = isDesktop && 'height' in own ? { height: own.height } : own
+      const chartPic =
+        source === null ? (
+          <Text dimColor>{view.error ? `Could not load candles: ${view.error}` : 'Loading candles…'}</Text>
+        ) : (
+          <Svg source={source} alt={deskAlt(view.coin, view.interval, view.candles, fan !== null, list)} {...frame} isInteractive />
+        )
+      const coins = [...new Set([view.coin, ...((await read($, watch)) ?? []), ...COIN_CHOICES])]
+      const ivs = [...new Set<string>([...DESK_INTERVALS, view.interval])]
+      const likeAsk = `When did ${chartWords} last look like it does now, and what came after? Use the Lab desk's history and tell me in plain words.`
+      // One price on screen: the header says the last candle's close, the same number as the chart's price tag.
+      const headPrice = view.candles.at(-1)?.c ?? ctx?.price ?? null
+      const headChange = ctx && ctx.prevDay !== null && ctx.prevDay > 0 && headPrice !== null ? ((headPrice - ctx.prevDay) / ctx.prevDay) * 100 : dayChange
+      const arrow = headChange === null ? '' : headChange >= 0 ? '▲' : '▼'
+      const head =
+        replayAt > 0 ? (
+          <Box key="head" flexDirection="column">
+            <Text size="title" weight="bold">{`${view.coin} practice`}</Text>
+            <Text color="warning">{practiceLine}</Text>
+          </Box>
+        ) : (
+          <Box key="head" flexDirection="row" flexWrap="wrap" columnGap={2} alignItems="flex-end">
+            <Text size="title" weight="bold">{headPrice !== null ? `${view.coin}  ${fmtPrice(headPrice)}` : view.coin}</Text>
+            {headChange !== null && (
+              <Text key="change" size="heading" color={headChange >= 0 ? 'success' : 'error'}>{`${arrow} ${fmtPct(Math.abs(headChange)).replace('+', '')} in 24h`}</Text>
+            )}
+          </Box>
+        )
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {head}
+          <Box key="pickers" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
+            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c }))} value={view.coin} onSelect={v => void showChart($, v, view.interval, false)} />
+            <Select key="interval" label="Timeframe" options={ivs.map(iv => ({ value: iv, label: IV_WORDS[iv] ?? iv }))} value={view.interval} onSelect={v => void showChart($, view.coin, v, false)} />
+            <Select
+              key="show"
+              label="Show on chart"
+              options={showOptions}
+              value={setNow}
+              onSelect={v => {
+                if (v === 'none') void applyChange($, { clear: true })
+                else if (v !== 'mine') void applyChange($, { clear: true, add: [v] })
+              }}
+            />
+          </Box>
+          {chartPic}
+          {staleRow && (
+            <Box key="stale" {...STALE_BOX} alignSelf="flex-start">
+              <Text wrap="truncate-end">{staleRow}</Text>
+            </Box>
+          )}
+          <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
+            {replayAt > 0
+              ? [
+                  <Button key="replay-next" label="Next candle" hotkey="n" variant="primary" onPress={() => void stepReplay($, 1)} />,
+                  <Button key="quiz" label="Quiz me" onPress={() => void ask(quiz)} />,
+                  <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void stopReplay($)} />,
+                ]
+              : [
+                  <Button key="explain" label="Explain this chart" variant="primary" onPress={() => void ask(explain)} />,
+                  // Only where DaviddTech+ is connected: without it Claude has nothing to answer with, and the set-up link shows below.
+                  ...(isMissing ? [] : [<Button key="next" label={`Where could ${view.coin} go?`} onPress={() => void ask()} />]),
+                  <Button key="like" label="Similar times in the past" onPress={() => void ask(likeAsk)} />,
+                  <Button key="replay" label="Practice" onPress={() => void practicePress()} />,
+                ]}
+            <Button key="tour" label="Show me around" onPress={tourPress} />
+          </Box>
+          {caption && (
+            <Box key="caption" flexDirection="column">
+              <Text wrap="truncate-end">{caption.lineA}</Text>
+              <Text dimColor={caption.isLegend} wrap="truncate-end">
+                {caption.lineB}
+              </Text>
+            </Box>
+          )}
+          {isMissing && (
+            <Box key="hint" flexDirection="row" flexWrap="wrap" columnGap={1}>
+              <Text dimColor>{`Add the DaviddTech+ forecast range to this chart:`}</Text>
+              <Link href="https://davidd.link/daviddtechplus" label="Set it up (2 minutes)" />
+            </Box>
+          )}
+          {fcNow && fcNow.coin === view.coin && fcNow.status === 'error' && (
+            <Text key="fc-error" dimColor wrap="wrap">
+              {fcNow.note}
+            </Text>
+          )}
+          {fcNow && fcNow.coin === view.coin && fcNow.status === 'ask' && (
+            <Box key="ask" flexDirection="row" flexWrap="wrap" columnGap={1}>
+              <Text dimColor wrap="wrap">
+                {fcNow.note}
+              </Text>
+              <Button key="range" label="Show range (1 request)" onPress={() => void loadForecast($, view.coin, true)} />
+            </Box>
+          )}
+          <Box key="foot" flexDirection="column">
+            <Text size="footnote" dimColor wrap="truncate-end">
+              READ-ONLY · {dataAt === null ? 'loading' : `updated ${fmtClock(dataAt).slice(0, 5)} UTC`}
+            </Text>
+            <Text size="footnote" dimColor wrap="truncate-end">
+              {DATA_LINE}
+            </Text>
+            <Text size="footnote" dimColor wrap="truncate-end">
+              {SOURCE_LINE}
+            </Text>
+          </Box>
+        </Box>
+      )
+    }
     return (
       <Box flexDirection="column">
         {header}
@@ -4015,11 +4252,11 @@ export const register: Register = (on, rawOptions) => {
           <Button key="fwd" label=">" hotkey="l" onPress={() => void moveCursor(-1)} />
           {!(isCompact && replayAt === 0) && <Button key="last" label="Last" onPress={() => void update($, cursor, () => 0)} />}
           {replayAt > 0 ? (
-            <Button key="replay-next" label="Next" hotkey="n" variant="primary" onPress={() => void stepReplay($, 1)} />
+            <Button key="replay-next" label="Next candle" hotkey="n" variant="primary" onPress={() => void stepReplay($, 1)} />
           ) : (
             !isCompact && <Button key="replay" label="Replay" hotkey="r" onPress={() => void startReplay($, '')} />
           )}
-          {replayAt > 0 && <Button key="replay-off" label="Live" hotkey="x" onPress={() => void stopReplay($)} />}
+          {replayAt > 0 && <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void stopReplay($)} />}
           {e.surface !== 'terminal' && (
             <Button key="zoom-out" label="−" hotkey="o" onPress={() => void update($, zoom, z => Math.max(0, z - 1))} />
           )}
@@ -4086,7 +4323,7 @@ export const register: Register = (on, rawOptions) => {
           {replayAt > 0 ? (
             <Button key="quiz" label="Quiz me" onPress={() => void ask(quiz)} />
           ) : (
-            <Button key="next" label={`Ask about ${view.coin}`} onPress={() => void ask()} />
+            !isMissing && <Button key="next" label={`Ask about ${view.coin}`} onPress={() => void ask()} />
           )}
           {isCompact && replayAt === 0 && <Button key="replay" label="Replay" hotkey="r" onPress={() => void startReplay($, '')} />}
           <Text key="source" dimColor wrap="truncate-end">

@@ -94,18 +94,19 @@ test('a test pins its trades as lines, and the desktop chart pulses only while l
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const source = async () => String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
   const svg = await source()
-  // The box carries the chart's own size, so the desktop frame does not shrink it to its default height.
+  // The desktop frame spans the pane: the chart is drawn as wide as the pane (100 columns) and given its height alone.
   const props = (await pane.find({ type: 'Svg' }))?.props ?? {}
   const vb = /viewBox="0 0 (\d+) (\d+)"/.exec(svg)
-  expect(props.width).toBe(Number(vb?.[1]))
+  expect(props.width).toBeUndefined()
   expect(props.height).toBe(Number(vb?.[2]))
-  expect(props.width).toBe(720)
+  expect(Number(vb?.[1])).toBe(770)
+  expect(svg).toContain('width="100%" height="100%"')
   expect(svg).toContain('stroke-dasharray="3 2"')
   expect(svg).toContain('class="lp"')
-  // Scrolled back a candle: still, no pulse; back to the last candle, it pulses again.
-  await pane.press({ key: 'back' })
+  // Practice (bar replay): still, no pulse; back to live, it pulses again.
+  await pane.press({ key: 'replay' })
   expect(await source()).not.toContain('class="lp"')
-  await pane.press({ key: 'last' })
+  await pane.press({ key: 'replay-off' })
   expect(await source()).toContain('class="lp"')
   await pane.unmount()
 })

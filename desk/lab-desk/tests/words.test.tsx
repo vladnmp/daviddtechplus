@@ -62,6 +62,7 @@ test('/lab, /lab-ind, the chips, the Claude tools and the help list use none of 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const said: string[] = [...regs]
   said.push((await $.command.run(typed('lab', ''))).text ?? '')
+  said.push((await $.command.run(typed('lab', 'help'))).text ?? '')
   for (const args of ['help', 'trend', 'momentum', 'volatility', 'breakout', 'supertrend', 'nope', 'remove ema', 'clear', 'macd 30 26 9']) {
     said.push((await $.command.run(typed('lab-ind', args))).text ?? '')
   }

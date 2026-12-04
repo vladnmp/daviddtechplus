@@ -4,7 +4,7 @@ import { parseCandles } from '../hooks/data'
 import { PALETTES } from '../hooks/draw'
 import { fanFrom } from '../hooks/forecast'
 import { compute, specsOf } from '../hooks/indicators'
-import { INKS, MAX_SVG, deskAlt, deskSvg, deskSvgAt, fmtTick, niceTicks, svgHeight, timeTicks } from '../hooks/svg'
+import { INKS, MAX_SVG, autoPitch, deskAlt, deskSvg, deskSvgAt, fmtTick, niceTicks, svgHeight, timeTicks } from '../hooks/svg'
 import { BRIEF_FIXTURE, candlesFixture } from './fixtures'
 
 const candles = parseCandles(candlesFixture(1500))
@@ -64,11 +64,12 @@ test('alt text names the indicators', async () => {
 })
 
 test('a fib level under the legend names itself on the right; the range label is never cut', () => {
-  const last = candles.slice(-200)
+  // A fib over the candles on show and no range beside them, so its levels spread down the whole price pane.
+  const last = candles.slice(-60)
   const hi = Math.max(...last.map(c => c.h))
   const lo = Math.min(...last.map(c => c.l))
   const fib = { coin: 'BTC', kind: 'fib' as const, price: lo, price2: hi, label: 'fib' }
-  const svg = deskSvgAt({ candles, cursor: 0, fan, studies: six.slice(0, 3), marks: [fib] }, '1h', 'BTC', 'next 5d', 'full')
+  const svg = deskSvgAt({ candles, cursor: 0, fan: null, studies: six.slice(0, 3), marks: [fib] }, '1h', 'BTC', null, 'full')
   // The x of the <text> that holds a label.
   const xOf = (label: string) => {
     const at = svg.indexOf(`>${label}<`)
@@ -80,10 +81,10 @@ test('a fib level under the legend names itself on the right; the range label is
   expect(top).not.toBe('')
   expect(xOf(top) > 200).toBe(true)
   expect(xOf(one) < 20).toBe(true)
-  expect(svg).toMatch(/>DaviddTech\+ · next 5d</)
+  expect(deskSvgAt({ candles, cursor: 0, fan, studies: six.slice(0, 3), marks: [fib] }, '1h', 'BTC', 'next 5d', 'full')).toMatch(/>DaviddTech\+ · next 5d</)
   // A level right on a fib level: its label moves to the right end instead of covering the fib's.
   const l236 = lo + (hi - lo) * (1 - 0.236)
-  const both = deskSvgAt({ candles, cursor: 0, fan, studies: [], marks: [fib, { coin: 'BTC', kind: 'level', price: l236, label: 'resistance' }] }, '1h', 'BTC', 'next 5d', 'full')
+  const both = deskSvgAt({ candles, cursor: 0, fan: null, studies: [], marks: [fib, { coin: 'BTC', kind: 'level', price: l236, label: 'resistance' }] }, '1h', 'BTC', null, 'full')
   // The backing box drawn just before a label's text.
   const box = (label: string) => {
     const at = both.indexOf(`>${label}`)
@@ -96,4 +97,49 @@ test('a fib level under the legend names itself on the right; the range label is
   expect([a.x, a.y, b.x, b.y].every(Number.isFinite)).toBe(true)
   const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
   expect(overlap).toBe(false)
+})
+
+test('a pane-wide desktop chart keeps its hover values: fewer, wider candles first, and never over the limit', async () => {
+  const two = specsOf(['ema 50', 'ema 200']).map(s => compute(s, candles))
+  for (const width of [385, 1263, 2310]) {
+    const svg = deskSvg({ candles, cursor: 0, fan: null, studies: two, width, priceH: 420, bare: true, fluid: true, pitch: autoPitch(width) }, '1h', 'BTC', null)
+    expect(svg.length).toBeLessThanOrEqual(110_000)
+    expect(svg).toContain(`viewBox="0 0 ${width} `)
+    // A hovered candle shows the EMA values in the legend, not the names alone.
+    expect(/<g class="h">.*?<text x="[\d.]+" y="37"><tspan fill="[^"]+">[\d,]+<\/tspan><\/text>/.test(svg)).toBe(true)
+  }
+  // Six studies on a wide pane fit the frame and still show every value on hover: the candles get wider instead.
+  for (const width of [1300, 1850, 2310]) {
+    const wide = deskSvg({ candles, cursor: 0, fan, studies: six, width, priceH: 600, lowerH: 100, bare: true, fluid: true, pitch: autoPitch(width) }, '1h', 'BTC', 'next 5d')
+    expect(wide.length).toBeLessThanOrEqual(110_000)
+    const hovers = wide.match(/<g class="c"><rect class="hit"[^]*?<\/g><\/g>/g) ?? []
+    expect(hovers.length).toBeGreaterThan(60)
+    // The hovered candle's legend has a row of values per indicator, not the candle's close alone.
+    expect(((hovers.at(-1) ?? '').match(/<text x="[\d.]+" y="[\d.]+"><tspan/g) ?? []).length).toBeGreaterThanOrEqual(4)
+  }
+})
+
+test('a narrow chart still names the DaviddTech+ range, under the indicator rows', () => {
+  const ema = specsOf(['ema 50']).map(s => compute(s, candles))
+  const svg = deskSvg({ candles, cursor: 0, fan, studies: ema, width: 385, priceH: 300, bare: true, fluid: true }, '1h', 'BTC', 'next 5d')
+  const name = svg.match(/<text class="t" x="[\d.]+" y="([\d.]+)" font-size="[\d.]+">DaviddTech\+<\/text>/)
+  expect(name).not.toBeNull()
+  expect(svg).toContain('>next 5d</text>')
+  // The EMA row's box ends at y 41: the name sits below it.
+  expect(Number(name?.[1])).toBeGreaterThanOrEqual(50)
+})
+
+test('a price line near the candles widens the scale; one far away stays off the chart', () => {
+  const few = candles.slice(-60)
+  const lo = Math.min(...few.map(c => c.l))
+  const hi = Math.max(...few.map(c => c.h))
+  const ema = specsOf(['ema 50']).map(s => compute(s, few))[0]
+  if (!ema) throw new Error('no ema')
+  const at = (v: number) => ({ ...ema, series: ema.series.map(se => ({ ...se, values: few.map(() => v) })) })
+  const top = (svg: string) => Math.max(...[...svg.matchAll(/<text class="t" x="[\d.]+" y="[\d.]+">([\d,.]+)<\/text>/g)].map(m => Number((m[1] ?? '').replace(/,/g, ''))))
+  const plain = top(deskSvg({ candles: few, cursor: 0, fan: null }, '1h', 'BTC', null))
+  const near = top(deskSvg({ candles: few, cursor: 0, fan: null, studies: [at(hi + (hi - lo) * 0.25)] }, '1h', 'BTC', null))
+  const far = top(deskSvg({ candles: few, cursor: 0, fan: null, studies: [at(hi + (hi - lo) * 3)] }, '1h', 'BTC', null))
+  expect(near).toBeGreaterThan(plain)
+  expect(far).toBe(plain)
 })

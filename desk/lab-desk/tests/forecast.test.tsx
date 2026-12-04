@@ -45,12 +45,20 @@ test('DaviddTech+ missing: the chart still draws and one line says how to add it
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: surface === 'terminal' ? 'Raster' : 'Svg' })).toBeDefined()
-    const hint = await ui.find({ type: 'Text', text: /^Add DaviddTech\+/ })
-    expect(hint?.text).toBe(MISSING_LINES[0])
-    expect(hint?.props.wrap).toBe('wrap')
-    const url = await ui.find({ type: 'Text', text: CONNECTOR_URL })
-    expect(url?.props.wrap).toBe('wrap')
+    if (surface === 'terminal') {
+      const hint = await ui.find({ type: 'Text', text: /^Add DaviddTech\+/ })
+      expect(hint?.text).toBe(MISSING_LINES[0])
+      expect(hint?.props.wrap).toBe('wrap')
+      const url = await ui.find({ type: 'Text', text: CONNECTOR_URL })
+      expect(url?.props.wrap).toBe('wrap')
+    } else {
+      // The desktop: one plain line and a link to the 2-minute setup.
+      expect(await ui.find({ type: 'Text', text: /^Add the DaviddTech\+ forecast range/ })).toBeDefined()
+      expect((await ui.find({ type: 'Link' }))?.props?.href).toBe('https://davidd.link/daviddtechplus')
+    }
     expect(await ui.find({ type: 'Text', text: /^80% range/ })).toBeUndefined()
+    // No button asks Claude about DaviddTech+ when it isn't there to answer.
+    expect(await ui.find({ type: 'Button', key: 'next' })).toBeUndefined()
     expect((await ui.find({ type: 'Text', text: SOURCE_LINE }))?.text).toBe(SOURCE_LINE)   // the footer always names it
     await ui.unmount()
   }
@@ -222,4 +230,7 @@ test('a member sees the range at once; the footer button puts the next question 
   await ui.press({ key: 'next' })
   expect(w.fills).toEqual(['Analyze BTC/USD with DaviddTech+ for the next 5 days at the live price 97,123 (price_now).'])
   await ui.unmount()
+  const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await desk.find({ type: 'Button', key: 'next' }))?.props?.label).toBe('Where could BTC go?')
+  await desk.unmount()
 })

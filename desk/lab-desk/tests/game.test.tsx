@@ -26,6 +26,10 @@ function memStore(on: On): Map<string, unknown> {
 const HOUR = 3_600_000
 const BANNED = /\b(buy|sell|signals?|targets?|edge)\b|expected move/i
 /** Candles whose closes follow `close(i)`, an hour apart. */
+type Found = { find: (q: { type: string; key?: string; text?: RegExp | string }) => Promise<{ text?: string; props?: Record<string, unknown> } | undefined> }
+/** The three readings as the wide pane shows them: one Text each ("Trend Down ▼"), in the row keyed "tiles". */
+const readingsOf = async (pane: Found): Promise<string[]> =>
+  Promise.all(['Trend', 'Mood', 'Range'].map(async w => (await pane.find({ type: 'Text', text: new RegExp(`^${w} .+$`) }))?.text ?? ''))
 const series = (n: number, close: (i: number) => number): Candle[] =>
   Array.from({ length: n }, (_, i) => {
     const c = close(i)
@@ -35,11 +39,11 @@ const series = (n: number, close: (i: number) => number): Candle[] =>
 test('the tiles say the chart in plain words: up, down and sideways', () => {
   expect(glanceOf(series(59, i => 100 + i))).toBeNull()
   const up = glanceOf(series(120, i => 100 + i + (i % 2 === 0 ? 0.5 : 0)))
-  expect(up?.map(t => t.value)).toEqual(['Up ▲', expect.stringMatching(/^Very strong \(RSI \d+\)$/), 'Near the top'])
+  expect(up?.map(t => t.value)).toEqual(['Up ▲', expect.stringMatching(/^Very strong \(RSI \d+\)$/), 'In the top third'])
   expect(up?.[0]?.tone).toBe('success')
   expect(up?.[1]?.tone).toBe('warning')
   const down = glanceOf(series(120, i => 300 - i - (i % 2 === 0 ? 0.5 : 0)))
-  expect(down?.map(t => t.value)).toEqual(['Down ▼', expect.stringMatching(/^Very weak \(RSI \d+\)$/), 'Near the bottom'])
+  expect(down?.map(t => t.value)).toEqual(['Down ▼', expect.stringMatching(/^Very weak \(RSI \d+\)$/), 'In the bottom third'])
   expect(down?.[0]?.tone).toBe('error')
   // Up and down in turn round one price: no trend, a calm mood, the middle of the range.
   const flat = glanceOf(series(120, i => 100 + (i % 2 === 0 ? 1 : -1)))
@@ -57,11 +61,19 @@ test('the desktop pane shows the tiles over the chart, and one press asks Claude
   on('prompt.submit', (_, e) => (sent.push(e.text), { text: e.text }))
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  // One frame around the three readings, with no hover, so they don't look like buttons.
-  const frame = await pane.find({ type: 'Box', key: 'tiles-frame' })
-  expect(frame).toBeTruthy()
-  expect(frame?.props?.hover).toBeUndefined()
-  expect(await pane.find({ type: 'Text', text: /^Trend (Up ▲|Down ▼|Sideways)\s+·\s+Mood .+\s+·\s+Range .+$/ })).toBeTruthy()
+  // Plain words in one row: no outline (it made them look like a button), no dots between them.
+  const row = await pane.find({ type: 'Box', key: 'tiles' })
+  expect(row).toBeTruthy()
+  expect(row?.props?.borderStyle).toBeUndefined()
+  expect(row?.props?.hover).toBeUndefined()
+  expect(await pane.find({ type: 'Box', key: 'tiles-frame' })).toBeFalsy()
+  expect(await readingsOf(pane)).toEqual([
+    expect.stringMatching(/^Trend (Up ▲|Down ▼|Sideways)$/),
+    expect.stringMatching(/^Mood .+ \(RSI \d+\)$/),
+    expect.stringMatching(/^Range In the (top third|middle|bottom third)$/),
+  ])
+  // The question at the row's end is a grey button: the white one stays Explain this chart.
+  expect((await pane.find({ type: 'Button', key: 'tiles-why' }))?.props?.variant).toBeUndefined()
   // One press asks Claude what the readings mean, with the reasons they were worked out from.
   await pane.press({ key: 'tiles-why' })
   expect(sent.at(-1)).toMatch(/^In plain words, what do the three readings over my Lab desk chart \(BTC 1 hour\) mean right now\? Trend: (Up|Down|Sideways), because .+\. Mood: .+\. Range: .+\. Explain each one for a beginner/)
@@ -69,7 +81,7 @@ test('the desktop pane shows the tiles over the chart, and one press asks Claude
   await pane.unmount()
   // The terminal pane keeps its own layout, without tiles.
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await term.find({ type: 'Box', key: 'tiles-frame' })).toBeFalsy()
+  expect(await term.find({ type: 'Box', key: 'tiles' })).toBeFalsy()
   await term.unmount()
 })
 
@@ -268,8 +280,10 @@ test('a narrow pane: the tiles are one line of words, their question joins the b
   await $.command.run(typed('lab-ind', 'rsi 14'))
   const narrow = { ...PANE, surface: 'desktop' as const, props: { ...PANE.props, bodyColumns: 50, scroll: { offset: 0, bodyRows: 35 } } }
   const pane = await $.ui.mount(narrow)
-  expect(['line', await pane.find({ type: 'Text', text: /^Trend\s.+ · Mood\s.+ · Range\s/ })]).toEqual(['line', expect.anything()])
-  expect(await pane.find({ type: 'Box', key: 'tiles-frame' })).toBeFalsy()
+  const line = (await pane.find({ type: 'Text', text: /^Trend\s.+Range\s/ }))?.text ?? ''
+  expect(['line', line]).toEqual(['line', expect.stringMatching(/^Trend\s.+?\s{3}Mood\s.+?\s{3}Range\s/)])
+  expect(line).not.toContain('·')
+  expect(await pane.find({ type: 'Box', key: 'tiles' })).toBeFalsy()
   expect(await pane.find({ type: 'Button', key: 'tiles-why' })).toBeTruthy()
   // A short name for your own set, so the picker stays inside the pane.
   expect(await pane.find({ type: 'Select', key: 'show' })).toBeTruthy()
@@ -284,10 +298,11 @@ test('a narrow pane: the tiles are one line of words, their question joins the b
   expect(after).toBeGreaterThan(300)
   expect(['hint-back', await pane.find({ type: 'Box', key: 'hint' })]).toEqual(['hint-back', expect.anything()])
   await pane.unmount()
-  // A wide pane draws the readings in one outlined frame with their question beside it.
+  // A wide pane puts the readings in one row of words with their question at its end.
   const wide = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 110, scroll: { offset: 0, bodyRows: 35 } } })
-  expect(await wide.find({ type: 'Box', key: 'tiles-frame' })).toBeTruthy()
-  expect(await wide.find({ type: 'Box', key: 'tiles-why-box' })).toBeTruthy()
+  expect(await wide.find({ type: 'Box', key: 'tiles' })).toBeTruthy()
+  expect(await wide.find({ type: 'Text', text: /^Trend\s.+Range\s/ })).toBeFalsy()
+  expect((await wide.findAll({ type: 'Button', key: 'tiles-why' })).length).toBe(1)
   await wide.unmount()
 })
 
@@ -390,13 +405,11 @@ test('Claude reads the same three readings as the pane, with their reasons; in p
     String((await $.tool.call({ tool: 'mcp__lab-desk__chart_read', candles: 1 })).result ?? '')
       .split('\n')
       .find(l => l.startsWith('Readings over the chart in the desktop pane')) ?? ''
-  const same = async (pane: { find: (q: { type: string; text: RegExp }) => Promise<{ text?: string } | undefined> }) => {
-    const shown = /^Trend (.+?)\s+·\s+Mood (.+?)\s+·\s+Range (.+)$/.exec((await pane.find({ type: 'Text', text: /^Trend .+\s·\s.*Mood / }))?.text ?? '')
-    expect(shown).toBeTruthy()
+  const same = async (pane: Found) => {
+    const shown = await readingsOf(pane)
+    expect(shown).toEqual([expect.stringMatching(/^Trend /), expect.stringMatching(/^Mood /), expect.stringMatching(/^Range /)])
     const line = await readLine()
-    expect(line).toContain(`Trend ${shown?.[1]}, because `)
-    expect(line).toContain(`Mood ${shown?.[2]}, because `)
-    expect(line).toContain(`Range ${shown?.[3]}, because `)
+    for (const r of shown) expect(line).toContain(`${r}, because `)
     expect(line).toMatch(/When you explain the chart, use these same words\.$/)
     expect(line).not.toMatch(BANNED)
   }
@@ -458,4 +471,61 @@ test('one hidden candle reads "1 candle": in the replay reply, the next reply an
   const term = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 120, scroll: { offset: 0, bodyRows: 40 } } })
   expect((await term.find({ type: 'Text', text: /^REPLAY/ }))?.text).toMatch(/ UTC · 1 candle hidden · higher or lower next\?$/)
   await term.unmount()
+})
+
+test('Range is said in thirds of the last 50 candles: two thirds up is the top third, a quarter up the bottom third', () => {
+  // Closes swing between 100 and 200, so the last 50 candles run from 95 to 205; the last close sets where the price sits.
+  const at = (last: number) => glanceOf(series(120, i => (i === 119 ? last : i % 2 === 0 ? 100 : 200)))?.[2]
+  expect(at(95 + 110 * 0.7)).toEqual({ key: 'range', label: 'Range', value: 'In the top third', tone: null, why: 'the price is in the top third of the last 50 candles' })
+  expect(at(95 + 110 * 0.25)).toEqual({ key: 'range', label: 'Range', value: 'In the bottom third', tone: null, why: 'the price is in the bottom third of the last 50 candles' })
+  expect(at(150)).toEqual({ key: 'range', label: 'Range', value: 'In the middle', tone: null, why: 'the price is in the middle third of the last 50 candles' })
+})
+
+test('one white button on screen, always the next thing to press: guide steps 1 to 3, after the guide, and in practice', async ($, on) => {
+  engine(on, { candles: () => candlesFixture(120) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const white = async () => (await pane.findAll({ type: 'Button' })).filter(b => b.props?.variant === 'primary').map(b => String(b.props?.label))
+  expect(await pane.find({ type: 'Text', text: 'New here? Step 1 of 3' })).toBeTruthy()
+  expect(await white()).toEqual(['Next'])
+  await pane.press({ key: 'guide-next' })
+  expect(await white()).toEqual(['Explain this chart'])
+  await pane.press({ key: 'explain' })
+  expect(await pane.find({ type: 'Text', text: 'New here? Step 3 of 3' })).toBeTruthy()
+  expect(await white()).toEqual(['Practice'])
+  await pane.press({ key: 'guide-done' })
+  expect(await pane.find({ type: 'Box', key: 'guide' })).toBeFalsy()
+  expect(await white()).toEqual(['Explain this chart'])
+  // Practice: Higher and Lower are one choice, the pair the white action; the key letters stay off these buttons.
+  await pane.press({ key: 'replay' })
+  expect(await white()).toEqual(['Higher ▲', 'Lower ▼'])
+  for (const key of ['replay-next', 'replay-off']) expect((await pane.find({ type: 'Button', key }))?.props?.hotkey).toBeUndefined()
+  await pane.unmount()
+  // The terminal keeps its keys.
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 120, scroll: { offset: 0, bodyRows: 40 } } })
+  expect((await term.find({ type: 'Button', key: 'replay-next' }))?.props?.hotkey).toBe('n')
+  await term.unmount()
+})
+
+test('the practice question is no warning: its facts dim, the question itself plain and bold, no amber', async ($, on) => {
+  engine(on, { candles: () => candlesFixture(120) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  await $.command.run(typed('lab-chart', 'replay 10'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ask = await pane.find({ type: 'Text', text: /^It is .+ Will / })
+  expect(ask?.text).toMatch(/^It is \d+ \w{3}, \d\d:\d\d UTC\. 10 candles are hidden\. Will the next candle close higher or lower\?$/)
+  const facts = await pane.find({ type: 'Text', text: /^It is [^W]+hidden\.\s*$/ })
+  expect(facts?.props?.dimColor).toBe(true)
+  const q = await pane.find({ type: 'Text', text: /^Will the next candle/ })
+  expect(q?.text).toBe('Will the next candle close higher or lower?')
+  expect(q?.props?.weight).toBe('bold')
+  expect(q?.props?.color).toBeUndefined()
+  for (const t of await pane.findAll({ type: 'Text', text: /hidden/ })) expect(t.props?.color).not.toBe('warning')
+  await pane.unmount()
 })

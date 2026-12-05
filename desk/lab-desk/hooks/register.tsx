@@ -120,12 +120,14 @@ const ROW_PX = 21
 const LINE_PX = 20
 const CTRL_PX = 28
 const GAP_PX = 10
-/** Desktop: a one-line outlined box (a tile, the stale row), and the outline's own px round a taller box. */
+/** Desktop: a one-line outlined box (the stale row), and the outline's own px round a taller box. */
 const TILE_PX = 44
 /** The button beside the tiles that asks Claude what they mean. */
 const TILES_WHY = 'What do these mean?'
-/** Between the readings in their frame: a dim dot with two fixed spaces each side (plain spaces fold to one). */
-const FRAME_GAP = '\u00a0\u00a0·\u00a0\u00a0'
+/** Between the readings in a narrow pane: three spaces, two fixed (plain spaces fold to one) and one to wrap at. */
+const READING_GAP = '\u00a0\u00a0 '
+/** Desktop: between the readings in their row, and before their question (columnGap 3). */
+const READING_GAP_PX = 24
 const GUIDE_PAD_PX = 24
 /** Desktop: rows a line of items takes when it wraps at `width` px (each item's px, `gap` between). */
 function wrapRows(items: number[], width: number, gap: number): number {
@@ -542,7 +544,7 @@ async function runScan($: EngineInterface, raw: string): Promise<string> {
   const scan = parseScan(raw)
   if ('error' in scan) return scan.error
   // The scan reads live candles: in bar replay it would give the replay away.
-  if ((await read($, replay)) > 0) return `The scan waits while bar replay is on (it reads live candles). Live (x) or /${CHART_COMMAND} replay off, then scan again.`
+  if ((await read($, replay)) > 0) return `The scan waits while bar replay is on (it reads live candles). Back to live or /${CHART_COMMAND} replay off, then scan again.`
   const view = await read($, chart)
   const interval = scan.interval ?? view?.interval ?? '1h'
   const coins = [...new Set([...(view ? [view.coin] : []), ...((await read($, watch)) ?? DEFAULT_WATCH)])].slice(0, SCAN_MAX)
@@ -1518,7 +1520,7 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
   await update($, replay, () => at)
   await update($, cursor, () => 0)
   await showStatus($)
-  return `Bar replay from ${utcText(at)} UTC: ${c.length - 1 - i} later ${candleWord(c.length - 1 - i)} hidden. In the pane, guess Higher or Lower for the next candle (it keeps score), or press Next candle (n) to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live (x) or /${CHART_COMMAND} replay off ends it.`
+  return `Bar replay from ${utcText(at)} UTC: ${c.length - 1 - i} later ${candleWord(c.length - 1 - i)} hidden. In the pane, guess Higher or Lower for the next candle (it keeps score), or press Next candle to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live or /${CHART_COMMAND} replay off ends it.`
 }
 
 /**
@@ -2726,7 +2728,7 @@ async function secondLook($: EngineInterface, input: { idea?: unknown; coin?: un
   const idea = typeof input.idea === 'string' ? input.idea.trim() : ''
   if (idea === '') return `Second look: say the idea, e.g. /${LOOK_COMMAND} long SOL here, it bounced off 180.`
   // It reads the market now (live price, funding, the last trip), which would give a bar replay away.
-  if ((await read($, replay)) > 0) return `Second look reads the market now, so it waits while bar replay is on.\nNext: Live (x) or /${CHART_COMMAND} replay off, then ask again.`
+  if ((await read($, replay)) > 0) return `Second look reads the market now, so it waits while bar replay is on.\nNext: Back to live or /${CHART_COMMAND} replay off, then ask again.`
   // Hyperliquid busy or down: coin names from its last read, prices only from a fresh one.
   const m = await marketNow($).catch(() => null)
   const names = m ?? (await read($, market))
@@ -2937,7 +2939,7 @@ function workshopVersions(got: { spec: TestSpec; t: NonNullable<ReturnType<typeo
   return out.slice(0, WORKSHOP_VERSIONS - 1)
 }
 
-const workshopReplay = `The Workshop reads the market up to now, so it waits while bar replay is on.\nNext: Live (x) or /${CHART_COMMAND} replay off, then ask again.`
+const workshopReplay = `The Workshop reads the market up to now, so it waits while bar replay is on.\nNext: Back to live or /${CHART_COMMAND} replay off, then ask again.`
 
 /** Step 1: the idea card. The rule read, the versions listed, idea.md written; nothing run, nothing counted. */
 /** The first shorter interval where a coin with `n` closed candles on `interval` has the 300 a search needs (with room). */
@@ -3571,7 +3573,7 @@ export const register: Register = (on, rawOptions) => {
           `· /${IND_COMMAND} ema 50, rsi: indicators; sets: ${Object.keys(PRESETS).join(', ')}`,
           `· /${MARK_COMMAND} 65000 resistance: draw a level; two prices draw a zone; trend lows, fib`,
           `· /${CHART_COMMAND} compare ETH: another coin over the chart as a % line`,
-          `· /${CHART_COMMAND} replay: practice, the later candles hidden; guess Higher or Lower in the pane, Next candle (n) shows one more`,
+          `· /${CHART_COMMAND} replay: practice, the later candles hidden; guess Higher or Lower in the pane, Next candle shows one more`,
           `· /${CHART_COMMAND} save: the chart as a picture (SVG) and its numbers (CSV) in lab-charts/`,
           `· /${WATCH_COMMAND}: live prices above the prompt`,
           `· /${ALERT_COMMAND} BTC above 65000 or /${ALERT_COMMAND} SOL rsi < 30: told once when it happens`,
@@ -3786,7 +3788,7 @@ export const register: Register = (on, rawOptions) => {
   on('command.run', { command: LOOK_COMMAND }, async ($, e) => {
     const idea = e.args.trim()
     if (idea === '') return { text: `Second look before you trade: /${LOOK_COMMAND} long SOL here, it bounced off 180. Claude reads your rules (/${RULES_COMMAND}), the market now and your own leaks, and gives the 3 strongest reasons against.` }
-    if ((await read($, replay)) > 0) return { text: `Second look reads the market now, so it waits while bar replay is on.\nNext: Live (x) or /${CHART_COMMAND} replay off, then ask again.` }
+    if ((await read($, replay)) > 0) return { text: `Second look reads the market now, so it waits while bar replay is on.\nNext: Back to live or /${CHART_COMMAND} replay off, then ask again.` }
     const ask = `Second look before I trade: ${idea}. Use chart_second_look and give me the 3 strongest reasons against.`
     const filled = await $.prompt.fill({ text: ask }).catch(() => ({ isFilled: false }))
     return { text: filled.isFilled ? 'Second look ready in the prompt box: press Enter and Claude gives the 3 strongest reasons against.' : `Ask Claude: ${ask}` }
@@ -4269,11 +4271,10 @@ export const register: Register = (on, rawOptions) => {
       // The chart at a glance, from the candles on screen (in practice the hidden ones stay hidden).
       const tiles = glanceOf(view.candles)
       const tileText = (t: { label: string; value: string }) => `${t.label} ${t.value}`
-      const tileLine = tiles ? tiles.map(tileText).join(' · ') : ''
-      // Wide enough: one quiet frame around the three readings, the question beside it; else one line of words.
-      // A gap (two fixed spaces, a dot, two fixed spaces) is about 3 columns wide; the border and padding about 4.
-      const frameCols = tiles ? tiles.map(tileText).join('').length + 3 * (tiles.length - 1) + 4 : 0
-      const tilesBoxed = tiles !== null && width !== undefined && wrapRows([Math.round(frameCols * PX_PER_COL), buttonPx(TILES_WHY)], width, 8) === 1
+      const tileLine = tiles ? tiles.map(tileText).join('   ') : ''
+      // Wide enough: the three readings as plain words in one row, their question at its end; else one line of words,
+      // and the question joins the buttons. No frame and no dots: an outline made the readings look like a button.
+      const tilesInRow = tiles !== null && width !== undefined && wrapRows([...tiles.map(t => Math.round(tileText(t).length * PX_PER_COL)), buttonPx(TILES_WHY)], width, READING_GAP_PX) === 1
       // One press: Claude says what the readings mean, with the same reasons they were worked out from.
       const tilesAsk = tiles
         ? `In plain words, what do the three readings over my Lab desk chart (${chartWords}) mean right now? ${tiles.map(t => `${t.label}: ${t.value.replace(/ [▲▼]$/, '')}, because ${t.why}`).join('. ')}. Explain each one for a beginner in a sentence or two, then say what I could look at next on the chart.`
@@ -4284,7 +4285,7 @@ export const register: Register = (on, rawOptions) => {
       const showSetup = isMissing && !guideText
       const isNarrow = width !== undefined && width < 480
       // Two footer lines: plain words for where the prices come from, then the source.
-      const footLine = `READ-ONLY · prices from Hyperliquid · ${dataAt === null ? 'loading' : `updated ${fmtClock(dataAt).slice(0, 5)} UTC`}`
+      const footLine = `READ-ONLY. Prices from Hyperliquid, ${dataAt === null ? 'loading.' : `updated ${fmtClock(dataAt).slice(0, 5)} UTC.`}`
       const setupWords = isNarrow ? 'DaviddTech+ forecast range:' : 'Add the DaviddTech+ forecast range to this chart:'
       const setupLink = isNarrow ? 'Set it up (2 min)' : 'Set it up (2 minutes)'
       // The chart takes what the pane has left: the px of everything around it, counting the rows that wrap.
@@ -4297,15 +4298,16 @@ export const register: Register = (on, rawOptions) => {
         const pickRows = wrapRows([pickPx('Coin', view.coin), pickPx('Timeframe', IV_WORDS[view.interval] ?? view.interval), pickPx('Show on chart', showLabel)], width, 16)
         const buttons: [string, boolean][] =
           replayAt > 0
-            ? [['Higher ▲', false], ['Lower ▼', false], ['Next candle', true], ['Quiz me', false], ['Back to live', true]]
-            : [['Explain this chart', false], ...(isMissing ? [] : [[`Where could ${view.coin} go?`, false] as [string, boolean]]), ['Similar times in the past', false], ['Practice', false], ['Show me around', false], ...(tiles && !tilesBoxed ? [[TILES_WHY, false] as [string, boolean]] : [])]
-        const buttonRowsPx = wrapRows(buttons.map(([l, k]) => buttonPx(l, k)), width, 8)
+            ? [['Higher ▲', false], ['Lower ▼', false], ['Next candle', false], ['Quiz me', false], ['Back to live', false]]
+            : [['Explain this chart', false], ...(isMissing ? [] : [[`Where could ${view.coin} go?`, false] as [string, boolean]]), ['Similar times in the past', false], ['Practice', false], ['Show me around', false], ...(tiles && !tilesInRow ? [[TILES_WHY, false] as [string, boolean]] : [])]
+        // In practice the Higher and Lower pair keeps 8 px more room from the rest (its margin).
+        const buttonRowsPx = wrapRows(buttons.map(([l, k]) => buttonPx(l, k) + (replayAt > 0 && l === 'Lower ▼' ? 8 : 0)), width, 8)
         const block = (n: number, h: number) => n * h + (n - 1) * GAP_PX + GAP_PX
         let around = 20 + 32 + GAP_PX + (replayAt > 0 ? textLinesPx(practiceLine.length, width) * LINE_PX : 0)
         if (resultLine) around += textLinesPx(resultLine.length, width) * LINE_PX
         around += block(pickRows, CTRL_PX) + block(buttonRowsPx, CTRL_PX) + GAP_PX
-        // The tiles: one outlined frame of the three readings (as tall as the stale row), or a line of words in a narrow pane.
-        if (tiles) around += tilesBoxed ? block(1, TILE_PX) : block(textLinesPx(tileLine.length, width), LINE_PX)
+        // The readings: one row of words with their question button (as tall as a button), or a line of words in a narrow pane.
+        if (tiles) around += tilesInRow ? block(1, CTRL_PX) : block(textLinesPx(tileLine.length, width), LINE_PX)
         // The guide card: outline, its title row with the buttons, the step in words.
         if (guideText) around += GUIDE_PAD_PX + CTRL_PX + GAP_PX + textLinesPx(guideText.length, width - 24) * LINE_PX + GAP_PX
         if (caption) around += block(2, LINE_PX)
@@ -4364,7 +4366,12 @@ export const register: Register = (on, rawOptions) => {
                 {resultLine}
               </Text>
             )}
-            <Text color="warning">{practiceLine}</Text>
+            <Text key="ask" wrap="wrap">
+              <Text key="ask-facts" dimColor>{`${practiceLine.slice(0, practiceLine.indexOf(' Will '))} `}</Text>
+              <Text key="ask-q" weight="bold">
+                {practiceLine.slice(practiceLine.indexOf(' Will ') + 1)}
+              </Text>
+            </Text>
           </Box>
         ) : (
           <Box key="head" flexDirection="row" flexWrap="wrap" columnGap={2} alignItems="flex-end">
@@ -4384,11 +4391,11 @@ export const register: Register = (on, rawOptions) => {
                 <Box key="guide-buttons" flexDirection="row" columnGap={1}>
                   {guideStep < GUIDE_STEPS.length ? (
                     [
-                      <Button key="guide-next" label="Next" variant="primary" onPress={() => void update($, guide, n => (n > 0 ? Math.min(n + 1, GUIDE_STEPS.length) : 0))} />,
+                      <Button key="guide-next" label="Next" variant={guideStep === 1 ? 'primary' : undefined} onPress={() => void update($, guide, n => (n > 0 ? Math.min(n + 1, GUIDE_STEPS.length) : 0))} />,
                       <Button key="guide-skip" label="Skip" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_OFF))} />,
                     ]
                   ) : (
-                    <Button key="guide-done" label="Got it" variant="primary" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_DONE))} />
+                    <Button key="guide-done" label="Got it" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_DONE))} />
                   )}
                 </Box>
               </Box>
@@ -4409,32 +4416,28 @@ export const register: Register = (on, rawOptions) => {
               }}
             />
           </Box>
-          {tiles && !tilesBoxed && (
+          {tiles && !tilesInRow && (
             <Text key="tiles-line" wrap="wrap">
               {tiles.flatMap((t, i) => [
-                <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? ' · ' : ''}${t.label}\u00a0`}</Text>,
+                <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? READING_GAP : ''}${t.label}\u00a0`}</Text>,
                 <Text key={`tv-${t.key}`} weight="bold" color={t.tone ?? undefined}>
                   {t.value.replace(/ /g, '\u00a0')}
                 </Text>,
               ])}
             </Text>
           )}
-          {tiles && tilesBoxed && (
-            <Box key="tiles" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
-              {/* One frame, no hover: the readings are facts to read, and the question beside them is the button. */}
-              <Box key="tiles-frame" {...STALE_BOX}>
-                <Text wrap="truncate-end">
-                  {tiles.flatMap((t, i) => [
-                    <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? FRAME_GAP : ''}${t.label} `}</Text>,
-                    <Text key={`tile-${t.key}`} weight="bold" color={t.tone ?? undefined}>
-                      {t.value}
-                    </Text>,
-                  ])}
+          {tiles && tilesInRow && (
+            <Box key="tiles" flexDirection="row" columnGap={3} alignItems="center">
+              {/* Plain words, no frame and no dots: the readings are facts to read; the grey button at the end is the one to press. */}
+              {tiles.map(t => (
+                <Text key={`tile-${t.key}`} wrap="truncate-end">
+                  <Text key={`tl-${t.key}`} dimColor>{`${t.label} `}</Text>
+                  <Text key={`tv-${t.key}`} weight="bold" color={t.tone ?? undefined}>
+                    {t.value}
+                  </Text>
                 </Text>
-              </Box>
-              <Box key="tiles-why-box" alignSelf="center">
-                <Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />
-              </Box>
+              ))}
+              <Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />
             </Box>
           )}
           {chartPic}
@@ -4447,20 +4450,25 @@ export const register: Register = (on, rawOptions) => {
             {replayAt > 0
               ? [
                   // The game: a guess shows the next candle and keeps score. Next candle shows one without a guess.
-                  <Button key="guess-up" label="Higher ▲" variant="primary" onPress={() => void guessNext($, 'up')} />,
-                  <Button key="guess-down" label="Lower ▼" variant="primary" onPress={() => void guessNext($, 'down')} />,
-                  <Button key="replay-next" label="Next candle" hotkey="n" onPress={() => void nextPress($)} />,
+                  // Higher and Lower are one choice, so the pair is the one white action, set a little apart from the rest.
+                  <Box key="guess" flexDirection="row" columnGap={1} marginRight={1}>
+                    <Button key="guess-up" label="Higher ▲" variant="primary" onPress={() => void guessNext($, 'up')} />
+                    <Button key="guess-down" label="Lower ▼" variant="primary" onPress={() => void guessNext($, 'down')} />
+                  </Box>,
+                  // No key letters on the buttons here: in this pane they read as stray letters. The terminal keeps its keys.
+                  <Button key="replay-next" label="Next candle" onPress={() => void nextPress($)} />,
                   <Button key="quiz" label="Quiz me" onPress={() => void ask(quiz)} />,
-                  <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void livePress()} />,
+                  <Button key="replay-off" label="Back to live" onPress={() => void livePress()} />,
                 ]
               : [
-                  <Button key="explain" label="Explain this chart" variant="primary" onPress={() => void guideDid($, 2).then(() => ask(explain))} />,
+                  // One white button, the next thing to press: Explain this chart, except at guide steps 1 (Next) and 3 (Practice).
+                  <Button key="explain" label="Explain this chart" variant={!guideText || guideStep === 2 ? 'primary' : undefined} onPress={() => void guideDid($, 2).then(() => ask(explain))} />,
                   // Only where DaviddTech+ is connected: without it Claude has nothing to answer with, and the set-up link shows below.
                   ...(isMissing ? [] : [<Button key="next" label={`Where could ${view.coin} go?`} onPress={() => void ask()} />]),
                   <Button key="like" label="Similar times in the past" onPress={() => void ask(likeAsk)} />,
-                  <Button key="replay" label="Practice" onPress={() => void practicePress()} />,
+                  <Button key="replay" label="Practice" variant={guideText && guideStep === GUIDE_STEPS.length ? 'primary' : undefined} onPress={() => void practicePress()} />,
                   <Button key="tour" label="Show me around" onPress={tourPress} />,
-                  ...(tiles && !tilesBoxed ? [<Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />] : []),
+                  ...(tiles && !tilesInRow ? [<Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />] : []),
                 ]}
           </Box>
           {caption && (

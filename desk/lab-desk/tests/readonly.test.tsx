@@ -68,7 +68,7 @@ test('READ-ONLY shows in the status line and the pane footer on every surface', 
   expect(w.statuses.at(-1)?.startsWith('Lab desk READ-ONLY · ')).toBe(true)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /^READ-ONLY · / }))?.text).toMatch(/^READ-ONLY · (as of 12:00:00 UTC · |prices from Hyperliquid · updated 12:00 UTC$)/)
+    expect((await ui.find({ type: 'Text', text: /^READ-ONLY[ .]/ }))?.text).toMatch(/^READ-ONLY( · as of 12:00:00 UTC · |\. Prices from Hyperliquid, updated 12:00 UTC\.$)/)
     await ui.unmount()
   }
 })

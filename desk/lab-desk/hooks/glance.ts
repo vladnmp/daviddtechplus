@@ -59,12 +59,13 @@ export function glanceOf(candles: readonly Candle[]): GlanceTile[] | null {
   const hi = Math.max(...recent.map(c => c.h))
   const lo = Math.min(...recent.map(c => c.l))
   const p = hi > lo ? (close - lo) / (hi - lo) : 0.5
+  // Thirds, said as thirds: "near the top" would overstate a price two thirds of the way up.
   const range: GlanceTile =
-    p >= 0.8
-      ? { key: 'range', label: 'Range', value: 'Near the top', tone: null, why: 'the price is in the top fifth of the last 50 candles' }
-      : p <= 0.2
-        ? { key: 'range', label: 'Range', value: 'Near the bottom', tone: null, why: 'the price is in the bottom fifth of the last 50 candles' }
-        : { key: 'range', label: 'Range', value: 'In the middle', tone: null, why: 'the price is in the middle of the last 50 candles' }
+    p >= 2 / 3
+      ? { key: 'range', label: 'Range', value: 'In the top third', tone: null, why: 'the price is in the top third of the last 50 candles' }
+      : p <= 1 / 3
+        ? { key: 'range', label: 'Range', value: 'In the bottom third', tone: null, why: 'the price is in the bottom third of the last 50 candles' }
+        : { key: 'range', label: 'Range', value: 'In the middle', tone: null, why: 'the price is in the middle third of the last 50 candles' }
 
   return [trend, mood, range]
 }

@@ -33,7 +33,7 @@ test('/lab-chart opens the pane: header, price, funding, Raster on the terminal,
     expect(String(svg?.props.source).startsWith('<svg')).toBe(true)
     expect(String(svg?.props.alt)).toContain('BTC 1h candle chart')
     // The desktop footer says where the prices come from in plain words.
-    expect((await ui.find({ type: 'Text', text: /prices from Hyperliquid/ }))?.text).toBe('READ-ONLY · prices from Hyperliquid · updated 12:00 UTC')
+    expect((await ui.find({ type: 'Text', text: /Prices from Hyperliquid/ }))?.text).toBe('READ-ONLY. Prices from Hyperliquid, updated 12:00 UTC.')
     await ui.unmount()
   }
 })

@@ -51,9 +51,12 @@ const THEMES = {
   light: { panel: '#fafafa', grid: '#e9ecf0', text: '#6b7280', bright: '#1f2937', cross: '#6b7280' },
 } as const
 
-/** Indicator inks in slot order; slots 5 and 6 are Supertrend's below / above price. */
+/**
+ * Indicator inks in slot order; slots 5 and 6 are Supertrend's below / above price. The third is blue, not orange: next
+ * to the first (dark gold) an orange read as the same line. Its lines are dashed, and the fan sits right of the candles.
+ */
 export const INKS = {
-  classic: ['#b8860b', '#a46bf5', '#db6b00', '#8d8d99', '#7f9a2e', '#e0559a'],
+  classic: ['#b8860b', '#a46bf5', '#3d8fd9', '#8d8d99', '#7f9a2e', '#e0559a'],
   colorblind: ['#8c8c00', '#9b6fe0', '#cc6677', '#aa4499', '#009e73', '#c45fa0'],
 } as const
 
@@ -386,8 +389,12 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     const x = f1(X(i))
     const c = candles[i] as Candle
     out.push(`<line class="g" x1="${x}" x2="${x}" y1="${pTop}" y2="${bottom}" stroke-opacity=".5"/>`)
+    // A label that would run past the chart's left edge or into the price scale keeps its grid line only.
+    const label = tickLabel(c.t, interval, isDay)
+    const half = (label.length * CH) / 2
+    if (X(i) - half < 2 || X(i) + half > plotRight - 2) continue
     // Faded while a candle is hovered, so the hovered time's tag reads alone, as on TradingView.
-    out.push(`<text class="${isDay ? 'b' : 't'} ta" x="${x}" y="${H - 9}" text-anchor="middle">${esc(tickLabel(c.t, interval, isDay))}</text>`)
+    out.push(`<text class="${isDay ? 'b' : 't'} ta" x="${x}" y="${H - 9}" text-anchor="middle">${esc(label)}</text>`)
   }
   out.push(`<line class="g" x1="${plotRight}" x2="${plotRight}" y1="0" y2="${bottom}"/><line class="g" x1="0" x2="${VW}" y1="${bottom}" y2="${bottom}"/>`)
 

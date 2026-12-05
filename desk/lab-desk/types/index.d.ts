@@ -148,6 +148,17 @@ export type PriceAlert = {
   interval?: string
 }
 
+/** The practice game: Higher or Lower guesses since practice started, and the last one. */
+export type PracticeScore = {
+  right: number
+  total: number
+  last: { guess: 'up' | 'down'; isRight: boolean; close: number; move: 'up' | 'down' | 'flat' } | null
+  /** Right guesses in a row now (a same-price candle keeps the run). */
+  run?: number
+  /** This guess made the best run kept on the PC (3 or more in a row). */
+  isBest?: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'lab-desk': {
@@ -175,6 +186,10 @@ declare module 'claude-code' {
       tour: number
       /** Claude's layers (lines, pins, spans), every coin's; null before any. */
       layers: Shaped<Layer[] | null>
+      /** The practice game: guesses since practice started; null before any. */
+      practice: Shaped<PracticeScore | null>
+      /** The first-run guide in the pane: the step shown, 1-based; 0 is done or hidden. */
+      guide: number
     }
   }
 }

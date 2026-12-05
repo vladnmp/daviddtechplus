@@ -7,7 +7,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Candle, ChartView, CompareView, ForecastView, Layer, Mark, Market, PriceAlert } from '../types'
+import type { Candle, ChartView, CompareView, ForecastView, Layer, Mark, Market, PracticeScore, PriceAlert } from '../types'
 import {
   CANDLES_WANTED,
   CTX_BODY,
@@ -53,6 +53,7 @@ import { FILE_HEADER, marketLabel, parseCandleFile } from './files'
 import type { ExportLang } from './export'
 import { MAX_ALERTS, MAX_WHEN, alertText, hitAlerts, hitText, parseAlert, parseWhenAlert, whenHitText, whenScanText } from './alerts'
 import { autoPitch, deskAlt, deskSvg, shareCard, svgHeight } from './svg'
+import { glanceOf } from './glance'
 import { addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, removeLayers } from './layers'
 import { AHEAD_DEFAULT, AHEAD_MAX, LIKE_WINDOW, afterStudy, afterText, day, likeNow, likeText, parseCondition, pct } from './history'
 import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, SEEN_SHARE, acrossText, cutIndex, fundingNote, honestTest, moodLine, moodSplit, parseTest, runTest, seedOf, specKey, specWords, testText, withFunding } from './honest'
@@ -113,11 +114,19 @@ const FORECAST_RETRY_MS = 60_000
 const PANE_INTERVALS = ['5m', '15m', '1h', '4h', '1d'] as const
 /** Desktop: CSS px per pane column and per row, measured in the app; the chart is drawn at the pane's width. */
 const PX_PER_COL = 7.7
-const ROW_PX = 20.6
+// A row: 35 rows over a 747 px body (5 Dec) put it between 20.75 and 21.3 px; 21 is 14 px text at 1.5 line height.
+const ROW_PX = 21
 /** Desktop, in CSS px as measured in the app: a line of text, a button or picker row, the gap between rows. */
 const LINE_PX = 20
 const CTRL_PX = 28
 const GAP_PX = 10
+/** Desktop: a one-line outlined box (a tile, the stale row), and the outline's own px round a taller box. */
+const TILE_PX = 44
+/** The button beside the tiles that asks Claude what they mean. */
+const TILES_WHY = 'What do these mean?'
+/** Between the readings in their frame: a dim dot with two fixed spaces each side (plain spaces fold to one). */
+const FRAME_GAP = '\u00a0\u00a0·\u00a0\u00a0'
+const GUIDE_PAD_PX = 24
 /** Desktop: rows a line of items takes when it wraps at `width` px (each item's px, `gap` between). */
 function wrapRows(items: number[], width: number, gap: number): number {
   let rows = 1
@@ -164,6 +173,10 @@ const cursor = atom({ plugin: 'lab-desk', key: 'cursor' } as const, 0)
 const ZOOM_PITCH = [3, 5, 8, 13] as const
 const zoom = atom({ plugin: 'lab-desk', key: 'zoom' } as const, 2)
 const replay = atom({ plugin: 'lab-desk', key: 'replay' } as const, 0)
+/** The practice game's score since practice started. */
+const practice = atom({ plugin: 'lab-desk', key: 'practice' } as const, null, { shape: 'practice-1' })
+/** The first-run guide in the pane: the step shown, 1-based; 0 is done. Done is kept across sessions in the store. */
+const guide = atom({ plugin: 'lab-desk', key: 'guide' } as const, 0)
 const compare = atom({ plugin: 'lab-desk', key: 'compare' } as const, null, { shape: 'compare-1' })
 /** When the last refresh was tried (chart or band, worked or not): data age is measured against it. */
 const checked = atom({ plugin: 'lab-desk', key: 'checked' } as const, 0)
@@ -1500,28 +1513,37 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
   }
   i = Math.max(20, Math.min(c.length - 2, i))
   const at = (c[i] as { t: number }).t
+  // The old score goes first, so the new replay never draws with it.
+  await update($, practice, () => null)
   await update($, replay, () => at)
   await update($, cursor, () => 0)
   await showStatus($)
-  return `Bar replay from ${utcText(at)} UTC: ${c.length - 1 - i} later candles hidden. Read the chart and say what you expect, then press Next candle (n) in the pane to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live (x) or /${CHART_COMMAND} replay off ends it.`
+  return `Bar replay from ${utcText(at)} UTC: ${c.length - 1 - i} later ${candleWord(c.length - 1 - i)} hidden. In the pane, guess Higher or Lower for the next candle (it keeps score), or press Next candle (n) to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live (x) or /${CHART_COMMAND} replay off ends it.`
 }
 
-/** Walks bar replay `n` candles forward (back when negative); reaching the live candle turns replay off. */
-async function stepReplay($: EngineInterface, n: number): Promise<string> {
+/**
+ * Walks bar replay `n` candles forward (back when negative); reaching the live candle turns replay off. A walk
+ * without a guess keeps the score but drops the last result, which was about another candle.
+ */
+async function stepReplay($: EngineInterface, n: number, keepResult = false): Promise<string> {
   const view = await read($, chart)
   const at = await read($, replay)
   if (!view || at <= 0) return `Replay is off. /${CHART_COMMAND} replay starts it.`
+  if (!keepResult) await update($, practice, s => (s && s.last ? { ...s, last: null, isBest: false } : s))
   const c = view.candles
   const i = Math.max(1, Math.min(c.length - 1, c.findLastIndex(k => k.t <= at) + n))
   if (i >= c.length - 1) {
     await update($, replay, () => 0)
     await showStatus($)
+    // A practice that walks into the live candle still says its score.
+    const s = await read($, practice)
+    if (s && s.total > 0) $.ui.toast(await practiceDone($, s, ' The chart is live again.'))
     return 'Replay reached the live candle; the chart is live again.'
   }
   const k = c[i] as { t: number; c: number }
   await update($, replay, () => k.t)
   await showStatus($)
-  return `Replay at ${utcText(k.t)} UTC, close ${fmtPrice(k.c)}; ${c.length - 1 - i} candles still hidden.`
+  return `Replay at ${utcText(k.t)} UTC, close ${fmtPrice(k.c)}; ${c.length - 1 - i} ${candleWord(c.length - 1 - i)} still hidden.`
 }
 
 async function stopReplay($: EngineInterface): Promise<string> {
@@ -1529,6 +1551,122 @@ async function stopReplay($: EngineInterface): Promise<string> {
   await update($, replay, () => 0)
   await showStatus($)
   return was > 0 ? 'Replay off: the chart is live again.' : 'Replay was already off.'
+}
+
+/** The practice score in words: "3 of 4 right", with the run once it is 2 or more: "3 of 4 right, 3 in a row". */
+function scoreWords(s: PracticeScore): string {
+  const run = s.run ?? 0
+  return `${s.right} of ${s.total} right${run >= 2 ? `, ${run} in a row` : ''}`
+}
+
+/** The end-of-practice toast: the score, and the best run on this PC once there is one of 2 or more. */
+async function practiceDone($: EngineInterface, s: PracticeScore, tail = ''): Promise<string> {
+  const best = await $.store.get('bestRun').catch(() => undefined)
+  const bestText = typeof best === 'number' && best >= 2 ? ` Your best: ${best} right in a row.` : ''
+  return `Practice done: ${s.right} of ${s.total} right.${bestText}${tail}`
+}
+
+/**
+ * The practice game: the person's guess for the next candle, checked against the candle that comes in, then one
+ * more candle shows. A candle that ends where it started counts neither way.
+ */
+async function guessNext($: EngineInterface, guess: 'up' | 'down'): Promise<void> {
+  await oneAtATime(() => judgeGuess($, guess))
+}
+
+/** True while a practice button (Higher, Lower, Next candle, Back to live) is being handled. */
+let practiceBusy = false
+
+/** Runs one practice press at a time: a press that lands while another is handled is dropped, so a double press counts once. */
+async function oneAtATime(press: () => Promise<unknown>): Promise<void> {
+  if (practiceBusy) return
+  practiceBusy = true
+  try {
+    await press()
+  } finally {
+    practiceBusy = false
+  }
+}
+
+/** The Next candle button: one more candle, without a guess. */
+async function nextPress($: EngineInterface): Promise<void> {
+  await oneAtATime(() => stepReplay($, 1))
+}
+
+/** Ends practice: the chart goes live and the toast says the score (or only `alone` when nothing was scored). */
+async function endPractice($: EngineInterface, s: PracticeScore | null, tail: string, alone: string): Promise<void> {
+  await update($, replay, () => 0)
+  await showStatus($)
+  $.ui.toast(s && s.total > 0 ? await practiceDone($, s, tail) : alone)
+}
+
+/** "1 candle", "2 candles": the word after a count of candles. */
+const candleWord = (n: number): string => (n === 1 ? 'candle' : 'candles')
+const FORMING_TAIL = ' The newest candle is still forming, so the chart is live again.'
+const FORMING_ALONE = 'The newest candle is still forming, so there is nothing to check yet. The chart is live again.'
+
+async function judgeGuess($: EngineInterface, guess: 'up' | 'down'): Promise<void> {
+  const view = await read($, chart)
+  const at = await read($, replay)
+  if (!view || at <= 0) return
+  const c = view.candles
+  const i = c.findLastIndex(k => k.t <= at)
+  const now = c[i]
+  const after = c[i + 1]
+  if (!now || !after) return
+  // Only a candle that had closed when the chart was last read can be judged: its close is final in that read.
+  const clock = await $.clock.now()
+  const asOf = view.at > 0 ? Math.min(clock, view.at) : clock
+  const step = INTERVALS[view.interval] ?? 3_600_000
+  const isClosed = (k: { t: number } | undefined) => k !== undefined && k.t + step <= asOf
+  if (!isClosed(after)) return endPractice($, await read($, practice), FORMING_TAIL, FORMING_ALONE)
+  const move = after.c > now.c ? 'up' : after.c < now.c ? 'down' : 'flat'
+  const isRight = move === guess
+  const was = (await read($, practice)) ?? { right: 0, total: 0, last: null }
+  const run = move === 'flat' ? (was.run ?? 0) : isRight ? (was.run ?? 0) + 1 : 0
+  const score: PracticeScore = {
+    right: was.right + (isRight ? 1 : 0),
+    total: was.total + (move === 'flat' ? 0 : 1),
+    last: { guess, isRight, close: after.c, move },
+    run,
+  }
+  // The best run is kept on the PC, so the next practice has something to beat.
+  const best = await $.store.get('bestRun').catch(() => undefined)
+  const isNewBest = run >= 2 && (typeof best !== 'number' || run > best)
+  if (isNewBest) await $.store.set('bestRun', run).catch(() => undefined)
+  score.isBest = isNewBest && run >= 3
+  await update($, practice, () => score)
+  // Nothing closed left to guess: practice ends with the score.
+  if (!isClosed(c[i + 2])) return endPractice($, score, ' The chart is live again.', 'The chart is live again.')
+  await stepReplay($, 1, true)
+}
+
+/** The first-run guide in the pane: three steps, each a thing to try. */
+const GUIDE_STEPS = [
+  'This is a live chart. Pick a coin and timeframe in the menus. Trend, Mood and Range say what it shows.',
+  'Press Explain this chart: Claude tells you what the chart shows, in plain words.',
+  'Press Practice: the newest candles hide, and you guess Higher or Lower. Back to live ends it.',
+] as const
+
+const GUIDE_DONE = 'All set. Show me around runs a 2-minute tour any time.'
+// Skip points at the button on screen, not a command to type; /lab guide stays in /lab help.
+const GUIDE_OFF = 'The guide is off. Show me around runs a 2-minute tour any time.'
+
+/** Ends the guide for good: it stays off in later sessions. */
+async function guideEnd($: EngineInterface): Promise<void> {
+  await update($, guide, () => 0)
+  await $.store.set('guideDone', true).catch(() => undefined)
+}
+
+/** The person did what guide step `step` asks (or a later one): the guide moves on, or ends after the last step. */
+async function guideDid($: EngineInterface, step: number): Promise<void> {
+  const g = await read($, guide)
+  // The last step ends the guide only once it is shown: Practice pressed early keeps the steps before it.
+  if (g === 0 || g > step || (step >= GUIDE_STEPS.length && g !== step)) return
+  if (step >= GUIDE_STEPS.length) {
+    await guideEnd($)
+    $.ui.toast(GUIDE_DONE)
+  } else await update($, guide, () => step + 1)
 }
 
 /** The Compare coin for the chart on screen, or null (off, the same coin, or still loading another interval). */
@@ -1597,16 +1735,20 @@ async function chartReport($: EngineInterface, note: string, rows: number): Prom
   const list = await chartStudies($, view)
   const at = await read($, replay)
   const last = view.candles.at(-1)
+  // The readings are drawn by the app panes only; a terminal-only session never sees them (a -p run has no surfaces).
+  const surfaces = await $.session.surfaces().catch(() => [] as const)
+  const drawsReadings = surfaces.length === 0 || surfaces.some(sf => sf !== 'terminal')
   const lines = [
     note,
     `Chart: ${view.coin} ${view.interval}, ${view.candles.length} candles${view.error ? ` (last refresh failed: ${view.error})` : ''}.`,
     at > 0 && last
-      ? `Bar replay is on at ${utcText(last.t)} UTC (close ${fmtPrice(last.c)}): the person is practising, so the later candles are hidden from you too. Do not say or guess what came next; ask what they expect, then they press Next candle.`
+      ? `Bar replay is on at ${utcText(last.t)} UTC (close ${fmtPrice(last.c)}): the person is practising, so the later candles are hidden from you too. Do not say or guess what came next; ask what they expect, then they press Higher, Lower or Next candle in the pane.`
       : ctx
         ? `Price ${fmtPrice(ctx.price)}, 24h ${fmtPct(changePct(ctx))}, ${fundingText(ctx.funding)}.`
         : '',
     `Indicators: ${listText(ids)}.`,
     ...valueLines(list),
+    drawsReadings ? readingsLine(view.candles) : '',
     compareLine(compareFor(await read($, compare), view), view),
     marksLine(await coinMarks($, view.coin), view.candles.at(-1)?.t),
     layersLine((await read($, layerList)) ?? [], view.coin, list),
@@ -1618,6 +1760,13 @@ async function chartReport($: EngineInterface, note: string, rows: number): Prom
   }
   lines.push(DATA_LINE)
   return lines.filter(x => x !== '').join('\n')
+}
+
+/** The three readings the desktop pane shows over the chart, with their reasons, so Claude's words match the screen. */
+function readingsLine(candles: readonly Candle[]): string {
+  const tiles = glanceOf(candles)
+  if (!tiles) return ''
+  return `Readings over the chart in the desktop pane (worked out on the PC from the candles shown): ${tiles.map(t => `${t.label} ${t.value}, because ${t.why}`).join(' · ')}. When you explain the chart, use these same words.`
 }
 
 /** The last `rows` candles with every indicator column, as CSV lines (header first). */
@@ -3117,7 +3266,7 @@ export const register: Register = (on, rawOptions) => {
       .register({ name: IND_COMMAND, description: 'Indicators on the chart: ema 50, bb, rsi, stoch rsi, macd, adx, vwap, or a set: trend, momentum', argumentHint: '[indicator] | remove [indicator] | clear | help' })
       .catch(() => undefined)
     await $.command
-      .register({ name: MENU_COMMAND, description: 'Lab desk: open the chart; /lab tour for a 2-minute try-out, /lab help for every command', argumentHint: '[tour | help]' })
+      .register({ name: MENU_COMMAND, description: 'Lab desk: open the chart; /lab tour for a 2-minute try-out, /lab guide for the 3 first steps, /lab help for every command', argumentHint: '[tour | guide | help]' })
       .catch(() => undefined)
     await $.command
       .register({ name: ALERT_COMMAND, description: 'Alert, said once: BTC above 65000, or a condition: SOL rsi < 30', argumentHint: '[coin] [above|below] [price] | [coin] [condition] | remove [n] | clear' })
@@ -3176,6 +3325,8 @@ export const register: Register = (on, rawOptions) => {
     }
     const wallet = await $.store.get('tvWallet').catch(() => undefined)
     if (typeof wallet === 'string') tv.wallet = walletOf(wallet)
+    // A first session shows the guide in the pane; once done, it stays off.
+    if ((await read($, guide)) === 0 && (await $.store.get('guideDone').catch(() => undefined)) !== true) await update($, guide, () => 1)
     // The indicators come back as the person left them.
     if ((await read($, studies)) === null) {
       const saved = await $.store.get('studies').catch(() => undefined)
@@ -3381,6 +3532,20 @@ export const register: Register = (on, rawOptions) => {
       await update($, tour, () => 1)
       return { text: await tourFill($, 0) }
     }
+    const isGuide = sub === 'guide'
+    // The guide card is drawn by the app panes only: a terminal gets the tour, which works there.
+    if (isGuide) {
+      const surfaces = await $.session.surfaces().catch(() => [] as const)
+      if (surfaces.length > 0 && surfaces.every(s => s === 'terminal')) {
+        return { text: `The 3-step guide shows in the Claude desktop app. Here, /${MENU_COMMAND} tour walks you through the desk in 2 minutes.` }
+      }
+    }
+    if (isGuide) {
+      // The guide hides in practice, so it starts live.
+      if ((await read($, replay)) > 0) await stopReplay($)
+      await $.store.set('guideDone', false).catch(() => undefined)
+      await update($, guide, () => 1)
+    }
     const view = await read($, chart)
     const panes = await $.ui.panes().catch(() => [])
     let opened = ''
@@ -3406,7 +3571,7 @@ export const register: Register = (on, rawOptions) => {
           `· /${IND_COMMAND} ema 50, rsi: indicators; sets: ${Object.keys(PRESETS).join(', ')}`,
           `· /${MARK_COMMAND} 65000 resistance: draw a level; two prices draw a zone; trend lows, fib`,
           `· /${CHART_COMMAND} compare ETH: another coin over the chart as a % line`,
-          `· /${CHART_COMMAND} replay: practice, the later candles hidden; Next candle (n) shows one more`,
+          `· /${CHART_COMMAND} replay: practice, the later candles hidden; guess Higher or Lower in the pane, Next candle (n) shows one more`,
           `· /${CHART_COMMAND} save: the chart as a picture (SVG) and its numbers (CSV) in lab-charts/`,
           `· /${WATCH_COMMAND}: live prices above the prompt`,
           `· /${ALERT_COMMAND} BTC above 65000 or /${ALERT_COMMAND} SOL rsi < 30: told once when it happens`,
@@ -3423,10 +3588,12 @@ export const register: Register = (on, rawOptions) => {
           `· /${TRADES_COMMAND} 0x…: your own Hyperliquid trades on the chart; /${TRADES_COMMAND} review finds where they do worse than your usual`,
           `· /${RULES_COMMAND}: your trading rules, one a line; /${LOOK_COMMAND} long SOL here: the 3 strongest reasons against an idea`,
           `· /${IND_COMMAND} export pine (or python): the indicators for TradingView or a notebook`,
+          `· /${MENU_COMMAND} guide: the 3 first steps again, in the pane`,
           `Next: /${MENU_COMMAND} tour shows you around in 2 minutes.`,
         ].join('\n'),
       }
     }
+    if (isGuide) return { text: `${opened}The 3-step guide is back at the top of the pane: Next moves on, Skip ends it.` }
     // The welcome: what is open, four things to ask, one next step. Every command sits behind /lab help.
     const now = await read($, chart)
     const coinNow = now?.coin ?? 'BTC'
@@ -3966,7 +4133,7 @@ export const register: Register = (on, rawOptions) => {
     // The buttons wrap in a narrow pane; count their real rows so nothing below the chart is cut off.
     const ids0 = (await read($, studies)) ?? []
     const cols = Math.max(1, Math.floor(e.props.bodyColumns))
-    const navLabels = [...PANE_INTERVALS, '<', '>', 'Last', ...(replayAt > 0 ? ['Next', 'Live'] : ['Replay'])]
+    const navLabels = [...PANE_INTERVALS, '<', '>', 'Last', ...(replayAt > 0 ? ['Higher', 'Lower', 'Next candle', 'Back to live'] : ['Replay'])]
     const sourceLabels = ['Explain chart', replayAt > 0 ? 'Quiz me' : `Ask about ${view.coin}`]
     const navRows = buttonRows(navLabels, cols)
     const setRows = buttonRows([...PRESET_CHIPS.map(([label]) => label), ...(ids0.length > 0 ? ['Clear'] : [])], cols)
@@ -4044,7 +4211,17 @@ export const register: Register = (on, rawOptions) => {
     const practicePress = async () => {
       await startReplay($, '')
       if (((await read($, replay)) ?? 0) === 0) $.ui.toast('Practice needs at least 30 candles on the chart. Wait a moment for them to load, or pick a shorter timeframe.')
+      else await guideDid($, 3)
     }
+    // Back to live says the practice score, when there is one.
+    const livePress = () =>
+      oneAtATime(async () => {
+        // A press that lands after practice already ended says nothing again.
+        if ((await read($, replay)) <= 0) return
+        const score = await read($, practice)
+        await stopReplay($)
+        if (score && score.total > 0) $.ui.toast(await practiceDone($, score))
+      })
     // Plain questions about what is on screen, as a person would ask them; Claude reads the numbers with chart_read.
     const chartWords = `${view.coin} ${IV_WORDS[view.interval] ?? view.interval}`
     const studyWords = specsOf(ids).map(specLabel).join(', ').replace(/, ([^,]*)$/, ' and $1')
@@ -4067,33 +4244,77 @@ export const register: Register = (on, rawOptions) => {
       const showOptions = [
         { value: 'none', label: 'Price only' },
         ...PRESET_CHIPS.map(([label, set]) => ({ value: set as string, label })),
-        ...(setNow === 'mine' ? [{ value: 'mine', label: `Your own: ${mixText.length > 26 ? mixText.slice(0, 25) + '…' : mixText}` }] : []),
+        ...(setNow === 'mine' ? [{ value: 'mine', label: width !== undefined && width < 560 ? 'Your own set' : `Your own: ${mixText.length > 26 ? mixText.slice(0, 25) + '…' : mixText}` }] : []),
       ]
       // Practice: the time it is in words a person reads at a glance ("2 Dec, 03:00").
       const at = new Date(view.candles.at(-1)?.t ?? replayAt)
       const atText = `${at.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][at.getUTCMonth()]}, ${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`
-      const practiceLine = `It is ${atText} UTC. ${hidden === 1 ? '1 candle is' : `${hidden} candles are`} hidden. What comes next?`
+      const practiceLine = `It is ${atText} UTC. ${hidden === 1 ? '1 candle is' : `${hidden} candles are`} hidden. Will the next candle close higher or lower?`
+      // The practice game: the last guess and the score, in a line over the question.
+      const score = replayAt > 0 ? await read($, practice) : null
+      const lastGuess = score?.last ?? null
+      const moveWord = lastGuess?.move === 'up' ? 'higher' : 'lower'
+      const resultLine = !score
+        ? null
+        : !lastGuess
+          ? score.total > 0
+            ? `Score: ${scoreWords(score)}.`
+            : null
+          : lastGuess.move === 'flat'
+            ? `It closed at the same price, ${fmtPrice(lastGuess.close)}: no score.${score.total > 0 ? ` Score: ${scoreWords(score)}.` : ''}`
+            : lastGuess.isRight
+              ? `✓ Right! It closed ${moveWord}, at ${fmtPrice(lastGuess.close)}. Score: ${scoreWords(score)}.${score.isBest === true ? ' New best!' : ''}`
+              : `✗ Not this time: it closed ${moveWord}, at ${fmtPrice(lastGuess.close)}. Score: ${scoreWords(score)}.`
+      const resultTone = !lastGuess || lastGuess.move === 'flat' ? undefined : lastGuess.isRight ? 'success' : 'error'
+      // The chart at a glance, from the candles on screen (in practice the hidden ones stay hidden).
+      const tiles = glanceOf(view.candles)
+      const tileText = (t: { label: string; value: string }) => `${t.label} ${t.value}`
+      const tileLine = tiles ? tiles.map(tileText).join(' · ') : ''
+      // Wide enough: one quiet frame around the three readings, the question beside it; else one line of words.
+      // A gap (two fixed spaces, a dot, two fixed spaces) is about 3 columns wide; the border and padding about 4.
+      const frameCols = tiles ? tiles.map(tileText).join('').length + 3 * (tiles.length - 1) + 4 : 0
+      const tilesBoxed = tiles !== null && width !== undefined && wrapRows([Math.round(frameCols * PX_PER_COL), buttonPx(TILES_WHY)], width, 8) === 1
+      // One press: Claude says what the readings mean, with the same reasons they were worked out from.
+      const tilesAsk = tiles
+        ? `In plain words, what do the three readings over my Lab desk chart (${chartWords}) mean right now? ${tiles.map(t => `${t.label}: ${t.value.replace(/ [▲▼]$/, '')}, because ${t.why}`).join('. ')}. Explain each one for a beginner in a sentence or two, then say what I could look at next on the chart.`
+        : ''
+      // The first-run guide: live chart only.
+      const guideStep = replayAt === 0 ? await read($, guide) : 0
+      const guideText = guideStep > 0 ? (GUIDE_STEPS[guideStep - 1] ?? null) : null
+      const showSetup = isMissing && !guideText
+      const isNarrow = width !== undefined && width < 480
+      // Two footer lines: plain words for where the prices come from, then the source.
+      const footLine = `READ-ONLY · prices from Hyperliquid · ${dataAt === null ? 'loading' : `updated ${fmtClock(dataAt).slice(0, 5)} UTC`}`
+      const setupWords = isNarrow ? 'DaviddTech+ forecast range:' : 'Add the DaviddTech+ forecast range to this chart:'
+      const setupLink = isNarrow ? 'Set it up (2 min)' : 'Set it up (2 minutes)'
       // The chart takes what the pane has left: the px of everything around it, counting the rows that wrap.
       let priceH: number | undefined
       let lowerH: number | undefined
       if (width !== undefined) {
         const showLabel = showOptions.find(o => o.value === setNow)?.label ?? ''
-        const pickRows = wrapRows([125, 165, 150 + showLabel.length * 7.2], width, 16)
+        // A picker: its label and value as text, plus its padding and arrow (measured 5 Dec: Coin BTC 98 px).
+        const pickPx = (label: string, value: string) => Math.round((label.length + value.length) * 7.2 + 52)
+        const pickRows = wrapRows([pickPx('Coin', view.coin), pickPx('Timeframe', IV_WORDS[view.interval] ?? view.interval), pickPx('Show on chart', showLabel)], width, 16)
         const buttons: [string, boolean][] =
           replayAt > 0
-            ? [['Next candle', true], ['Quiz me', false], ['Back to live', true], ['Show me around', false]]
-            : [['Explain this chart', false], ...(isMissing ? [] : [[`Where could ${view.coin} go?`, false] as [string, boolean]]), ['Similar times in the past', false], ['Practice', false], ['Show me around', false]]
+            ? [['Higher ▲', false], ['Lower ▼', false], ['Next candle', true], ['Quiz me', false], ['Back to live', true]]
+            : [['Explain this chart', false], ...(isMissing ? [] : [[`Where could ${view.coin} go?`, false] as [string, boolean]]), ['Similar times in the past', false], ['Practice', false], ['Show me around', false], ...(tiles && !tilesBoxed ? [[TILES_WHY, false] as [string, boolean]] : [])]
         const buttonRowsPx = wrapRows(buttons.map(([l, k]) => buttonPx(l, k)), width, 8)
         const block = (n: number, h: number) => n * h + (n - 1) * GAP_PX + GAP_PX
         let around = 20 + 32 + GAP_PX + (replayAt > 0 ? textLinesPx(practiceLine.length, width) * LINE_PX : 0)
+        if (resultLine) around += textLinesPx(resultLine.length, width) * LINE_PX
         around += block(pickRows, CTRL_PX) + block(buttonRowsPx, CTRL_PX) + GAP_PX
+        // The tiles: one outlined frame of the three readings (as tall as the stale row), or a line of words in a narrow pane.
+        if (tiles) around += tilesBoxed ? block(1, TILE_PX) : block(textLinesPx(tileLine.length, width), LINE_PX)
+        // The guide card: outline, its title row with the buttons, the step in words.
+        if (guideText) around += GUIDE_PAD_PX + CTRL_PX + GAP_PX + textLinesPx(guideText.length, width - 24) * LINE_PX + GAP_PX
         if (caption) around += block(2, LINE_PX)
-        if (isMissing) around += block(textLinesPx(72, width), LINE_PX)
+        if (showSetup) around += block(textLinesPx(setupWords.length + setupLink.length + 1, width), LINE_PX)
         if (fcNow && fcNow.coin === view.coin && fcNow.status === 'error') around += block(textLinesPx(fcNow.note.length, width), LINE_PX)
         if (fcNow && fcNow.coin === view.coin && fcNow.status === 'ask') around += block(textLinesPx(fcNow.note.length + 30, width), CTRL_PX)
-        if (isOld) around += block(1, 44)
-        // The footer: three short lines (READ-ONLY and the time, where the data comes from, the source).
-        around += 3 * 17 + 16
+        if (isOld) around += block(1, TILE_PX)
+        // The footer: READ-ONLY, where the prices come from and the time (it may wrap in a narrow pane), then the source.
+        around += (textLinesPx(footLine.length, width) + 1) * 17 + 16
         // The panes under the price give up some height in a short pane, so the footer stays in view.
         const room = rows * ROW_PX - around - svgHeight(0, 0)
         lowerH = lowerCount === 0 ? undefined : Math.round(Math.max(70, Math.min(110, room * 0.22)))
@@ -4118,6 +4339,16 @@ export const register: Register = (on, rawOptions) => {
           <Svg source={source} alt={deskAlt(view.coin, view.interval, view.candles, fan !== null, list)} {...frame} isInteractive />
         )
       const coins = [...new Set([view.coin, ...((await read($, watch)) ?? []), ...COIN_CHOICES])]
+      // The Coin menu is a small market board: every other coin with its price and 24h move (the chart's own is in the header).
+      const board = await read($, market)
+      const coinLabel = (c: string): string => {
+        const x = c === view.coin ? undefined : board?.coins[c]
+        if (!x) return c
+        const ch = changePct(x)
+        // Two no-break spaces between the parts: the app folds plain double spaces into one.
+        const gap = '\u00a0\u00a0'
+        return `${c}${gap}${fmtPrice(x.price)}${ch === null ? '' : `${gap}${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)}%`}`
+      }
       const ivs = [...new Set<string>([...DESK_INTERVALS, view.interval])]
       const likeAsk = `When did ${chartWords} last look like it does now, and what came after? Use the Lab desk's history and tell me in plain words.`
       // One price on screen: the header says the last candle's close, the same number as the chart's price tag.
@@ -4128,6 +4359,11 @@ export const register: Register = (on, rawOptions) => {
         replayAt > 0 ? (
           <Box key="head" flexDirection="column">
             <Text size="title" weight="bold">{`${view.coin} practice`}</Text>
+            {resultLine && (
+              <Text key="result" weight="bold" color={resultTone}>
+                {resultLine}
+              </Text>
+            )}
             <Text color="warning">{practiceLine}</Text>
           </Box>
         ) : (
@@ -4141,9 +4377,27 @@ export const register: Register = (on, rawOptions) => {
       return (
         <Box flexDirection="column" rowGap={1}>
           {head}
+          {guideText && (
+            <Box key="guide" flexDirection="column" rowGap={1} borderStyle="round" borderColor="claude" paddingX={1}>
+              <Box key="guide-top" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap={2}>
+                <Text weight="bold">{`New here? Step ${guideStep} of ${GUIDE_STEPS.length}`}</Text>
+                <Box key="guide-buttons" flexDirection="row" columnGap={1}>
+                  {guideStep < GUIDE_STEPS.length ? (
+                    [
+                      <Button key="guide-next" label="Next" variant="primary" onPress={() => void update($, guide, n => (n > 0 ? Math.min(n + 1, GUIDE_STEPS.length) : 0))} />,
+                      <Button key="guide-skip" label="Skip" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_OFF))} />,
+                    ]
+                  ) : (
+                    <Button key="guide-done" label="Got it" variant="primary" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_DONE))} />
+                  )}
+                </Box>
+              </Box>
+              <Text wrap="wrap">{guideText}</Text>
+            </Box>
+          )}
           <Box key="pickers" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
-            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c }))} value={view.coin} onSelect={v => void showChart($, v, view.interval, false)} />
-            <Select key="interval" label="Timeframe" options={ivs.map(iv => ({ value: iv, label: IV_WORDS[iv] ?? iv }))} value={view.interval} onSelect={v => void showChart($, view.coin, v, false)} />
+            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c, label: coinLabel(c) }))} value={view.coin} onSelect={v => void showChart($, v, view.interval, false).then(() => guideDid($, 1))} />
+            <Select key="interval" label="Timeframe" options={ivs.map(iv => ({ value: iv, label: IV_WORDS[iv] ?? iv }))} value={view.interval} onSelect={v => void showChart($, view.coin, v, false).then(() => guideDid($, 1))} />
             <Select
               key="show"
               label="Show on chart"
@@ -4155,6 +4409,34 @@ export const register: Register = (on, rawOptions) => {
               }}
             />
           </Box>
+          {tiles && !tilesBoxed && (
+            <Text key="tiles-line" wrap="wrap">
+              {tiles.flatMap((t, i) => [
+                <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? ' · ' : ''}${t.label}\u00a0`}</Text>,
+                <Text key={`tv-${t.key}`} weight="bold" color={t.tone ?? undefined}>
+                  {t.value.replace(/ /g, '\u00a0')}
+                </Text>,
+              ])}
+            </Text>
+          )}
+          {tiles && tilesBoxed && (
+            <Box key="tiles" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
+              {/* One frame, no hover: the readings are facts to read, and the question beside them is the button. */}
+              <Box key="tiles-frame" {...STALE_BOX}>
+                <Text wrap="truncate-end">
+                  {tiles.flatMap((t, i) => [
+                    <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? FRAME_GAP : ''}${t.label} `}</Text>,
+                    <Text key={`tile-${t.key}`} weight="bold" color={t.tone ?? undefined}>
+                      {t.value}
+                    </Text>,
+                  ])}
+                </Text>
+              </Box>
+              <Box key="tiles-why-box" alignSelf="center">
+                <Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />
+              </Box>
+            </Box>
+          )}
           {chartPic}
           {staleRow && (
             <Box key="stale" {...STALE_BOX} alignSelf="flex-start">
@@ -4164,18 +4446,22 @@ export const register: Register = (on, rawOptions) => {
           <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
             {replayAt > 0
               ? [
-                  <Button key="replay-next" label="Next candle" hotkey="n" variant="primary" onPress={() => void stepReplay($, 1)} />,
+                  // The game: a guess shows the next candle and keeps score. Next candle shows one without a guess.
+                  <Button key="guess-up" label="Higher ▲" variant="primary" onPress={() => void guessNext($, 'up')} />,
+                  <Button key="guess-down" label="Lower ▼" variant="primary" onPress={() => void guessNext($, 'down')} />,
+                  <Button key="replay-next" label="Next candle" hotkey="n" onPress={() => void nextPress($)} />,
                   <Button key="quiz" label="Quiz me" onPress={() => void ask(quiz)} />,
-                  <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void stopReplay($)} />,
+                  <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void livePress()} />,
                 ]
               : [
-                  <Button key="explain" label="Explain this chart" variant="primary" onPress={() => void ask(explain)} />,
+                  <Button key="explain" label="Explain this chart" variant="primary" onPress={() => void guideDid($, 2).then(() => ask(explain))} />,
                   // Only where DaviddTech+ is connected: without it Claude has nothing to answer with, and the set-up link shows below.
                   ...(isMissing ? [] : [<Button key="next" label={`Where could ${view.coin} go?`} onPress={() => void ask()} />]),
                   <Button key="like" label="Similar times in the past" onPress={() => void ask(likeAsk)} />,
                   <Button key="replay" label="Practice" onPress={() => void practicePress()} />,
+                  <Button key="tour" label="Show me around" onPress={tourPress} />,
+                  ...(tiles && !tilesBoxed ? [<Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />] : []),
                 ]}
-            <Button key="tour" label="Show me around" onPress={tourPress} />
           </Box>
           {caption && (
             <Box key="caption" flexDirection="column">
@@ -4185,10 +4471,10 @@ export const register: Register = (on, rawOptions) => {
               </Text>
             </Box>
           )}
-          {isMissing && (
+          {showSetup && (
             <Box key="hint" flexDirection="row" flexWrap="wrap" columnGap={1}>
-              <Text dimColor>{`Add the DaviddTech+ forecast range to this chart:`}</Text>
-              <Link href="https://davidd.link/daviddtechplus" label="Set it up (2 minutes)" />
+              <Text dimColor>{setupWords}</Text>
+              <Link href="https://davidd.link/daviddtechplus" label={setupLink} />
             </Box>
           )}
           {fcNow && fcNow.coin === view.coin && fcNow.status === 'error' && (
@@ -4205,11 +4491,8 @@ export const register: Register = (on, rawOptions) => {
             </Box>
           )}
           <Box key="foot" flexDirection="column">
-            <Text size="footnote" dimColor wrap="truncate-end">
-              READ-ONLY · {dataAt === null ? 'loading' : `updated ${fmtClock(dataAt).slice(0, 5)} UTC`}
-            </Text>
-            <Text size="footnote" dimColor wrap="truncate-end">
-              {DATA_LINE}
+            <Text size="footnote" dimColor wrap="wrap">
+              {footLine}
             </Text>
             <Text size="footnote" dimColor wrap="truncate-end">
               {SOURCE_LINE}
@@ -4218,12 +4501,21 @@ export const register: Register = (on, rawOptions) => {
         </Box>
       )
     }
+    // The practice game in the terminal: the last guess and the score, inside the REPLAY line.
+    const termGame = replayAt > 0 ? await read($, practice) : null
+    const termLast = termGame?.last ?? null
+    const termScore =
+      !termGame || !termLast
+        ? termGame && termGame.total > 0
+          ? `${scoreWords(termGame)} · `
+          : ''
+        : `${termLast.move === 'flat' ? 'same price, no score' : termLast.isRight ? '✓ right' : '✗ not this time'}${termGame.total > 0 ? `, ${scoreWords(termGame)}` : ''} · `
     return (
       <Box flexDirection="column">
         {header}
         {replayAt > 0 && (
           <Text key="replay" color="warning" wrap="truncate-end">
-            {`REPLAY ${utcText(view.candles.at(-1)?.t ?? replayAt)} UTC · ${hidden} candles hidden · what comes next?`}
+            {`REPLAY ${utcText(view.candles.at(-1)?.t ?? replayAt)} UTC · ${hidden} ${candleWord(hidden)} hidden · ${termScore}higher or lower next?`}
           </Text>
         )}
         {picture}
@@ -4252,11 +4544,15 @@ export const register: Register = (on, rawOptions) => {
           <Button key="fwd" label=">" hotkey="l" onPress={() => void moveCursor(-1)} />
           {!(isCompact && replayAt === 0) && <Button key="last" label="Last" onPress={() => void update($, cursor, () => 0)} />}
           {replayAt > 0 ? (
-            <Button key="replay-next" label="Next candle" hotkey="n" variant="primary" onPress={() => void stepReplay($, 1)} />
+            [
+              <Button key="guess-up" label="Higher" hotkey="u" variant="primary" onPress={() => void guessNext($, 'up')} />,
+              <Button key="guess-down" label="Lower" hotkey="d" variant="primary" onPress={() => void guessNext($, 'down')} />,
+              <Button key="replay-next" label="Next candle" hotkey="n" onPress={() => void nextPress($)} />,
+            ]
           ) : (
             !isCompact && <Button key="replay" label="Replay" hotkey="r" onPress={() => void startReplay($, '')} />
           )}
-          {replayAt > 0 && <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void stopReplay($)} />}
+          {replayAt > 0 && <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void livePress()} />}
           {e.surface !== 'terminal' && (
             <Button key="zoom-out" label="−" hotkey="o" onPress={() => void update($, zoom, z => Math.max(0, z - 1))} />
           )}

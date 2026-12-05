@@ -143,3 +143,18 @@ test('a price line near the candles widens the scale; one far away stays off the
   expect(near).toBeGreaterThan(plain)
   expect(far).toBe(plain)
 })
+
+test('no time label is cut: one too close to the left edge or the price scale keeps only its grid line', async () => {
+  // Every width from narrow to wide, and every shift of the candles under the ticks.
+  for (let width = 300; width <= 900; width += 23) {
+    for (let shift = 0; shift < 24; shift += 5) {
+      const some = candles.slice(0, candles.length - shift)
+      const svg = deskSvgAt({ candles: some, cursor: 0, fan: null, width, fluid: true }, '1h', 'BTC', null, 'no-hover')
+      for (const m of svg.matchAll(/<text class="[tb] ta" x="([\d.]+)"[^>]*>([^<]+)<\/text>/g)) {
+        const half = ((m[2] as string).length * 7.4) / 2
+        expect(['left', width, shift, Number(m[1]) - half >= 0]).toEqual(['left', width, shift, true])
+        expect(['right', width, shift, Number(m[1]) + half <= width]).toEqual(['right', width, shift, true])
+      }
+    }
+  }
+})

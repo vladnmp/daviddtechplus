@@ -40,7 +40,7 @@ export const TOUR: readonly TourStep[] = [
   },
   {
     fill: '/lab-chart replay',
-    say: 'practice: the last candles hide, so you can read the chart without seeing what came next. Next candle in the pane shows one more.',
+    say: 'practice: the last candles hide. In the pane, guess Higher or Lower for the next candle and keep score; Next candle shows one without a guess.',
     done: (c, a) => c === 'lab-chart' && first(a) === 'replay',
   },
 ]

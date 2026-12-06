@@ -5,6 +5,7 @@
 // Values before an indicator has enough candles are null and never drawn.
 
 import type { Candle } from '../types'
+import { INTERVALS } from './data'
 import type { Node } from './formula'
 import { evalFormula, formulaLabel, formulaPane, formulaWarmup, parseFormula, printFormula } from './formula'
 
@@ -180,14 +181,8 @@ const ALIASES: Record<string, Kind> = {
   plot: 'plot',
 }
 
-/** "EMA(50)", "ema 50", "bb 20,2", "rsi" → a spec with the defaults filled in, or an error in plain words. */
-export function parseSpec(text: string): Spec | { error: string } {
-  // "plot ta.ema(close, 20) - ta.ema(close, 50)": a formula, read by its own parser.
-  const formula = /^\s*plot\b\s*(.*)$/is.exec(text)
-  if (formula) {
-    const n = parseFormula(formula[1] ?? '')
-    return 'error' in n ? n : { kind: 'plot', params: [], expr: printFormula(n) }
-  }
+/** A study as typed, in words: its first word, the name it is known by, its numbers, and its kind if there is one. */
+function specWords(text: string): { head: string; name: string; rest: string[]; kind: Kind | undefined } {
   const words = text
     .toLowerCase()
     .replace(/[(),:]/g, ' ')
@@ -203,7 +198,52 @@ export function parseSpec(text: string): Spec | { error: string } {
   const glued = /^([a-z]+)(\d+(?:\.\d+)?)$/.exec(head)
   const name = glued ? glued[1] ?? '' : head
   const rest = glued ? [glued[2] ?? '', ...words.slice(1)] : words.slice(1)
-  const kind = ALIASES[name]
+  return { head, name, rest, kind: Object.hasOwn(ALIASES, name) ? ALIASES[name] : undefined }
+}
+
+/**
+ * Items split at commas, with a bare number joined to the study before it while that study takes more numbers:
+ * "bb 20, 2.5" → "bb 20 2.5", "macd 5, 35, 5" → "macd 5 35 5". Once it is full, a bare number is another of the same
+ * kind: "ema 20, 50, 200" → three EMAs. Formulas and anything else stay as they are.
+ */
+export function joinNumbers(items: readonly string[]): string[] {
+  const out: string[] = []
+  // The study the next bare number may join: where it is in `out`, its name and how many more numbers it takes.
+  let at = -1
+  let name = ''
+  let size = 0
+  let room = 0
+  for (const item of items) {
+    if (at >= 0 && /^\d*\.?\d+$/.test(item)) {
+      if (room > 0) {
+        out[at] = `${out[at]} ${item}`
+        room--
+      } else {
+        out.push(`${name} ${item}`)
+        at = out.length - 1
+        room = size - 1
+      }
+      continue
+    }
+    out.push(item)
+    const w = /^\s*plot\b/i.test(item) ? null : specWords(item)
+    at = w?.kind ? out.length - 1 : -1
+    name = w?.name ?? ''
+    size = w?.kind ? KINDS[w.kind].defaults.length : 0
+    room = size - (w?.rest.length ?? 0)
+  }
+  return out
+}
+
+/** "EMA(50)", "ema 50", "bb 20,2", "rsi" → a spec with the defaults filled in, or an error in plain words. */
+export function parseSpec(text: string): Spec | { error: string } {
+  // "plot ta.ema(close, 20) - ta.ema(close, 50)": a formula, read by its own parser.
+  const formula = /^\s*plot\b\s*(.*)$/is.exec(text)
+  if (formula) {
+    const n = parseFormula(formula[1] ?? '')
+    return 'error' in n ? n : { kind: 'plot', params: [], expr: printFormula(n) }
+  }
+  const { head, rest, kind } = specWords(text)
   if (!kind) return { error: `No indicator called "${head || text}". Try: ${Object.keys(KINDS).join(', ')}.` }
   const info = KINDS[kind]
   if (rest.length > info.defaults.length) return { error: `${info.name} takes ${info.defaults.length === 0 ? 'no numbers' : `up to ${info.defaults.length} number${info.defaults.length > 1 ? 's' : ''}`}, e.g. ${example(kind)}.` }
@@ -238,18 +278,61 @@ export function specLabel(spec: Spec): string {
   return [KINDS[spec.kind].name, ...spec.params.map(n => String(n))].join(' ')
 }
 
-/** How many candles before the first shown one an indicator wants, so its first drawn value is settled. */
-export function warmup(spec: Spec): number {
+/** The legend's plain words for each kind; the averages read by their length instead. */
+const PLAIN: Partial<Record<Kind, string>> = {
+  bb: 'Price bands',
+  keltner: 'Channel',
+  vwap: "Day's average price",
+  donchian: 'High and low',
+  supertrend: 'Trailing line',
+  rsi: 'Mood',
+  stochrsi: 'Mood swings',
+  stoch: 'Place in range',
+  macd: 'Momentum',
+  adx: 'Trend strength',
+  atr: 'Usual move',
+  obv: 'Volume flow',
+}
+
+/**
+ * The legend's name for a study: plain words, then its usual name, "Short average (EMA 20)", "Mood (RSI 14)".
+ * Averages read by length: up to 30 candles short, up to 100 middle, longer long. A formula, a layer and the Compare
+ * line keep their own name.
+ */
+export function plainName(s: Pick<Study, 'id' | 'label' | 'kind' | 'pctOf'>): string {
+  if (s.pctOf !== undefined || s.kind === 'plot') return s.label
+  const len = Number(s.id.split(' ')[1]) || (KINDS[s.kind]?.defaults[0] ?? 20)
+  const words = s.kind === 'sma' || s.kind === 'ema' || s.kind === 'hma' ? (len <= 30 ? 'Short average' : len <= 100 ? 'Middle average' : 'Long average') : PLAIN[s.kind]
+  return words ? `${words} (${s.label})` : s.label
+}
+
+/** Warm-up lengths for Wilder's average (alpha 1/len): after 10 lengths the start weighs about 0.004%. */
+export const WILDER = 10
+
+/** Candles in one UTC day on an intraday interval ("1m" 1440, "5m" 288, "1h" 24); 0 on 1d and longer, or none given. */
+function candlesPerDay(interval: unknown): number {
+  const ms = typeof interval === 'string' && Object.hasOwn(INTERVALS, interval) ? INTERVALS[interval] : undefined
+  return ms !== undefined && ms < 86_400_000 ? Math.ceil(86_400_000 / ms) : 0
+}
+
+/**
+ * How many candles before the first shown one an indicator wants, so its first drawn value is settled. With the
+ * chart's interval, VWAP asks for a whole UTC day (it restarts at 00:00 UTC); without one it asks for none. Anything
+ * but an interval's name as the second argument (an index from Array.map) reads as none.
+ */
+export function warmup(spec: Spec, interval?: unknown): number {
   switch (spec.kind) {
     case 'sma':
     case 'bb':
     case 'donchian':
       return spec.params[0] ?? 20
+    // An EMA forgets its start within 4 lengths; Wilder's average (RSI, ATR and what is built on them) is slower: 10.
     case 'ema':
+      return 4 * (spec.params[0] ?? 20)
     case 'rsi':
     case 'atr':
     case 'supertrend':
-      return 4 * (spec.params[0] ?? 14)
+      return WILDER * (spec.params[0] ?? 14)
     case 'macd':
       return 4 * ((spec.params[1] ?? 26) + (spec.params[2] ?? 9))
     case 'hma':
@@ -257,12 +340,13 @@ export function warmup(spec: Spec): number {
     case 'stoch':
       return (spec.params[0] ?? 14) + (spec.params[1] ?? 1) + (spec.params[2] ?? 3)
     case 'keltner':
-      return 4 * Math.max(spec.params[0] ?? 20, spec.params[2] ?? 10)
+      return Math.max(4 * (spec.params[0] ?? 20), WILDER * (spec.params[2] ?? 10))
     case 'stochrsi':
-      return 4 * (spec.params[2] ?? 14) + (spec.params[3] ?? 14) + (spec.params[0] ?? 3) + (spec.params[1] ?? 3)
+      return WILDER * (spec.params[2] ?? 14) + (spec.params[3] ?? 14) + (spec.params[0] ?? 3) + (spec.params[1] ?? 3)
     case 'adx':
-      return 4 * ((spec.params[0] ?? 14) + (spec.params[1] ?? 14))
+      return WILDER * ((spec.params[0] ?? 14) + (spec.params[1] ?? 14))
     case 'vwap':
+      return candlesPerDay(interval)
     case 'obv':
       return 0
     case 'plot': {
@@ -690,7 +774,10 @@ export function fmtCompact(n: number): string {
   return a >= 10 ? n.toFixed(0) : n.toFixed(2)
 }
 
-/** Lower-pane value format: 0-100 oscillators with one decimal, OBV compact, others like prices. */
+/**
+ * Lower-pane value format: 0-100 oscillators with one decimal, OBV compact, others like prices. MACD and formula panes:
+ * three significant digits below 1, in plain decimals however small (0.000000123, never 1.23e-7), and 0 as "0".
+ */
 export function fmtStudy(study: Study, n: number, fmtPrice: (n: number) => string): string {
   if (study.pctOf) {
     const p = (n / study.pctOf - 1) * 100
@@ -698,7 +785,16 @@ export function fmtStudy(study: Study, n: number, fmtPrice: (n: number) => strin
   }
   if (study.kind === 'rsi' || study.kind === 'stochrsi' || study.kind === 'stoch' || study.kind === 'adx') return n.toFixed(1)
   if (study.kind === 'obv') return fmtCompact(n)
-  if (study.kind === 'macd' || (study.kind === 'plot' && study.pane === 'lower')) return Math.abs(n) >= 100 ? n.toFixed(0) : Math.abs(n) >= 1 ? n.toFixed(2) : n.toPrecision(3)
+  if (study.kind === 'macd' || (study.kind === 'plot' && study.pane === 'lower')) {
+    if (n === 0) return '0'
+    if (Math.abs(n) >= 100) return n.toFixed(0)
+    if (Math.abs(n) >= 1) return n.toFixed(2)
+    const s = n.toPrecision(3)
+    if (!s.includes('e')) return s
+    // Below 1e-6 toPrecision writes an exponent: the same three digits, written out.
+    const m = /^(-?)(\d)\.?(\d*)e-(\d+)$/.exec(s)
+    return m ? `${m[1]}0.${'0'.repeat(Number(m[4]) - 1)}${m[2]}${m[3]}` : s
+  }
   return fmtPrice(n)
 }
 
@@ -732,8 +828,14 @@ export function changeList(ids: readonly string[], change: Change): { ids: strin
     const s = parseSpec(id)
     return !('error' in s) && paneOf(s) === 'lower'
   }
+  // Stopped by a limit: one line per limit, however many it stopped.
+  const full: string[] = []
+  const paneFull: string[] = []
+  let lowerOn: string[] = []
+  const noted = new Set<string>()
   for (const raw of change.add ?? []) {
-    const preset = PRESETS[raw.trim().toLowerCase()]
+    const key = raw.trim().toLowerCase()
+    const preset = Object.hasOwn(PRESETS, key) ? PRESETS[key] : undefined
     for (const one of preset ?? [raw]) {
       const s = parseSpec(one)
       if ('error' in s) {
@@ -741,21 +843,35 @@ export function changeList(ids: readonly string[], change: Change): { ids: strin
         continue
       }
       const id = specId(s)
-      if (list.includes(id)) continue
+      if (list.includes(id)) {
+        // "ema20" with EMA 20 there: said, so the answer is never silent. A set skips what is there quietly.
+        if (!preset && !added.includes(id) && !noted.has(id)) {
+          noted.add(id)
+          notes.push(`${specLabel(s)} is already on the chart.`)
+        }
+        continue
+      }
       if (list.length >= MAX_STUDIES) {
-        notes.push(`The chart holds ${MAX_STUDIES} indicators at most; remove one to add ${specLabel(s)}.`)
+        full.push(specLabel(s))
         continue
       }
       if (paneOf(s) === 'lower' && list.filter(isLower).length >= MAX_LOWER) {
-        const onChart = list.filter(isLower).map(id => specLabel(parseSpec(id) as Spec))
-        notes.push(`Two lower panes at most; remove ${onChart.join(' or ')} to add ${specLabel(s)}.`)
+        lowerOn = list.filter(isLower).map(id => specLabel(parseSpec(id) as Spec))
+        paneFull.push(specLabel(s))
         continue
       }
       list.push(id)
       added.push(id)
     }
   }
-  return { ids: list, added, removed, notes }
+  const both = (xs: string[]) => `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1] ?? ''}`
+  if (full.length === 1) notes.push(`The chart holds ${MAX_STUDIES} indicators at most; remove one to add ${full[0]}.`)
+  if (full.length > 1) notes.push(`The chart holds ${MAX_STUDIES} indicators at most, so ${both(full)} were not added; remove one to make room.`)
+  if (paneFull.length === 1) notes.push(`Two lower panes at most; remove ${lowerOn.join(' or ')} to add ${paneFull[0]}.`)
+  if (paneFull.length > 1) notes.push(`Two lower panes at most, so ${both(paneFull)} were not added; remove ${lowerOn.join(' or ')} to make room.`)
+  // Cleared and painted again in one go: those stayed, so they are neither added nor removed.
+  const stayed = new Set(added.filter(id => removed.includes(id)))
+  return { ids: list, added: added.filter(id => !stayed.has(id)), removed: removed.filter(id => !stayed.has(id)), notes }
 }
 
 /** The specs behind a saved list; anything that no longer parses is dropped. */

@@ -4,12 +4,12 @@
 
 import { fmtPrice } from './data'
 import type { ChartInput } from './draw'
-import { DEFAULT, LABEL, PALETTES, chartCells, layoutFor } from './draw'
+import { DEFAULT, LABEL, PALETTES, candleIndexAt, candleStep, chartCells, layoutFor } from './draw'
 import type { Mark } from '../types'
 import type { Study } from './indicators'
 import { compareStudy, fmtStudy, tail } from './indicators'
 import { fibPrices, fmtMark, trendAt } from './marks'
-import { INKS } from './svg'
+import { INKS, INK_SLOTS } from './svg'
 
 type Cell = [number, number, number]
 
@@ -55,10 +55,10 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
   const priceStudies = [...studies.filter(s => s.pane === 'price'), ...(cmp ? [cmp] : [])].map(s => tail(s, shown))
   const lowers = plan.lowers.map(s => tail(s, shown))
 
-  // Ink per study, as on the desktop chart: line studies take slots 1-4 in order.
+  // Ink per study, as on the desktop chart: line studies take slots 1-4 in order, then 7 and 8.
   const inkOf = new Map<string, number>()
   let slot = 0
-  for (const s of studies) if (s.kind !== 'supertrend') inkOf.set(s.id, inks[slot++ % 4] ?? LABEL)
+  for (const s of studies) if (s.kind !== 'supertrend') inkOf.set(s.id, inks[INK_SLOTS[slot++ % INK_SLOTS.length] ?? 0] ?? LABEL)
 
   // Price studies over the candles, only where a cell is empty or holds the last-price dots.
   const dotRows = plan.price * 4
@@ -134,14 +134,20 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
     const [a, b] = label(y, text, 1)
     for (let x = 0; x < L.plot; x++) if (x < a || x >= b) put(x, y, cp)
   }
+  // Marks on a candle find the candle that holds their time (a note made on a shorter interval stays on its candle).
+  const stepMs = candleStep(input.candles)
+  const shownAt = (t: number | undefined) => (t === undefined ? -1 : candleIndexAt(L.shown, t, stepMs))
   for (const m of marks) {
     if (m.kind === 'span') continue
     if (m.kind === 'pin') {
-      // A layer pin: ▲ under its candle, ▼ over it, • at its price, in the layer's color.
-      const i = L.shown.findIndex(c => c.t === m.t)
+      // A layer pin: ▲ under its candle, ▼ over it, • at its price, in the layer's color. With no row left under the
+      // lowest candle (or over the highest) the arrow takes the other side, so it still shows.
+      const i = shownAt(m.t)
       const c = L.shown[i]
       if (!c) continue
-      const y = m.dir === 'up' ? rowOf(c.l) + 1 : m.dir === 'down' ? rowOf(c.h) - 1 : rowOf(m.price)
+      const under = rowOf(c.l) + 1
+      const over = rowOf(c.h) - 1
+      const y = m.dir === 'up' ? (under < plan.price ? under : over) : m.dir === 'down' ? (over >= 0 ? over : under) : rowOf(m.price)
       const x = start + i
       const cp = m.dir === 'up' ? 0x25b2 : m.dir === 'down' ? 0x25bc : 0x2022
       let isPut = put(x, y, cp)
@@ -178,13 +184,20 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       rowLine(rowOf(m.price2 ?? m.price), 0x2504, m.label ? ` ${m.label} ` : '')
       rowLine(rowOf(m.price), 0x2504, '')
     } else if (m.t !== undefined) {
-      const i = L.shown.findIndex(c => c.t === m.t)
+      const i = shownAt(m.t)
       const c = L.shown[i]
       if (!c) continue
-      const y = rowOf(c.h) - 1
-      if (put(start + i, y, 0x25bc)) {
+      // ▼ over the candle with the label over it; when the top leaves no row for the label (the highest candles), ▲
+      // under the candle with the label under it. A label with no free row sits beside its arrow.
+      const over = rowOf(c.h) - 1
+      const under = rowOf(c.l) + 1
+      const isOver = over - 1 >= 0 || under + 1 >= plan.price
+      const y = isOver ? over : under
+      const x = start + i
+      if (put(x, y, isOver ? 0x25bc : 0x25b2)) {
         const text = m.label.slice(0, 16)
-        label(y - 1, text, start + i - Math.floor(text.length / 2))
+        const [a, b] = label(isOver ? y - 1 : y + 1, text, x - Math.floor(text.length / 2))
+        if (a === b) label(y, text, x + 2)
       }
     }
   }

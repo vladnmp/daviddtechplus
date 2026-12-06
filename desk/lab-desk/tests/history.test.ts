@@ -75,6 +75,9 @@ test('after: under 10 cases there are no numbers, only the cases', () => {
   const text = afterText(c, 'BTC', '1h', 2, a, a.cases.length)
   expect(text.includes('close > 100')).toBe(true)
   expect(/median/i.test(text)).toBe(false)
+  expect(text).toMatch(new RegExp(`\\n${a.cases.length} cases pinned on the chart \\(layer "cases"\\)\\.$`))
+  // Some cases older than the chart's view: the line says how many of them are pinned.
+  expect(afterText(c, 'BTC', '1h', 2, a, a.cases.length - 1)).toMatch(new RegExp(`\\n${a.cases.length - 1} of the ${a.cases.length} cases pinned on the chart, the ones in view \\(layer "cases"\\)\\.$`))
 })
 
 test('moments like now: a repeating shape finds its twins, none overlapping each other or now', () => {
@@ -94,4 +97,12 @@ test('moments like now: a repeating shape finds its twins, none overlapping each
   for (const m of l.matches) expect(Math.abs((m.path.at(-1) as number) - last) < 0.02).toBe(true)
   expect(l.stats !== null).toBe(true)
   expect(likeText('BTC', '1h', l, 10).includes('BTC')).toBe(true)
+})
+
+test('an interval said inside the condition counts, as in a scan; two different ones are a plain error', () => {
+  expect(parseCondition('rsi < 30 on 4h and close > ema 200')).toMatchObject({ interval: '4h', said: 'rsi < 30 and close > ema 200' })
+  expect(parseCondition('rsi < 30 and close > ema 200 on 4h')).toMatchObject({ interval: '4h', said: 'rsi < 30 and close > ema 200' })
+  expect(parseCondition('volume > 5m and rsi < 30')).toMatchObject({ interval: null })
+  const two = parseCondition('rsi < 30 on 1h and close > ema 200 on 4h')
+  expect('error' in two ? two.error : 'no error').toMatch(/^One interval for all the parts/)
 })

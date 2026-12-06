@@ -7,12 +7,12 @@ import type { On } from 'claude-code'
 
 import { parseCandles } from '../hooks/data'
 import { pineScript, pythonScript } from '../hooks/export'
-import { formulaPane, parseFormula, splitTop } from '../hooks/formula'
+import { formulaPane, parseFormula, printFormula, splitTop } from '../hooks/formula'
 import type { Node } from '../hooks/formula'
 import { compute, parseSpec, specId } from '../hooks/indicators'
 import type { Spec } from '../hooks/indicators'
 import { CHART_TOOL_NAME } from '../hooks/register'
-import { expandWords } from '../hooks/scan'
+import { expandWords, parseScan } from '../hooks/scan'
 import { NOW, candlesFixture, engine, typed } from './fixtures'
 
 function memStore(on: On): Map<string, unknown> {
@@ -138,4 +138,40 @@ test('/lab-ind plot paints it, lists it, exports it to Pine as written and to Py
   expect(pythonScript(['plot ta.ema(close, 20) - ta.ema(close, 50)'], 'BTC', '1h')).toMatch(/df\["plot ta\.ema\(close, 20\) - ta\.ema\(close, 50\)"\] = _bin\(ema\(c, 20\), ema\(c, 50\), lambda x, y: x - y\)/)
   // A price-level formula joins the price script.
   expect(pineScript(['plot hl2'], 'BTC', '1h')).toMatch(/overlay = true\)[\s\S]*plot_\w+ = hl2/)
+})
+
+test('the chart tool reads "ema 20, rsi" and "bb 20,2.5" in one item the way /lab-ind does', async ($, on) => {
+  engine(on)
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const r = String((await $.tool.call({ tool: CHART_TOOL_NAME, add: ['ema 20, rsi', 'bb 20,2.5'] })).result ?? '')
+  expect(r).not.toMatch(/not an indicator|could not|unknown/i)
+  const list = (await $.command.run(typed('lab-ind', ''))).text ?? ''
+  expect(list).toMatch(/EMA 20/)
+  expect(list).toMatch(/RSI 14/)
+  expect(list).toMatch(/BB 20 2\.5/)
+  const off = String((await $.tool.call({ tool: CHART_TOOL_NAME, remove: ['ema 20, rsi'] })).result ?? '')
+  expect(off).toMatch(/^Removed EMA 20 · RSI 14\. On the chart: BB 20 2\.5\./)
+  const after = (await $.command.run(typed('lab-ind', ''))).text ?? ''
+  expect(after).not.toMatch(/EMA 20|RSI 14/)
+  expect(after).toMatch(/BB 20 2\.5/)
+})
+
+test('older Pine without "ta." or "math." reads as today\'s names, in formulas, scans and exports', () => {
+  const said = (t: string) => {
+    const n = parseFormula(t)
+    return 'error' in n ? n.error : printFormula(n)
+  }
+  expect(said('sma(close, 50) - ema(close, 20)')).toBe('ta.sma(close, 50) - ta.ema(close, 20)')
+  expect(said('abs(close - open) / atr(14)')).toBe('math.abs(close - open) / ta.atr(14)')
+  expect(said('max(high, low)')).toBe('math.max(high, low)')
+  expect(said('foo(close)')).toMatch(/^Formula: foo\(\) is not one of the functions here\./)
+  expect(said('sma(close)')).toMatch(/ta\.sma takes 2 arguments: ta\.sma\(close, 14\)\./)
+  const s = parseScan('close > highest(high, 20) and atr > sma(atr, 50)')
+  expect('error' in s ? s.error : s.text).toBe('close > ta.highest(high, 20) and ta.atr(14) > ta.sma(ta.atr(14), 50)')
+  const r = parseScan('rsi(close, 14) < 30')
+  expect('error' in r ? r.error : r.text).toBe('ta.rsi(close, 14) < 30')
 })

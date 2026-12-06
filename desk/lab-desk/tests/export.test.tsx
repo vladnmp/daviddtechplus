@@ -6,6 +6,7 @@ import type { On } from 'claude-code'
 
 import { exportFile, pineScript, pythonScript } from '../hooks/export'
 import { READ_TOOL_NAME } from '../hooks/register'
+import { INK_SLOTS, INKS } from '../hooks/svg'
 import { NOW, engine, typed } from './fixtures'
 
 function memStore(on: On): Map<string, unknown> {
@@ -105,4 +106,11 @@ test('with the Aid connector, the Pine export carries its check; without it, a l
   expect(checks).toHaveLength(2)
   expect(String(checks[0]?.args.code)).toMatch(/^\/\/ Written with the DaviddTech Aid rules/)
   expect(String(checks[1]?.args.code)).toContain('rsi_14 = ta.rsi(close, 14)')
+})
+
+test('Pine colours follow the chart: the 5th and 6th lines get the chart\'s own 5th and 6th inks, not a repeat', () => {
+  const pine = pineScript(['ema 10', 'ema 20', 'ema 30', 'ema 40', 'ema 50', 'ema 60'], 'BTC', '1h')
+  const inks = INK_SLOTS.map(i => (INKS.classic[i] ?? '').toLowerCase())
+  expect(new Set(inks).size).toBe(6)
+  for (const ink of inks) expect(pine.toLowerCase()).toContain(ink)
 })

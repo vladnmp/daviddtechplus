@@ -5,7 +5,7 @@
 
 import type { Candle } from '../types'
 import { conditionSeries, day, pct } from './history'
-import { MIN_UNSEEN } from './honest'
+import { MIN_UNSEEN, coinHeld, runningTotal } from './honest'
 import type { CoinRow, TestSpec } from './honest'
 import { MIN_SCORED } from './spa'
 import type { SwarmResult, SwarmRow } from './swarm'
@@ -86,20 +86,23 @@ export function versionsOf(rule: Version): Version[] {
   return out
 }
 
-export type VerdictKind = 'passed' | 'home-only' | 'unseen-no' | 'unseen-few' | 'seen-no' | 'few'
+export type VerdictKind = 'passed' | 'home-only' | 'unseen-no' | 'unseen-few' | 'seen-no' | 'few' | 'history'
 export type Other = { coin: string; held: boolean; note: string }
-export type Verdict = { kind: VerdictKind; best: SwarmRow | null; others: Other[]; held: number }
+/** `needs`: for "history", the fewest candles any version needs (its averages' warm-up and room for trades). */
+export type Verdict = { kind: VerdictKind; best: SwarmRow | null; others: Other[]; held: number; needs?: number }
 
-/** Did the home coin's check pass: a rule beat luck on the seen part and held on the unseen part with enough trades? */
+/**
+ * Did the home coin's check pass: a rule beat luck on the seen part and held on the unseen part with enough trades,
+ * making money there on average and all together (the same rule as each other coin, see coinHeld).
+ */
 export function homeHeld(x: SwarmResult): boolean {
   const u = x.unseenP
-  return u !== null && u.n >= MIN_UNSEEN && u.held && u.avg > 0
+  return u !== null && u.n >= MIN_UNSEEN && u.held && u.avg > 0 && (u.total ?? u.avg) > 0
 }
 
-/** One other coin held: 30+ unseen trades, its own luck check passed, and it made money there. */
+/** One other coin held: 30+ unseen trades, it made money there, and its own luck check passed (coinHeld). */
 export function otherHeld(row: CoinRow): boolean {
-  const r = row.r
-  return r !== null && r.unseen.n >= MIN_UNSEEN && r.luck?.survives === true && r.unseen.avg > 0
+  return row.r !== null && coinHeld(row.r)
 }
 
 /** The other coins as the card says them: held, or why not. */
@@ -111,11 +114,13 @@ export function othersOf(rows: readonly CoinRow[]): Other[] {
       ? 'held'
       : r === null
         ? (row.note ?? 'could not be checked')
-        : r.unseen.n < MIN_UNSEEN
-          ? `${r.unseen.n} unseen trades, under ${MIN_UNSEEN}`
-          : r.unseen.avg <= 0
-            ? 'lost on the unseen part'
-            : 'no better than luck'
+        : r.needs
+          ? `needs ${r.needs.candles} candles, ${r.needs.read} read`
+          : r.unseen.n < MIN_UNSEEN
+            ? `${r.unseen.n} unseen trades, under ${MIN_UNSEEN}`
+            : r.unseen.avg <= 0 || r.unseen.total <= 0
+              ? 'lost on the unseen part'
+              : 'no better than luck'
     return { coin: row.coin, held, note }
   })
 }
@@ -127,6 +132,8 @@ export function othersOf(rows: readonly CoinRow[]): Other[] {
 export function verdictOf(x: SwarmResult, across: readonly CoinRow[] | null): Verdict {
   const u = x.unseenP
   const best = u ? (x.rows.find(r => r.words === u.best) ?? null) : null
+  // No version could run: each one's averages need more candles than were read.
+  if (x.rows.length === 0) return { kind: 'history', best: null, others: [], held: 0, ...(x.left?.length ? { needs: Math.min(...x.left.map(l => l.needs)) } : {}) }
   if (x.few === x.rows.length) return { kind: 'few', best: null, others: [], held: 0 }
   if (!x.rows.some(r => r.survives) || !u) return { kind: 'seen-no', best: null, others: [], held: 0 }
   if (u.n < MIN_UNSEEN) return { kind: 'unseen-few', best, others: [], held: 0 }
@@ -245,6 +252,8 @@ export type Run = {
   /** It read only Hyperliquid's candles by choice (deep off), so years of Binance history may give more trades. */
   moreHistory?: boolean
   versions: number
+  /** Versions that ran; the rest were left out, their averages needing more history than was read. */
+  ran?: number
   few: number
   verdict: Verdict
   /** The strongest is the member's own rule (not one of the versions). */
@@ -286,9 +295,11 @@ export function verdictLine(r: Run): string {
     case 'unseen-few':
       return `Not judged yet: ${who} beat luck on the seen part, but has under ${MIN_UNSEEN} trades on the unseen part.`
     case 'seen-no':
-      return `Not passed: none of the ${r.versions} versions beat luck on the seen part. That is the usual answer, and an honest one.`
+      return `Not passed: none of the ${r.ran ?? r.versions} versions beat luck on the seen part. That is the usual answer, and an honest one.`
     case 'few':
-      return `Not judged: none of the ${r.versions} versions had ${MIN_SCORED} trades on the seen part.`
+      return `Not judged: none of the ${r.ran ?? r.versions} versions had ${MIN_SCORED} trades on the seen part.`
+    case 'history':
+      return `Not judged: none of the ${r.versions} versions could run, as their averages need ${v.needs !== undefined ? `${v.needs} candles or more` : 'more candles than were read'} to settle with room left for trades, and ${r.coin} ${r.interval} on ${r.venue} has fewer.`
   }
 }
 
@@ -307,6 +318,9 @@ export function nextLine(r: Run, check: string): string {
     case 'few':
       if (r.moreHistory) return `Next: the same idea on years of Binance history (the card again with deep on; each version counts as a try), or ${check} in a few weeks.`
       return `Next: a looser open condition or a shorter interval through the Workshop again (each version counts as a try), or ${check} in a few weeks.`
+    case 'history':
+      if (r.moreHistory) return `Next: the same idea on years of Binance history (the card again with deep on), or with shorter averages.`
+      return `Next: the same idea with shorter averages, or on a shorter interval, through the Workshop again.`
   }
 }
 
@@ -315,14 +329,18 @@ export function cardText(r: Run, check: string): string {
   const built = r.marker
     ? `a TradingView marker with "opens" and "closes" alerts (${r.marker.file})${r.marker.left.length ? `; it leaves out ${r.marker.left.join(', ')} (watched by the desk only), so it shows more opens than the tested rule` : ''}`
     : 'no TradingView marker: the open condition reads only what the desk watches (funding, open interest or the fear gauges)'
+  // Nothing could run (every version's averages need more history): no test, no bench, the verdict says why.
+  const runs = r.verdict.kind !== 'history'
+  const ran = r.ran ?? r.versions
   const lines = [
-    `Workshop: ${r.name}, built and tested (${r.coin} ${r.interval}, ${r.side}).`,
+    `Workshop: ${r.name}, ${runs ? 'built and tested' : 'built, not run'} (${r.coin} ${r.interval}, ${r.side}).`,
     `Built: ${built}. ${r.aid}`.trim(),
-    `Past cases: the open condition turned true ${r.cases} time${r.cases === 1 ? '' : 's'} in the history read${r.pinned > 0 ? `, the ${r.pinned} in view pinned on the chart (layer "cases")` : ''}. On the bench from ${day(r.since)} UTC: ${check} scores it from there.`,
-    `Tested: ${r.versions} versions of your idea (only its own numbers and hold moved), ${day(r.from).slice(0, 10)} to ${day(r.to).slice(0, 10)} on ${r.venue}${warmedFrom(r)}, fee ${fee(r.fee)} a side and funding.${r.few > 0 && r.verdict.kind !== 'few' ? ` ${r.few} had too few trades to judge.` : ''}`,
+    `Past cases: the open condition turned true ${r.cases} time${r.cases === 1 ? '' : 's'} in the history read${r.pinned > 0 ? `, the ${r.pinned} in view pinned on the chart (layer "cases")` : ''}.${runs ? ` On the bench from ${day(r.since)} UTC: ${check} scores it from there.` : ''}`,
+    ...(runs ? [`Tested: ${ran < r.versions ? `${ran} of the ${r.versions}` : r.versions} versions of your idea (only its own numbers and hold moved), ${day(r.from).slice(0, 10)} to ${day(r.to).slice(0, 10)} on ${r.venue}${warmedFrom(r)}, fee ${fee(r.fee)} a side and funding.${r.few > 0 && r.verdict.kind !== 'few' ? ` ${r.few} had too few trades to judge.` : ''}`] : []),
     verdictLine(r),
-    // With nothing judged the verdict already says why; the luck check would only say it again.
-    ...(r.verdict.kind === 'few' ? [] : r.luck),
+    // With nothing judged the verdict already says why; the luck check would only say it again. The versions left out
+    // for history are still named.
+    ...(r.verdict.kind === 'few' ? r.luck.filter(l => l.startsWith('Left out')) : r.luck),
     ...(r.mood ? [r.mood] : []),
     `Tries on ${r.coin}, all intervals: ${r.tries.total} (kept for good${r.tries.resets > 0 ? `; ${r.tries.resets} desk reset${r.tries.resets === 1 ? '' : 's'} seen` : ''}). ${r.version}${r.judging ? ` · ${r.judging}` : ''}.`,
     `Files: ${r.folder}/ (idea.md, card.md, card.svg, result.json${r.marker ? ', marker.pine' : ''}).`,
@@ -402,14 +420,24 @@ export function cardSvg(r: Run, card: string): string {
   ].join('\n')
 }
 
-/** A bench rule's forward score: trades opened after its date, no numbers under MIN_UNSEEN. */
-export function forwardLine(row: BenchRow, rets: readonly number[], held: number): string {
+/** The side of a rule in the bench's words ("... short" or "... short fee 0.02"). */
+export function sideOfWords(words: string): 'long' | 'short' {
+  return / short( fee [\d.]+)?$/.test(words.trim()) ? 'short' : 'long'
+}
+
+/**
+ * A bench rule's forward score: trades opened after its date, no numbers under MIN_UNSEEN. `held`: the market's own
+ * move since the date; a short rule is set against staying short (the move the other way). The side comes from the
+ * rule's words unless given.
+ */
+export function forwardLine(row: BenchRow, rets: readonly number[], held: number, side: 'long' | 'short' = sideOfWords(row.words)): string {
   const n = rets.length
   const head = `· ${row.name} (${row.words} on ${row.coin} ${row.interval}, from ${day(row.since)} UTC)`
   if (n < MIN_UNSEEN) return `${head}: ${n} forward trade${n === 1 ? '' : 's'} so far; numbers at ${MIN_UNSEEN}.`
+  // A trade that loses more than all of it ends the money, not flips it (see runningTotal).
   let eq = 1
-  for (const x of rets) eq *= 1 + x
+  for (const x of rets) eq = runningTotal(eq, x)
   const avg = rets.reduce((a, b) => a + b, 0) / n
   const won = rets.filter(x => x > 0).length / n
-  return `${head}: ${n} forward trades, ${Math.round(won * 100)}% won, average ${pct(avg)} a trade, all together ${pct(eq - 1, 1)} (just holding: ${pct(held, 1)}).`
+  return `${head}: ${n} forward trades, ${Math.round(won * 100)}% won, average ${pct(avg)} a trade, all together ${pct(eq - 1, 1)} (${side === 'short' ? `just staying short: ${pct(-held, 1)}` : `just holding: ${pct(held, 1)}`}).`
 }

@@ -268,23 +268,17 @@ test('with only painted lines on the chart, Explain asks about the price, never 
   await pane.unmount()
 })
 
-test('Show me around puts /lab tour in an empty box and says to press Enter; typed words stay', async ($, on) => {
-  const w = engine(on)
+test('Test an idea asks Claude for three simple ideas on this chart, then the honest test; the tour is no button, it is /lab tour', async ($, on) => {
+  engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
-  let draft = ''
-  on('prompt.read', () => ({ value: { text: draft, cursor: draft.length } }))
-  const toasts: string[] = []
-  on('ui.toast', (_, e) => (toasts.push(String((e as { text?: unknown }).text ?? '')), { value: undefined }))
+  const sent: string[] = []
+  on('prompt.submit', (_, e) => (sent.push(e.text), { text: e.text }))
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.press({ key: 'tour' })
-  expect(w.fills.at(-1)).toBe('/lab tour')
-  expect(toasts.at(-1)).toBe('Press Enter to start the tour.')
-  draft = 'my own words'
-  const before = w.fills.length
-  await pane.press({ key: 'tour' })
-  expect(w.fills.length).toBe(before)
-  expect(toasts.at(-1)).toBe('Type /lab tour in the chat to start the tour.')
+  expect(await pane.find({ type: 'Button', key: 'tour' })).toBeUndefined()
+  await pane.press({ key: 'test' })
+  expect(sent.at(-1)).toMatch(/^Suggest three simple ideas I could test on my Lab desk chart \(BTC .+\).+unseen part first and the luck line word for word/)
+  expect(sent.at(-1)).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b|expected move/i)
   await pane.unmount()
 })

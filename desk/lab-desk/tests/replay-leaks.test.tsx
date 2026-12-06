@@ -121,3 +121,31 @@ test('nothing after the replay point, nor the live price, shows anywhere', async
   expect((await $.command.run(typed('lab-chart', 'ETH'))).text).toMatch(/Bar replay ended with the switch\./)
   expect(String((await $.tool.call({ tool: READ_TOOL_NAME })).result ?? '')).not.toMatch(/Bar replay is on/)
 })
+
+test('a candle still forming when history was read never joins later as closed, with its half-made values', async ($, on) => {
+  // The last candle opens at NOW and closes 10 s after the first ask.
+  engine(on, { candles: () => candlesFixture(300, NOW + 3_600_000) })
+  const clock = mock.clock(on, { now: NOW + 3_600_000 - 10_000 })
+  memStore(on)
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ask = async () => String((await $.tool.call({ tool: HISTORY_TOOL_NAME, mode: 'after', when: 'close > 0', coin: 'BTC', interval: '1h', mark: false })).result ?? '')
+  const first = await ask()
+  expect(first).toMatch(/ to 2026-11-16 11:00 UTC/)
+  // 20 s later, inside the cache's half minute: the candle that closed meanwhile is not taken from the old read.
+  await clock.advance(20_000)
+  const second = await ask()
+  expect(second).toMatch(/ to 2026-11-16 11:00 UTC/)
+})
+
+test('earlier tries on DVOL that cannot be read just now are named, not dropped from the luck check in silence', async ($, on) => {
+  engine(on, { candles: () => candlesFixture(400) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'dvol > 70', hold: 5, coin: 'BTC', interval: '1h', mark: false })
+  const r = String((await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > 0', hold: 1, coin: 'BTC', interval: '1h', mark: false })).result ?? '')
+  expect(r).toMatch(/1 earlier try on BTC 1h read DVOL, which could not be read just now, so the luck check leaves it out and is a little kinder than it should be\./)
+  expect(r).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
+})

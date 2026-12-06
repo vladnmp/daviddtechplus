@@ -32,9 +32,11 @@ export type Condition = {
 export function parseCondition(raw: string): Condition | { error: string } {
   let text = raw.trim()
   let interval: string | null = null
-  const iv = /\s+(?:on\s+)?(1m|5m|15m|1h|4h|1d|1w)\s*$/i.exec(text)
-  if (iv) {
-    interval = (iv[1] ?? '').toLowerCase()
+  const iv = /\s+(on\s+)?(1m|5m|15m|1h|4h|1d|1w)\s*$/i.exec(text)
+  // "volume > 5m" is five million, not an interval: a bare "5m" right after the comparison is the number.
+  const isNumber = iv !== null && iv[1] === undefined && /(?:[<>]=?|(?<![\w.])(?:above|over|below|under))\s*$/i.test(text.slice(0, iv.index))
+  if (iv && !isNumber) {
+    interval = (iv[2] ?? '').toLowerCase()
     text = text.slice(0, iv.index)
   }
   const pieces = text.split(/\s+and\s+/i).map(x => x.trim()).filter(x => x !== '')
@@ -46,8 +48,12 @@ export function parseCondition(raw: string): Condition | { error: string } {
     if ('error' in s) return { error: s.error.replace(/\/lab-scan /g, '') }
     parts.push(s)
   }
+  // An interval said inside ("rsi < 30 on 4h and close > ema 200") counts, as in a scan; two different ones can't both.
+  const intervals = [...new Set([interval, ...parts.map(p => p.interval)].filter((x): x is string => x !== null))]
+  if (intervals.length > 1) return { error: 'One interval for all the parts, said once at the end, e.g. rsi < 30 and close > ema 200 on 4h.' }
+  const said = pieces.map((p, i) => (parts[i]?.interval ? p.replace(/\s+(?:on\s+)?(?:1m|5m|15m|1h|4h|1d|1w)\s*$/i, '') : p))
   const usesFunding = parts.some(p => /\bfunding\b/.test(p.text))
-  return { parts, text: parts.map(p => (p.name ? `${p.name} (${p.text})` : p.text)).join(' and '), interval, said: pieces.join(' and '), usesFunding }
+  return { parts, text: parts.map(p => (p.name ? `${p.name} (${p.text})` : p.text)).join(' and '), interval: intervals[0] ?? null, said: said.join(' and '), usesFunding }
 }
 
 export function conditionWarmup(c: Condition): number {
@@ -170,7 +176,9 @@ export function afterStudy(c: Condition, candles: readonly Candle[], ahead: numb
   const cases: Case[] = []
   const open: number[] = []
   let next = 0
-  for (let i = 1; i < candles.length; i++) {
+  // Cases only once the condition's averages have settled, as the any-candle base and the header's date.
+  const warm = conditionWarmup(c)
+  for (let i = Math.max(1, warm); i < candles.length; i++) {
     if (on[i] !== true || on[i - 1] === true || i < next) continue
     const k = candles[i] as Candle
     if (i + ahead >= candles.length) {
@@ -186,7 +194,6 @@ export function afterStudy(c: Condition, candles: readonly Candle[], ahead: numb
     cases.push({ i, t: k.t, ret: (candles[i + ahead] as Candle).c / k.c - 1, worst: lo / k.c - 1, best: hi / k.c - 1 })
     next = i + ahead
   }
-  const warm = conditionWarmup(c)
   const stats = cases.length >= MIN_CASES ? spread(cases.map(x => x.ret)) : null
   const half = Math.floor(cases.length / 2)
   const halves: [Spread, Spread] | null = cases.length >= 2 * MIN_CASES ? [spread(cases.slice(0, half).map(x => x.ret)), spread(cases.slice(half).map(x => x.ret))] : null
@@ -259,7 +266,7 @@ export function spreadLine(s: Spread): string {
 }
 
 export function afterText(c: Condition, coin: string, interval: string, ahead: number, a: After, onChart: number): string {
-  const lines = [`History: ${coin} ${interval}, ${c.said}, then ${ahead} candle${ahead === 1 ? '' : 's'} on. ${a.cases.length} case${a.cases.length === 1 ? '' : 's'} from ${day(a.from)} to ${day(a.to)} UTC (first candle of each run, at its close, cases at least ${ahead} candles apart).`]
+  const lines = [`History: ${coin} ${interval}, ${c.said}, then ${ahead} candle${ahead === 1 ? '' : 's'} on. ${a.cases.length} case${a.cases.length === 1 ? '' : 's'} from ${day(a.from)} to ${day(a.to)} UTC (first candle of each run, at its close, cases at least ${ahead} candle${ahead === 1 ? '' : 's'} apart).`]
   if (a.stats) {
     lines.push(`After: ${spreadLine(a.stats)}. Worst dip inside the window: median ${pct(quantile(a.cases.map(x => x.worst).sort((p, q) => p - q), 0.5))}; best run: median ${pct(quantile(a.cases.map(x => x.best).sort((p, q) => p - q), 0.5))}.`)
     lines.push(`Any candle, ${ahead} on: median ${pct(a.base.median)}, up ${share(a.base.up)} of the time.`)
@@ -269,9 +276,11 @@ export function afterText(c: Condition, coin: string, interval: string, ahead: n
   } else {
     lines.push(`Under ${MIN_CASES} cases, so no numbers: that would be guessing. A longer interval, a looser condition or fewer candles ahead gives more cases.`)
   }
-  if (a.cases.length > 0) lines.push(`Latest cases: ${a.cases.slice(-6).map(x => `${day(x.t)} ${pct(x.ret, 1)}`).join(' · ')}.`)
-  if (a.open.length > 0) lines.push(`Still open (not ${ahead} candles old yet): ${a.open.slice(-3).map(day).join(', ')}.`)
-  if (onChart > 0) lines.push(`${onChart} case${onChart === 1 ? '' : 's'} pinned on the chart (layer "cases").`)
+  // Under MIN_CASES cases no numbers at all, so the times only (each case's own move would be the numbers again).
+  if (a.cases.length > 0) lines.push(`Latest cases: ${a.cases.slice(-6).map(x => (a.stats ? `${day(x.t)} ${pct(x.ret, 1)}` : day(x.t))).join(' · ')}.`)
+  if (a.open.length > 0) lines.push(`Still open (not ${ahead} candle${ahead === 1 ? '' : 's'} old yet): ${a.open.slice(-3).map(day).join(', ')}.`)
+  // Cases older than the chart's view are not pinned: say so, or "4 cases … 3 pinned" reads as one lost.
+  if (onChart > 0) lines.push(onChart < a.cases.length ? `${onChart} of the ${a.cases.length} cases pinned on the chart, the ones in view (layer "cases").` : `${onChart} case${onChart === 1 ? '' : 's'} pinned on the chart (layer "cases").`)
   return lines.join('\n')
 }
 
@@ -279,7 +288,7 @@ export function likeText(coin: string, interval: string, l: LikeNow, onChart: nu
   const lines = [`Moments like now: ${coin} ${interval}, the last ${l.window} closes against every earlier stretch; the ${l.matches.length} closest shapes, none overlapping.`]
   if (l.matches.length === 0) return `${lines[0]}\nNot enough history for this interval.`
   const avg = l.matches.reduce((a, m) => a + m.likeness, 0) / l.matches.length
-  lines.push(`Likeness ${avg.toFixed(2)} on average (1 is the same shape). Dates: ${l.matches.map(m => `${day(m.t)} ${pct(m.path[l.ahead - 1] as number, 1)}`).join(' · ')}.`)
+  lines.push(`Likeness ${avg.toFixed(2)} on average (1 is the same shape). Dates: ${l.matches.map(m => (l.stats ? `${day(m.t)} ${pct(m.path[l.ahead - 1] as number, 1)}` : day(m.t))).join(' · ')}.`)
   if (l.stats) {
     lines.push(`${l.ahead} candles after them: ${spreadLine(l.stats)}.`)
     lines.push(`Any candle, ${l.ahead} on: median ${pct(l.base.median)}, up ${share(l.base.up)} of the time.`)

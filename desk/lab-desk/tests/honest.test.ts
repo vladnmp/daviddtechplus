@@ -105,6 +105,15 @@ test('the unseen part never sees the seen part\'s answers, and the seen part nev
   const text = testText(r, 'BTC', '1h', 3)
   expect(text.includes('unseen part from')).toBe(true)
   expect(text.includes('Luck check')).toBe(true)
+  // Only the trades in view are pinned: the line says how many of all of them.
+  expect(r.unseen.n > 3).toBe(true)
+  expect(text.split('\n').at(-1)).toBe(`3 of the ${r.unseen.n} unseen trades pinned on the chart, the ones in view (layer "test").`)
+  expect(testText(r, 'BTC', '1h', r.unseen.n).split('\n').at(-1)).toBe(`${r.unseen.n} unseen trades pinned on the chart (layer "test").`)
+  // Nearby settings: "holds up" only when 3 in 4 neighbours made money; about half is mixed.
+  const near = (positive: number) => testText({ ...r, near: { ...r.near, positive, tried: 8 } }, 'BTC', '1h', 3)
+  expect(near(6)).toMatch(/ 6 of 8 made money, from [^\n]*: it holds up around this setting\.\n/)
+  expect(near(4)).toMatch(/ 4 of 8 made money, from [^\n]*: mixed, so the result leans on these exact numbers\.\n/)
+  expect(near(3)).toMatch(/ 3 of 8 made money, from [^\n]*: most neighbours lose, so this setting looks tuned to noise\.\n/)
 })
 
 test('the luck line: too few, lost, or a chance that grows with each try', () => {

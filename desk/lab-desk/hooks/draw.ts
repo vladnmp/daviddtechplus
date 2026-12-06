@@ -102,9 +102,37 @@ export type Layout = {
 }
 
 /** How the width splits: candles, then the forecast zone, then the price axis. */
-/** The price axis's width: none under 30 columns. */
+/** The price axis's width: none under 30 columns. Room for a price of 1e10 ("10,000,000,000"). */
 function axisWidth(columns: number, lastPrice: number): number {
-  return columns >= 30 ? Math.min(12, Math.max(7, fmtPrice(lastPrice).length + 2)) : 0
+  return columns >= 30 ? Math.min(16, Math.max(7, fmtPrice(lastPrice).length + 2)) : 0
+}
+
+/** A candle's length in ms: the smallest gap between two candle times (a missing candle only widens one gap); 0 with fewer than two. */
+export function candleStep(candles: readonly Candle[]): number {
+  let step = Infinity
+  for (let i = 1; i < candles.length; i++) {
+    const gap = (candles[i] as Candle).t - (candles[i - 1] as Candle).t
+    if (gap > 0 && gap < step) step = gap
+  }
+  return Number.isFinite(step) ? step : 0
+}
+
+/**
+ * The index of the candle that holds time `t` (its open at or before `t`, the last one's span `step` long), or -1 when
+ * `t` is before the first candle or after the last one. A time from a shorter interval finds its longer candle.
+ */
+export function candleIndexAt(candles: readonly Candle[], t: number, step = candleStep(candles)): number {
+  const n = candles.length
+  if (n === 0 || !Number.isFinite(t)) return -1
+  if (t < (candles[0] as Candle).t || t >= (candles[n - 1] as Candle).t + Math.max(1, step)) return -1
+  let lo = 0
+  let hi = n - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if ((candles[mid] as Candle).t <= t) lo = mid
+    else hi = mid - 1
+  }
+  return lo
 }
 
 export function layoutFor(input: ChartInput, columns: number): Layout {
@@ -165,17 +193,29 @@ export function niceTicks(lo: number, hi: number, count = 5): number[] {
   const pow = 10 ** Math.floor(Math.log10(raw))
   const step = ([1, 2, 2.5, 5, 10].find(m => m * pow >= raw) ?? 10) * pow
   const out: number[] = []
-  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Number(v.toPrecision(12)))
+  // Counted steps, never a running sum: on a span lost in float noise the sum stops moving and the loop never ends.
+  // Never more than count + 2 levels, and no level twice.
+  const first = Math.ceil(lo / step)
+  for (let k = 0; k <= Math.ceil(count) + 1; k++) {
+    const v = (first + k) * step
+    if (!(v <= hi + step * 1e-9)) break
+    const r = Number(v.toPrecision(12))
+    if (out.length === 0 || r !== out[out.length - 1]) out.push(r)
+  }
   return out
 }
 
-/** A round price level with just the decimals its step needs: "64,000", "75", "0.0125". */
+/** A round price level with just the decimals its step needs: "64,000", "75", "0.0125", "0.012345". */
 export function fmtTick(v: number, step: number): string {
+  // Decimals until the step is a whole number of the last digit, within a millionth of itself (so 0.000001 keeps six).
+  const s = Math.abs(step)
   let d = 0
-  while (d < 8 && Math.abs(Math.round(step * 10 ** d) - step * 10 ** d) > 1e-6) d++
+  if (s > 0 && Number.isFinite(s)) while (d < 12 && Math.abs(Math.round(s * 10 ** d) - s * 10 ** d) > s * 10 ** d * 1e-6) d++
   const [int, frac] = Math.abs(v).toFixed(d).split('.')
   const grouped = (int ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return (v < 0 ? '-' : '') + grouped + (frac ? '.' + frac : '')
+  // A level that rounds to zero is "0", never "-0".
+  const isNeg = v < 0 && /[1-9]/.test(`${int ?? ''}${frac ?? ''}`)
+  return (isNeg ? '-' : '') + grouped + (frac ? '.' + frac : '')
 }
 
 function drawAxis(
@@ -202,14 +242,24 @@ function drawAxis(
   // last-price tag, so every label reads on its own.
   const top = priceAt(0)
   const perRow = end > 0 ? top - priceAt(1) : 0
-  const ticks = perRow > 0 ? niceTicks(priceAt(end), top, rows >= 14 ? 5 : rows >= 6 ? 3 : 2) : []
-  const step = ticks.length > 1 ? (ticks[1] as number) - (ticks[0] as number) : 0
+  let ticks = perRow > 0 ? niceTicks(priceAt(end), top, rows >= 14 ? 5 : rows >= 6 ? 3 : 2) : []
+  let step = ticks.length > 1 ? (ticks[1] as number) - (ticks[0] as number) : 0
+  // Fine levels that need more digits than the axis holds (a very quiet BTC 1m: "97,119.8"): the whole numbers in view
+  // instead, rather than no level at all. Under a step of 1 the range is a few units, so a few levels at most.
+  if (step > 0 && step < 1 && ticks.some(v => fmtTick(v, step).length > axis - 1)) {
+    ticks = []
+    for (let v = Math.ceil(priceAt(end)); v <= top; v++) ticks.push(v)
+    step = 1
+  }
   const used: number[] = last ? [tag] : []
   for (const v of ticks) {
     const y = Math.round((top - v) / perRow)
     if (y < 0 || y > end || used.some(u => Math.abs(u - y) <= 1)) continue
+    // A level too long for the axis is left out: cut short ("97,122." for 97,122.5) it reads as another price.
+    const text = step > 0 ? fmtTick(v, step) : fmtPrice(v)
+    if (text.length > axis - 1) continue
     used.push(y)
-    write(y, step > 0 ? fmtTick(v, step) : fmtPrice(v), LABEL, DEFAULT)
+    write(y, text, LABEL, DEFAULT)
   }
   if (last) {
     const y = tag
@@ -471,8 +521,12 @@ export function timeAxis(input: ChartInput, interval: string, columns: number, f
   const left = fmtTime(first.t, interval)
   const right = fmtTime(last.t, interval)
   const candleZone = L.plot
+  // The first time sits over the first candle, which starts right of column 0 when there are fewer candles than columns
+  // (as near as it fits); one candle shows its time once.
+  const lead = isLine ? Math.floor((L.plot * 2 - L.shown.length) / 2) : L.plot - L.shown.length
   const gap = candleZone - left.length - right.length
-  let line = gap >= 1 ? left + ' '.repeat(gap) + right : right.padStart(candleZone)
+  const pad = Math.max(0, Math.min(lead, gap - 1))
+  let line = first !== last && gap >= 1 ? ' '.repeat(pad) + left + ' '.repeat(gap - pad) + right : right.padStart(candleZone)
   if (L.fan > 0 && fanLabel) line += ' ' + fanLabel.slice(0, L.fan - 1).padEnd(L.fan - 1)
   return line.slice(0, columns)
 }

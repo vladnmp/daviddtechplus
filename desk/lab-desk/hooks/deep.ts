@@ -323,15 +323,20 @@ export async function readOi(get: Get, symbol: string, interval: string, from: n
   return mergeByTime([], parts.flat())
 }
 
-/** Deribit DVOL daily, for BTC or ETH, from `from` to now. */
+/**
+ * Deribit DVOL daily, for BTC or ETH, from `from` to now. Asked from two days earlier: a point is its bar's start plus
+ * a day, so a top-up from just past the last point kept (that is, from the start of the next bar) would skip that bar
+ * for good. The points before `from` come again and replace the kept ones when merged by time.
+ */
 export async function readDvol(get: Get, currency: string, from: number, now: number): Promise<Point[] | { error: string }> {
+  const start = Math.max(0, from - 2 * DAY)
   let end = now
   let out: Point[] = []
   for (let page = 0; page < 10; page++) {
-    const got = parseDvol(await get(dvolUrl(currency, from, end)))
+    const got = parseDvol(await get(dvolUrl(currency, start, end)))
     if ('error' in got) return page === 0 ? got : out
     out = mergeByTime(out, got.rows)
-    if (got.more === null || got.more <= from || got.rows.length === 0) break
+    if (got.more === null || got.more <= start || got.rows.length === 0) break
     end = got.more
   }
   return out

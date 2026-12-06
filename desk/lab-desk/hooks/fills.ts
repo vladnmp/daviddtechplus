@@ -79,6 +79,9 @@ export function roundTrips(fills: readonly Fill[]): Trip[] {
   const open = (coin: string, f: Fill, size: number, side: 'long' | 'short', feeShare: number): Trip => ({ coin, side, open: f.time, close: null, entry: f.px, exit: null, size, net: -f.fee * feeShare, fees: f.fee * feeShare, fills: 1 })
   for (const [coin, list] of byCoin) {
     let cur: Trip | null = null
+    // The exit is the size-weighted price of the closing fills, as the entry is of the opening ones.
+    let outSz = 0
+    let outPx = 0
     for (const f of list) {
       const start = f.start
       const signed = f.side === 'B' ? f.sz : -f.sz
@@ -87,6 +90,8 @@ export function roundTrips(fills: readonly Fill[]): Trip[] {
       if (cur && (flat(start) || Math.sign(start) !== (cur.side === 'long' ? 1 : -1))) cur = null
       if (flat(start)) {
         cur = open(coin, f, Math.abs(after), after > 0 ? 'long' : 'short', 1)
+        outSz = 0
+        outPx = 0
         continue
       }
       const crosses = !flat(after) && Math.sign(after) !== Math.sign(start)
@@ -99,15 +104,23 @@ export function roundTrips(fills: readonly Fill[]): Trip[] {
         if (adds) {
           cur.entry = (cur.entry * cur.size + f.px * f.sz) / (cur.size + f.sz)
           cur.size += f.sz
+        } else {
+          const q = Math.min(f.sz, Math.abs(start))
+          outSz += q
+          outPx += f.px * q
         }
         if (flat(after) || crosses) {
           cur.close = f.time
-          cur.exit = f.px
+          cur.exit = outSz > 0 ? outPx / outSz : f.px
           trips.push(cur)
           cur = null
         }
       }
-      if (crosses) cur = open(coin, f, Math.abs(after), after > 0 ? 'long' : 'short', 1 - closeShare)
+      if (crosses) {
+        cur = open(coin, f, Math.abs(after), after > 0 ? 'long' : 'short', 1 - closeShare)
+        outSz = 0
+        outPx = 0
+      }
     }
     if (cur) trips.push(cur)
   }
@@ -128,7 +141,8 @@ export function tripPins(trips: readonly Trip[], coin: string, max = 200): { t: 
 const round = (x: number) => (x >= 100 ? x.toFixed(0) : x >= 1 ? x.toFixed(2) : x.toPrecision(3))
 const share = (x: number) => `${Math.round(x * 100)}%`
 const usd = (x: number) => `${x >= 0 ? '+' : '-'}$${Math.abs(x).toLocaleString('en-US', { maximumFractionDigits: 0 })}`
-const hours = (ms: number) => (ms >= 2 * 86_400_000 ? `${(ms / 86_400_000).toFixed(1)} days` : ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} hours` : `${Math.round(ms / 60_000)} minutes`)
+const hours = (ms: number) => (ms >= 2 * 86_400_000 ? `${(ms / 86_400_000).toFixed(1)} days` : ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} hours` : minutes(Math.round(ms / 60_000)))
+const minutes = (m: number) => (m < 1 ? 'under a minute' : `${m} minute${m === 1 ? '' : 's'}`)
 
 function median(xs: readonly number[]): number {
   const s = [...xs].sort((a, b) => a - b)
@@ -164,6 +178,79 @@ export function tripsText(trips: readonly Trip[], wallet: string, days: number, 
   const shorts = done.filter(t => t.side === 'short')
   if (longs.length >= MIN_CASES && shorts.length >= MIN_CASES)
     lines.push(`Longs: net ${usd(longs.reduce((a, t) => a + t.net, 0))}, made money ${share(longs.filter(t => t.net > 0).length / longs.length)}. Shorts: net ${usd(shorts.reduce((a, t) => a + t.net, 0))}, made money ${share(shorts.filter(t => t.net > 0).length / shorts.length)}.`)
+  return lines.join('\n')
+}
+
+const DAY = 86_400_000
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+/** A window's length in whole days, 1 to FILLS_DAYS; null when it is not a number. */
+export function clampDays(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  return Number.isFinite(n) ? Math.min(FILLS_DAYS, Math.max(1, Math.round(n))) : null
+}
+
+/** The window typed after /lab-trades: "week" (7), "month" (30), "3 days", "3d" or "today", also as "last week" or "the past 3 days"; null when the words are not one. */
+export function daysOf(text: string): number | null {
+  const t = text.trim().toLowerCase().replace(/^(?:the\s+)?(?:this|last|past)\s+/, '')
+  if (t === 'today' || t === 'day') return 1
+  if (t === 'week') return 7
+  if (t === 'month') return 30
+  const m = /^(\d{1,4})\s*(?:d|days?)$/.exec(t)
+  return m ? clampDays(Number(m[1])) : null
+}
+
+/** The round trips that closed from `from` to `to`, by close time; trips still open are left out. */
+export function tripsIn(trips: readonly Trip[], from: number, to: number): Trip[] {
+  return trips.filter(t => t.close !== null && t.close >= from && t.close <= to)
+}
+
+/** In UTC: "Tue" (with clock "Tue 09:00") within the 7 calendar days up to `end`, one of each weekday; else the date. */
+function dayName(t: number, end: number, clock = false): string {
+  const isRecent = t >= Math.floor(end / DAY) * DAY - 6 * DAY
+  if (!isRecent) return clock ? day(t) : day(t).slice(0, 10)
+  const name = WEEKDAYS[new Date(t).getUTCDay()] as string
+  return clock ? `${name} ${day(t).slice(11)}` : name
+}
+
+/**
+ * The trips closed in the last `days` days up to `end` (now, or bar replay's point), for "how did my week go?": count,
+ * net after fees and the fees, the best and worst trip, per coin, the share that made money only from MIN_CASES trips,
+ * and the trips still open. Each closed trip counts whole (its opening fee too), so nets and fees add up. `since` when
+ * the read does not reach back to the window's start.
+ */
+export function windowText(trips: readonly Trip[], wallet: string, days: number, end: number, since?: string): string {
+  const span = since ? `since ${since}` : days === 1 ? 'in the last day' : `in the last ${days} days`
+  const done = tripsIn(trips, end - days * DAY, end)
+  const open = trips.filter(t => t.close === null)
+  const count = (n: number) => `${n} trip${n === 1 ? '' : 's'}`
+  const netOf = (list: readonly Trip[]) => list.reduce((a, t) => a + t.net, 0)
+  const lines: string[] = []
+  if (done.length === 0) lines.push(`No trades closed ${span}.`)
+  else {
+    const fees = done.reduce((a, t) => a + t.fees, 0)
+    lines.push(`Trades of ${shortWallet(wallet)} closed ${span}: ${done.length} round trip${done.length === 1 ? '' : 's'}, net ${usd(netOf(done))} after fees (fees ${usd(-fees)}); funding not counted.`)
+    const tag = (t: Trip) => `${t.coin} ${t.side} ${usd(t.net)} (${dayName(t.close as number, end)})`
+    const best = done.reduce((a, t) => (t.net > a.net ? t : a))
+    const worst = done.reduce((a, t) => (t.net < a.net ? t : a))
+    lines.push(done.length === 1 ? `Only trip: ${tag(best)}.` : `Best: ${tag(best)}. Worst: ${tag(worst)}.`)
+    const coins = new Map<string, Trip[]>()
+    for (const t of done) {
+      const list = coins.get(t.coin)
+      if (list) list.push(t)
+      else coins.set(t.coin, [t])
+    }
+    if (coins.size > 1) {
+      const rows = [...coins.entries()].sort((a, b) => b[1].length - a[1].length)
+      const parts = rows.slice(0, 6).map(([coin, list]) => `${coin} ${count(list.length)} ${usd(netOf(list))}`)
+      const rest = rows.slice(6).flatMap(([, list]) => list)
+      if (rest.length) parts.push(`${rows.length - 6} other coin${rows.length === 7 ? '' : 's'} ${count(rest.length)} ${usd(netOf(rest))}`)
+      lines.push(`By coin: ${parts.join(' · ')}.`)
+    }
+    const won = done.filter(t => t.net > 0).length
+    lines.push(done.length >= MIN_CASES ? `Made money: ${won} of ${done.length} trips (${share(won / done.length)}).` : `Under ${MIN_CASES} trips in this window, so no made-money share yet.`)
+  }
+  if (open.length) lines.push(`Still open: ${open.slice(0, 5).map(t => `${t.side} ${t.coin} since ${dayName(t.open, end, true)} UTC`).join(', ')}${open.length > 5 ? ` and ${open.length - 5} more` : ''}.`)
   return lines.join('\n')
 }
 

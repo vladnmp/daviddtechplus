@@ -6,7 +6,9 @@ import type { Candle } from '../types'
 import { compute, specsOf } from './indicators'
 
 export type GlanceTone = 'success' | 'error' | 'warning' | null
-export type GlanceTile = { key: 'trend' | 'mood' | 'range'; label: string; value: string; tone: GlanceTone; why: string }
+/** The numbers a tile was worked out from, for Claude: the 50-candle average now and 10 candles ago, RSI, the 50-candle high and low. */
+export type GlanceNums = { ema?: number; emaThen?: number; rsi?: number; hi?: number; lo?: number }
+export type GlanceTile = { key: 'trend' | 'mood' | 'range'; label: string; value: string; tone: GlanceTone; why: string; nums?: GlanceNums }
 
 /** Candles a glance needs: the 50-candle average and 10 candles of its slope. */
 export const GLANCE_MIN = 60
@@ -67,5 +69,5 @@ export function glanceOf(candles: readonly Candle[]): GlanceTile[] | null {
         ? { key: 'range', label: 'Range', value: 'In the bottom third', tone: null, why: 'the price is in the bottom third of the last 50 candles' }
         : { key: 'range', label: 'Range', value: 'In the middle', tone: null, why: 'the price is in the middle third of the last 50 candles' }
 
-  return [trend, mood, range]
+  return [{ ...trend, nums: { ema: eNow, emaThen: eThen } }, { ...mood, nums: { rsi } }, { ...range, nums: { hi, lo } }]
 }

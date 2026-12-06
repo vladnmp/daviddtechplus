@@ -63,7 +63,7 @@ test('alt text names the indicators', async () => {
   expect(deskAlt('BTC', '1h', candles, true, six)).toMatch(/with EMA 20, EMA 50, BB 20 2, Supertrend 10 3, RSI 14, MACD 12 26 9, and the DaviddTech\+ forecast range$/)
 })
 
-test('a fib level under the legend names itself on the right; the range label is never cut', () => {
+test('a fib level names itself on the left, under the legend band; the range label is never cut', () => {
   // A fib over the candles on show and no range beside them, so its levels spread down the whole price pane.
   const last = candles.slice(-60)
   const hi = Math.max(...last.map(c => c.h))
@@ -79,8 +79,17 @@ test('a fib level under the legend names itself on the right; the range label is
   const top = /\>(0 \([\d,.]+\))</.exec(svg)?.[1] ?? ''
   const one = /\>(1 \([\d,.]+\))</.exec(svg)?.[1] ?? ''
   expect(top).not.toBe('')
-  expect(xOf(top) > 200).toBe(true)
+  // The legend has its own band over the candles, so even the top level's label sits on the left edge, below the band.
+  expect(xOf(top) < 20).toBe(true)
   expect(xOf(one) < 20).toBe(true)
+  const yOf = (label: string) => {
+    const at = svg.indexOf(`>${label}<`)
+    const open = svg.lastIndexOf('<text', at)
+    return Number(/y="([\d.]+)"/.exec(svg.slice(open, at))?.[1] ?? NaN)
+  }
+  const band = Number(/<clipPath id="pp"><rect x="0" y="([\d.]+)"/.exec(svg)?.[1] ?? NaN)
+  expect(band).toBeGreaterThan(28)
+  expect(yOf(top) > band).toBe(true)
   expect(deskSvgAt({ candles, cursor: 0, fan, studies: six.slice(0, 3), marks: [fib] }, '1h', 'BTC', 'next 5d', 'full')).toMatch(/>DaviddTech\+ · next 5d</)
   // A level right on a fib level: its label moves to the right end instead of covering the fib's.
   const l236 = lo + (hi - lo) * (1 - 0.236)
@@ -106,7 +115,7 @@ test('a pane-wide desktop chart keeps its hover values: fewer, wider candles fir
     expect(svg.length).toBeLessThanOrEqual(110_000)
     expect(svg).toContain(`viewBox="0 0 ${width} `)
     // A hovered candle shows the EMA values in the legend, not the names alone.
-    expect(/<g class="h">.*?<text x="[\d.]+" y="37"><tspan fill="[^"]+">[\d,]+<\/tspan><\/text>/.test(svg)).toBe(true)
+    expect(/<g class="h">.*?<text x="[\d.]+" y="19"><tspan fill="[^"]+">[\d,]+<\/tspan><\/text>/.test(svg)).toBe(true)
   }
   // Six studies on a wide pane fit the frame and still show every value on hover: the candles get wider instead.
   for (const width of [1300, 1850, 2310]) {
@@ -119,14 +128,16 @@ test('a pane-wide desktop chart keeps its hover values: fewer, wider candles fir
   }
 })
 
-test('a narrow chart still names the DaviddTech+ range, under the indicator rows', () => {
+test('a narrow chart still names the DaviddTech+ range, under the legend band', () => {
   const ema = specsOf(['ema 50']).map(s => compute(s, candles))
   const svg = deskSvg({ candles, cursor: 0, fan, studies: ema, width: 385, priceH: 300, bare: true, fluid: true }, '1h', 'BTC', 'next 5d')
   const name = svg.match(/<text class="t" x="[\d.]+" y="([\d.]+)" font-size="[\d.]+">DaviddTech\+<\/text>/)
   expect(name).not.toBeNull()
   expect(svg).toContain('>next 5d</text>')
-  // The EMA row's box ends at y 41: the name sits below it.
-  expect(Number(name?.[1])).toBeGreaterThanOrEqual(50)
+  // The EMA's legend is in the band over the candles (its row at y 19): the name sits below the band.
+  const band = Number(/<clipPath id="pp"><rect x="0" y="([\d.]+)"/.exec(svg)?.[1] ?? NaN)
+  expect(band).toBeGreaterThanOrEqual(28)
+  expect(Number(name?.[1])).toBeGreaterThan(band)
 })
 
 test('a price line near the candles widens the scale; one far away stays off the chart', () => {
@@ -157,4 +168,23 @@ test('no time label is cut: one too close to the left edge or the price scale ke
       }
     }
   }
+})
+
+test('a narrow chart stacks the legend one line a row, its values in one column; Supertrend\'s swatch shows both sides', () => {
+  const trend = specsOf(['ema 20', 'ema 50', 'ema 200']).map(s => compute(s, candles))
+  const svg = deskSvg({ candles, cursor: 0, fan: null, bare: true, width: 430, priceH: 330, pitch: autoPitch(430), studies: trend }, '1h', 'BTC', null)
+  const def = svg.slice(svg.indexOf('<g class="def">'))
+  const xs = [...def.matchAll(/<text x="([\d.]+)" y="(19|37|55)"><tspan/g)].map(m => m[1])
+  expect(xs).toHaveLength(3)
+  expect(new Set(xs).size).toBe(1)
+  const st = specsOf(['supertrend 10 3']).map(s => compute(s, candles))
+  const withSt = deskSvg({ candles, cursor: 0, fan: null, bare: true, width: 900, priceH: 430, pitch: autoPitch(900), studies: st }, '1h', 'BTC', null)
+  expect(withSt).toMatch(/rx="2" fill="[^"]+"\/><path d="M[^"]+" fill="[^"]+"\/><text class="t"[^>]*>Trailing line \(Supertrend 10 3\)/)
+})
+
+test('a study with several values shows a dim dot between them, so the bands\' three numbers do not run together', () => {
+  const bb = specsOf(['bb 20 2']).map(s => compute(s, candles))
+  const svg = deskSvg({ candles, cursor: 0, fan: null, bare: true, width: 900, priceH: 430, pitch: autoPitch(900), studies: bb }, '1h', 'BTC', null)
+  const def = svg.slice(svg.indexOf('<g class="def">'))
+  expect(def).toMatch(/<tspan fill="[^"]+">[\d,.]+<\/tspan><tspan fill="[^"]+"> · <\/tspan><tspan fill="[^"]+">[\d,.]+<\/tspan><tspan fill="[^"]+"> · <\/tspan><tspan fill="[^"]+">[\d,.]+<\/tspan>/)
 })

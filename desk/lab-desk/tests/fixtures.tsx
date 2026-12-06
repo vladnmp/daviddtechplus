@@ -137,6 +137,8 @@ export type WorldOptions = {
   fills?: (user: string, startTime: number, endTime: number) => Record<string, unknown>[]
   /** What one MCP tool answers, ahead of `mcp`; null passes on to `mcp`. */
   mcpTool?: (server: string, tool: string, args: Record<string, unknown>) => { content: { type: 'text'; text: string }[]; isError: boolean; structuredContent?: unknown } | null
+  /** The reason the pane cannot open here; absent, every pane opens. */
+  noPane?: string
 }
 
 /** The engine beneath the plugin: the info API, panes, commands, MCP, status. */
@@ -195,6 +197,7 @@ export function engine(on: On, opts: WorldOptions = {}): World {
   })
   on('ui.open', (_, e) => {
     w.opens.push(e.id)
+    if (opts.noPane !== undefined) return { value: { isPlaced: false, reason: opts.noPane } }
     w.isOpen = true
     return { value: { isPlaced: true } }
   })

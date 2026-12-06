@@ -27,6 +27,14 @@ const HOUR = 3_600_000
 const BANNED = /\b(buy|sell|signals?|targets?|edge)\b|expected move/i
 /** Candles whose closes follow `close(i)`, an hour apart. */
 type Found = { find: (q: { type: string; key?: string; text?: RegExp | string }) => Promise<{ text?: string; props?: Record<string, unknown> } | undefined> }
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** The practice line's time: the moment the 1h candle opening at `t` closed ("It is 16 Nov, 04:00 UTC."). */
+const itIs = (t: number) => {
+  const d = new Date(t + HOUR)
+  return `It is ${d.getUTCDate()} ${MON[d.getUTCMonth()]}, ${String(d.getUTCHours()).padStart(2, '0')}:00 UTC.`
+}
+/** The practice line's time words as the pane shows them. */
+const askOf = async (p: Found) => (await p.find({ type: 'Text', text: /^It is [^W]+UTC\.\s*$/ }))?.text?.trim()
 /** The three readings as the wide pane shows them: one Text each ("Trend Down ▼"), in the row keyed "tiles". */
 const readingsOf = async (pane: Found): Promise<string[]> =>
   Promise.all(['Trend', 'Mood', 'Range'].map(async w => (await pane.find({ type: 'Text', text: new RegExp(`^${w} .+$`) }))?.text ?? ''))
@@ -107,7 +115,7 @@ test('practice is a game: Higher or Lower shows the next candle, says right or n
   await pane.press({ key: 'guess-up' })
   const first = (await pane.find({ type: 'Text', text: /Score:/ }))?.text ?? ''
   expect(first).toMatch(wentUp ? /^✓ Right! It closed higher, at [\d,.]+\. Score: 1 of 1 right\.$/ : /^✗ Not this time: it closed lower, at [\d,.]+\. Score: 0 of 1 right\.$/)
-  expect((await pane.find({ type: 'Text', text: /candles are hidden/ }))?.text).toMatch(/ 9 candles are hidden/)
+  expect(await askOf(pane)).toBe(itIs((rows[110] as { t: number }).t))
 
   const wentUp2 = closeOf(111) > closeOf(110)
   await pane.press({ key: 'guess-down' })
@@ -118,7 +126,7 @@ test('practice is a game: Higher or Lower shows the next candle, says right or n
   expect((await pane.find({ type: 'Text', text: /Score:/ }))?.text?.endsWith(scoreText)).toBe(true)
   // Next candle shows one more without a guess: the score stays, the last result (about another candle) goes.
   await pane.press({ key: 'replay-next' })
-  expect((await pane.find({ type: 'Text', text: /candles are hidden/ }))?.text).toMatch(/ 7 candles are hidden/)
+  expect(await askOf(pane)).toBe(itIs((rows[112] as { t: number }).t))
   expect((await pane.find({ type: 'Text', text: /Score:/ }))?.text).toBe(scoreText)
   await pane.press({ key: 'replay-off' })
   expect(toasts.at(-1)).toBe(`Practice done: ${right} of 2 right.${inRow ? ' Your best: 2 right in a row.' : ''}`)
@@ -130,7 +138,7 @@ test('practice is a game: Higher or Lower shows the next candle, says right or n
   await pane.unmount()
   await $.command.run(typed('lab-chart', 'next 98'))
   const end = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await end.find({ type: 'Text', text: /hidden\. Will/ }))?.text).toMatch(/ 1 candle is hidden/)
+  expect(await askOf(end)).toMatch(/^It is \d+ \w{3}, \d\d:00 UTC\.$/)
   await end.press({ key: 'guess-up' })
   expect(toasts.at(-1)).toMatch(/^Practice done: [01] of 1 right\.( Your best: 2 right in a row\.)? The chart is live again\.$/)
   expect(await end.find({ type: 'Button', key: 'replay' })).toBeTruthy()
@@ -197,7 +205,7 @@ test('a first session shows the guide; doing each step moves it on; done, it sta
   expect(await pane.find({ type: 'Text', text: 'New here? Step 3 of 3' })).toBeTruthy()
   expect(await pane.find({ type: 'Button', key: 'guide-done' })).toBeTruthy()
   await pane.press({ key: 'replay' })
-  expect(toasts.at(-1)).toBe('All set. Show me around runs a 2-minute tour any time.')
+  expect(toasts.at(-1)).toBe('All set. Type /lab tour any time for a 2-minute tour.')
   expect(store.get('guideDone')).toBe(true)
   await pane.press({ key: 'replay-off' })
   expect(await pane.find({ type: 'Box', key: 'guide' })).toBeFalsy()
@@ -209,7 +217,7 @@ test('a first session shows the guide; doing each step moves it on; done, it sta
   await later.unmount()
 })
 
-test('Skip ends the guide at once and points at Show me around; the guide never shows in practice', async ($, on) => {
+test('Skip ends the guide at once and points at /lab tour; the guide never shows in practice', async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -224,7 +232,7 @@ test('Skip ends the guide at once and points at Show me around; the guide never 
   expect(await pane.find({ type: 'Box', key: 'guide' })).toBeTruthy()
   await pane.press({ key: 'guide-skip' })
   expect(await pane.find({ type: 'Box', key: 'guide' })).toBeFalsy()
-  expect(toasts.at(-1)).toBe('The guide is off. Show me around runs a 2-minute tour any time.')
+  expect(toasts.at(-1)).toBe('The guide is off. Type /lab tour any time for a 2-minute tour.')
   expect(store.get('guideDone')).toBe(true)
   await pane.unmount()
 })
@@ -337,14 +345,14 @@ test('a double press on Higher counts once; a double press on Next stops at the 
   await pane.press({ key: 'guide-done' })
   expect(store.get('guideDone')).toBe(true)
   const r10 = (await $.command.run(typed('lab-chart', 'replay 10'))).text ?? ''
-  expect(r10).toMatch(/^Bar replay from/)
+  expect(r10).toMatch(/^Bar replay from the /)
   expect(await pane.find({ type: 'Button', key: 'guess-up' })).toBeTruthy()
   const p1 = pane.press({ key: 'guess-up' })
   const p2 = pane.press({ key: 'guess-up' }).catch((err: unknown) => `second: ${String(err)}`)
   await p1
   expect(await p2).toEqual({ element: 'guess-up' })
   expect((await pane.find({ type: 'Text', text: /Score:/ }))?.text).toMatch(/Score: [01] of 1 right\.$/)
-  expect((await pane.find({ type: 'Text', text: /candles are hidden/ }))?.text).toMatch(/ 9 candles are hidden/)
+  expect(await askOf(pane)).toBe(itIs((candlesFixture(120)[110] as { t: number }).t))
   await pane.unmount()
 })
 
@@ -390,7 +398,7 @@ test('/lab guide in a terminal points at the tour, which works there', async ($,
   const text = (await $.command.run(typed('lab', 'guide'))).text ?? ''
   expect(text).toBe('The 3-step guide shows in the Claude desktop app. Here, /lab tour walks you through the desk in 2 minutes.')
   // Practice goes on, and the guide stays off.
-  expect((await $.command.run(typed('lab-chart', 'next'))).text).toMatch(/^Replay at /)
+  expect((await $.command.run(typed('lab-chart', 'next'))).text).toMatch(/^Replay: it is /)
   expect(store.get('guideDone')).toBe(true)
 })
 
@@ -476,9 +484,9 @@ test('one hidden candle reads "1 candle": in the replay reply, the next reply an
 test('Range is said in thirds of the last 50 candles: two thirds up is the top third, a quarter up the bottom third', () => {
   // Closes swing between 100 and 200, so the last 50 candles run from 95 to 205; the last close sets where the price sits.
   const at = (last: number) => glanceOf(series(120, i => (i === 119 ? last : i % 2 === 0 ? 100 : 200)))?.[2]
-  expect(at(95 + 110 * 0.7)).toEqual({ key: 'range', label: 'Range', value: 'In the top third', tone: null, why: 'the price is in the top third of the last 50 candles' })
-  expect(at(95 + 110 * 0.25)).toEqual({ key: 'range', label: 'Range', value: 'In the bottom third', tone: null, why: 'the price is in the bottom third of the last 50 candles' })
-  expect(at(150)).toEqual({ key: 'range', label: 'Range', value: 'In the middle', tone: null, why: 'the price is in the middle third of the last 50 candles' })
+  expect(at(95 + 110 * 0.7)).toEqual({ key: 'range', label: 'Range', value: 'In the top third', tone: null, why: 'the price is in the top third of the last 50 candles', nums: { hi: 205, lo: 95 } })
+  expect(at(95 + 110 * 0.25)).toEqual({ key: 'range', label: 'Range', value: 'In the bottom third', tone: null, why: 'the price is in the bottom third of the last 50 candles', nums: { hi: 205, lo: 95 } })
+  expect(at(150)).toEqual({ key: 'range', label: 'Range', value: 'In the middle', tone: null, why: 'the price is in the middle third of the last 50 candles', nums: { hi: 205, lo: 95 } })
 })
 
 test('one white button on screen, always the next thing to press: guide steps 1 to 3, after the guide, and in practice', async ($, on) => {
@@ -519,13 +527,89 @@ test('the practice question is no warning: its facts dim, the question itself pl
   await $.command.run(typed('lab-chart', 'replay 10'))
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const ask = await pane.find({ type: 'Text', text: /^It is .+ Will / })
-  expect(ask?.text).toMatch(/^It is \d+ \w{3}, \d\d:\d\d UTC\. 10 candles are hidden\. Will the next candle close higher or lower\?$/)
-  const facts = await pane.find({ type: 'Text', text: /^It is [^W]+hidden\.\s*$/ })
+  expect(ask?.text).toMatch(/^It is \d+ \w{3}, \d\d:\d\d UTC\. Will the next candle close higher or lower\?$/)
+  const facts = await pane.find({ type: 'Text', text: /^It is [^W]+UTC\.\s*$/ })
   expect(facts?.props?.dimColor).toBe(true)
   const q = await pane.find({ type: 'Text', text: /^Will the next candle/ })
   expect(q?.text).toBe('Will the next candle close higher or lower?')
   expect(q?.props?.weight).toBe('bold')
   expect(q?.props?.color).toBeUndefined()
   for (const t of await pane.findAll({ type: 'Text', text: /hidden/ })) expect(t.props?.color).not.toBe('warning')
+  await pane.unmount()
+})
+
+test('on a young coin with too few candles for the readings, guide step 1 does not promise them', async ($, on) => {
+  engine(on, { candles: () => candlesFixture(20) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1w'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ type: 'Text', text: 'New here? Step 1 of 3' })).toBeTruthy()
+  expect(await pane.find({ type: 'Text', text: /^Trend / })).toBeUndefined()
+  expect((await pane.find({ type: 'Text', text: /^This is a live chart/ }))?.text).toBe('This is a live chart. Pick a coin and timeframe in the menus.')
+  await pane.unmount()
+})
+
+test('one guide at a time: the tour hides the guide card, Explain this chart stays white, and after the tour the card waits on step 2', async ($, on) => {
+  engine(on, { candles: () => candlesFixture(120) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const white = async () => (await pane.findAll({ type: 'Button' })).filter(b => b.props?.variant === 'primary').map(b => String(b.props?.label))
+  expect(await pane.find({ type: 'Text', text: 'New here? Step 1 of 3' })).toBeTruthy()
+  await $.command.run(typed('lab', 'tour'))
+  // Every tour step: no card, and the one white button is Explain this chart.
+  for (const [command, args] of [['lab-chart', 'ETH 4h'], ['lab-ind', 'trend'], ['lab-mark', 'fib'], ['lab-ind', 'what rsi'], ['lab-scan', 'oversold']] as const) {
+    expect(await pane.find({ type: 'Box', key: 'guide' })).toBeFalsy()
+    expect(await pane.find({ type: 'Text', text: /^New here\?/ })).toBeFalsy()
+    expect(await white()).toEqual(['Explain this chart'])
+    const text = (await $.command.run(typed(command, args))).text ?? ''
+    expect(text).toMatch(/\n\nTour \d\/6 · /)
+  }
+  // The last step turns practice on; back to live, the tour is over and the card is back, step 1 done by the tour.
+  expect((await $.command.run(typed('lab-chart', 'replay'))).text ?? '').toMatch(/\n\nTour done\./)
+  await pane.press({ key: 'replay-off' })
+  expect(await pane.find({ type: 'Text', text: 'New here? Step 2 of 3' })).toBeTruthy()
+  expect(await white()).toEqual(['Explain this chart'])
+  await pane.unmount()
+})
+
+test('/lab tour off brings the guide card back where the tour left it', async ($, on) => {
+  engine(on, { candles: () => candlesFixture(120) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.command.run(typed('lab', 'tour'))
+  expect(await pane.find({ type: 'Box', key: 'guide' })).toBeFalsy()
+  // Step 1 of the tour picks a coin and timeframe: guide step 1 is done too.
+  await $.command.run(typed('lab-chart', 'ETH 4h'))
+  expect(await pane.find({ type: 'Box', key: 'guide' })).toBeFalsy()
+  expect((await $.command.run(typed('lab', 'tour off'))).text).toBe('Tour off. /lab tour starts it again.')
+  expect(await pane.find({ type: 'Text', text: 'New here? Step 2 of 3' })).toBeTruthy()
+  await pane.unmount()
+})
+
+test('/lab guide during a tour ends the tour and shows step 1', async ($, on) => {
+  const w = engine(on, { candles: () => candlesFixture(120) })
+  mock.clock(on, { now: NOW })
+  const store = memStore(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.command.run(typed('lab', 'tour'))
+  await $.command.run(typed('lab-chart', 'ETH 4h'))
+  expect(w.fills.at(-1)).toBe('/lab-ind trend')
+  const text = (await $.command.run(typed('lab', 'guide'))).text ?? ''
+  expect(text).toMatch(/^The 3-step guide is back at the top of the pane/)
+  expect(await pane.find({ type: 'Text', text: 'New here? Step 1 of 3' })).toBeTruthy()
+  expect(store.get('guideDone')).toBe(false)
+  // The tour is over: its step no longer moves anything on.
+  expect((await $.command.run(typed('lab-ind', 'trend'))).text ?? '').not.toMatch(/Tour/)
   await pane.unmount()
 })

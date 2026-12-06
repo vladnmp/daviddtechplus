@@ -119,14 +119,26 @@ export function parseMark(coin: string, text: string, candles: readonly Candle[]
   return { coin, kind: 'level', price: a, label: cleanLabel(words.slice(1).join(' ')) }
 }
 
+/** A time given as ms or ISO text (UTC when no zone is written), or NaN. */
+function timeOf(raw: unknown): number {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return Number.NaN
+  return typeof raw === 'number' ? raw : Date.parse(raw.endsWith('Z') || /[+-]\d\d:?\d\d$/.test(raw) ? raw : raw + 'Z')
+}
+
 /** The candle that holds a time given as ms or ISO text (UTC when no zone is written), or undefined. */
 function candleAt(raw: unknown, candles: readonly Candle[]): Candle | undefined {
-  if (typeof raw !== 'string' && typeof raw !== 'number') return undefined
-  const t = typeof raw === 'number' ? raw : Date.parse(raw.endsWith('Z') || /[+-]\d\d:?\d\d$/.test(raw) ? raw : raw + 'Z')
+  const t = timeOf(raw)
   if (!Number.isFinite(t)) return undefined
   let k: Candle | undefined
   for (const c of candles) if (c.t <= t) k = c
   return k
+}
+
+/** When the last candle ends (the time after it is in the future); never with fewer than two candles. */
+function lastEnd(candles: readonly Candle[]): number {
+  const last = candles[candles.length - 1]
+  const prev = candles[candles.length - 2]
+  return last && prev ? last.t + (last.t - prev.t) : Infinity
 }
 
 /**
@@ -153,8 +165,20 @@ export function markFrom(coin: string, raw: unknown, candles: readonly Candle[])
     }
     const a = candleAt(o.time, candles)
     const b = candleAt(o.time2, candles)
-    if (!a || !b || a.t === b.t || price === null || to === null) return null
-    const [p, q] = a.t < b.t ? [[a, price], [b, to]] as const : [[b, to], [a, price]] as const
+    if (!a || !b || price === null || to === null) return null
+    // A point after the last candle sits on the last one, its price moved along the line, so the slope stays as drawn.
+    const end = lastEnd(candles)
+    const [ta, tb] = [timeOf(o.time), timeOf(o.time2)]
+    if (a.t === b.t) {
+      // From the last candle into the future: the line starts one candle back, its price moved back along it.
+      const prev = candles[candles.length - 2]
+      if (!prev || (ta >= end) === (tb >= end)) return null
+      const [now, p0, far, p1] = ta >= end ? [b.t, to, ta, price] : [a.t, price, tb, to]
+      return { coin, kind: 'trend', price: p0 + ((p1 - p0) * (prev.t - now)) / (far - now), t: prev.t, price2: p0, t2: now, label }
+    }
+    const pa = ta >= end && tb < end ? to + ((price - to) * (a.t - b.t)) / (ta - b.t) : price
+    const pb = tb >= end && ta < end ? price + ((to - price) * (b.t - a.t)) / (tb - a.t) : to
+    const [p, q] = a.t < b.t ? [[a, pa], [b, pb]] as const : [[b, pb], [a, pa]] as const
     return { coin, kind: 'trend', price: p[1], t: p[0].t, price2: q[1], t2: q[0].t, label }
   }
   if (o.time !== undefined) {
@@ -168,11 +192,14 @@ export function markFrom(coin: string, raw: unknown, candles: readonly Candle[])
   return { coin, kind: 'level', price, label }
 }
 
+/** The same mark drawn again: it replaces the old one rather than adding a copy. */
+export const sameMark = (a: Mark, b: Mark) => a.coin === b.coin && a.kind === b.kind && a.price === b.price && a.price2 === b.price2 && a.t === b.t && a.t2 === b.t2
+
 /** The list with these marks added, keeping MAX_MARKS per coin (the oldest of that coin go first). */
 export function addMarks(all: readonly Mark[], add: readonly Mark[]): Mark[] {
   let list = [...all]
   for (const m of add) {
-    list = list.filter(x => !(x.coin === m.coin && x.kind === m.kind && x.price === m.price && x.price2 === m.price2 && x.t === m.t && x.t2 === m.t2))
+    list = list.filter(x => !sameMark(x, m))
     list.push(m)
     const mine = list.filter(x => x.coin === m.coin)
     if (mine.length > MAX_MARKS) {

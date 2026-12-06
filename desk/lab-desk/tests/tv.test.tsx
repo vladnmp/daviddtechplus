@@ -139,7 +139,7 @@ test('/lab-tv score grades each alert on the candles after it; the tool says the
   expect(text).toMatch(/^ {2} 5 on: median [+-]\d+\.\d%/m)
   expect(text).toMatch(/any candle/)
   expect(text).toMatch(/Backtest of the rule "rsi < 45"/)
-  expect(text).toMatch(/^Next: \/lab-after rsi < 45/m)
+  expect(text).toMatch(/^Next: ask Claude "what happened after rsi < 45 on BTC 1h, with years of history\?"$/m)
   expect(text).toMatch(/Market data: Hyperliquid public API$/)
   const tool = String((await $.tool.call({ tool: ALERTS_TOOL_NAME, action: 'score' } as never)).result ?? '')
   expect(tool).toMatch(/^RSI dip · BTC 1h · long: 12 alerts/)
@@ -191,4 +191,25 @@ test('the alerts and the wallet come back in the next session', async ($, on) =>
   const status = (await $.command.run(typed('lab-tv', ''))).text ?? ''
   expect(status).toMatch(/^TradingView alerts: on/)
   expect(status).toMatch(/3 kept on this PC\./)
+})
+
+test('a wallet with more than 2000 fills: a fill at the same moment as the 2000th is still read', async ($, on) => {
+  const T0 = NOW - 80 * 24 * H
+  const M = 60_000
+  const fill = (coin: string, side: 'B' | 'A', time: number, open: boolean, i: number) => ({ coin, px: open ? '100' : '101', sz: '1', side, time, startPosition: open ? '0' : '1', dir: open ? 'Open Long' : 'Close Long', closedPnl: open ? '0' : '1', fee: '0.01', oid: i, tid: i })
+  // ETH opens first, 999 BTC round trips follow, then BTC opens and ETH closes at the same moment (fills 2000 and 2001).
+  const all = [fill('ETH', 'B', T0, true, 0)]
+  for (let i = 0; i < 999; i++) all.push(fill('BTC', 'B', T0 + (2 * i + 1) * M, true, 2 * i + 1), fill('BTC', 'A', T0 + (2 * i + 2) * M, false, 2 * i + 2))
+  const T = T0 + 2000 * M
+  all.push(fill('BTC', 'B', T, true, 1999), fill('ETH', 'A', T, false, 2000), fill('BTC', 'A', T + M, false, 2001))
+  // Hyperliquid's answer: the fills from startTime on, oldest first, at most 2000.
+  engine(on, { fills: (user, start) => (user === W ? all.filter(f => f.time >= start).slice(0, 2000) : []), candles: () => candlesFixture(400) })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  quiet(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const text = (await $.command.run(typed('lab-trades', W))).text ?? ''
+  // 1000 on BTC and the ETH trip that closed at the 2000th fill's moment.
+  expect(text).toMatch(/^Trades of 0xcdcd…cdcd over the last 90 days: 1001 finished round trips \(/)
+  expect(text).toMatch(/Median time in a trade 1 minute\./)
 })

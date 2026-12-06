@@ -282,9 +282,18 @@ export function layersLine(layers: readonly Layer[], coin: string, studies: read
   const mine = layers.filter(l => l.coin === coin)
   if (mine.length === 0) return ''
   const shown = new Set(studies.map(s => s.id))
+  // The chart draws two panes under the price: the first two studies that want one, in the order added (indicators
+  // before layers). A layer after them is kept but not drawn.
+  const panes = new Set(studies.filter(s => s.pane === 'lower').slice(0, 2).map(s => s.id))
+  const where = (l: Layer): string => {
+    const id = `layer ${l.name}`
+    if (!shown.has(id)) return `${l.pane === 'price' ? 'on the price chart' : 'own pane'}, none on the candles shown`
+    if (l.pane === 'price') return 'on the price chart'
+    return panes.has(id) ? 'own pane' : 'own pane, not drawn: the chart has two panes under the price and earlier ones take them'
+  }
   const parts = mine.map(l => {
     const bits: string[] = []
-    if (l.points?.length) bits.push(`line, ${l.points.length} points, ${l.pane === 'price' ? 'on the price chart' : 'own pane'}${shown.has(`layer ${l.name}`) ? '' : ', none on the candles shown'}`)
+    if (l.points?.length) bits.push(`line, ${l.points.length} points, ${where(l)}`)
     if (l.pins?.length) bits.push(`${l.pins.length} pin${l.pins.length === 1 ? '' : 's'}`)
     const trades = (l.spans ?? []).filter(s => s.trade)
     const plain = (l.spans?.length ?? 0) - trades.length

@@ -2,14 +2,15 @@
 // notebook or a backtest. Same math as the chart (TradingView ta.* conventions). Pure: no `$`.
 
 import type { Mark } from '../types'
+import { CANDLES_WANTED } from './data'
 import type { Spec } from './indicators'
 import type { Node } from './formula'
 import { LAB_SERIES, PY_FORMULA_HELPERS, parseFormula, printFormula, pythonFormula } from './formula'
 import type { Condition } from './history'
-import { paneOf, specLabel, specsOf } from './indicators'
+import { paneOf, specLabel, specsOf, warmup } from './indicators'
 import { fibPrices } from './marks'
 import type { Scan } from './scan'
-import { INKS } from './svg'
+import { INK_SLOTS, INKS } from './svg'
 
 const AID_LINE = '// Written with the DaviddTech Aid rules (skool.com/daviddtech/about)'
 const CHECKS =
@@ -39,7 +40,7 @@ function varName(spec: Spec): string {
 function inksFor(specs: readonly Spec[]): Map<Spec, string> {
   const out = new Map<Spec, string>()
   let slot = 0
-  for (const s of specs) if (s.kind !== 'supertrend') out.set(s, INKS.classic[slot++ % 4] ?? '#8d8d99')
+  for (const s of specs) if (s.kind !== 'supertrend') out.set(s, INKS.classic[INK_SLOTS[slot++ % INK_SLOTS.length] ?? 0] ?? '#8d8d99')
   return out
 }
 
@@ -221,7 +222,7 @@ import urllib.request
 
 import pandas as pd
 
-COIN, INTERVAL, CANDLES = "{coin}", "{interval}", 1000
+COIN, INTERVAL, CANDLES = "{coin}", "{interval}", {candles}
 MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000, "1w": 604_800_000}
 
 
@@ -503,15 +504,23 @@ function pyLines(s: Spec): string[] {
   }
 }
 
-/** A Python file that fetches the same candles and adds the chart's indicators as DataFrame columns. */
+/** Hyperliquid hands out at most this many candles in one read. */
+const PY_MAX_CANDLES = 5000
+
+/**
+ * A Python file that fetches the same candles and adds the chart's indicators as DataFrame columns. It reads at least
+ * 1000 candles, more when an indicator's warm-up needs them before the chart's 300 (a 1m VWAP its whole UTC day).
+ */
 export function pythonScript(ids: readonly string[], coin: string, interval: string): string {
   const specs = specsOf(ids)
   const file = `lab_${coin.toLowerCase().replace(/[^a-z0-9]/g, '')}_${interval}`
   const body = specs.length > 0 ? specs.flatMap(pyLines).map(l => '    ' + l).join('\n') : '    pass  # no indicators on the chart yet: /lab-ind ema 50, rsi'
+  const candles = Math.min(PY_MAX_CANDLES, Math.max(1000, CANDLES_WANTED + Math.max(0, ...specs.map(s => warmup(s, interval)))))
   return PY_HEAD.replaceAll('{file}', `${file}.py`)
     .replaceAll('{coin}', coin)
     .replaceAll('{interval}', interval)
     .replaceAll('{csv}', `${file}.csv`)
+    .replace('{candles}', String(candles))
     .replace('{body}', body)
 }
 
@@ -546,6 +555,17 @@ function partPine(p: Scan): string {
 }
 
 /**
+ * "opens_if = ..." from a condition's parts. Pine reads "and" lazily: a ta.* call to the right of it is skipped on
+ * candles where the left is false, so its history (an average's state, a cross's last candle) is not the Lab's. Two or
+ * more parts are each worked out on every candle first, then joined.
+ */
+function joinedPine(name: string, parts: readonly string[]): string[] {
+  if (parts.length <= 1) return [`${name} = ${parts[0] ?? 'false'}`]
+  const names = parts.map((_, i) => `${name}_${i + 1}`)
+  return [...parts.map((p, i) => `${names[i]} = ${p}`), `${name} = ${names.join(' and ')}`]
+}
+
+/**
  * A Workshop rule as a TradingView marker: it marks where the rule opens and closes (one trade at a time, on closed
  * candles, as the Lab test reads it) and has an "opens" and a "closes" alert. Parts that read what only the desk
  * watches are left out and named. Null when nothing of the open condition is left, or nothing would ever close it.
@@ -572,8 +592,8 @@ export function markerPine(o: { enter: Condition; exit: Condition | null; hold: 
     ...(left.length > 0 ? [`// Left out, watched by the desk only (not the tested rule): ${left.join('; ')}`] : []),
     '// One trade at a time, read on closed candles, as the Lab test reads it.',
     '',
-    `opens_if = ${opens.join(' and ')}`,
-    ...(closes.length > 0 ? [`closes_if = ${closes.join(' and ')}`] : []),
+    ...joinedPine('opens_if', opens),
+    ...(closes.length > 0 ? joinedPine('closes_if', closes) : []),
     '',
     'var int opened_at = na',
     'bool opened = false',
@@ -628,8 +648,8 @@ export function strategyPine(o: { enter: Condition; exit: Condition | null; hold
     `// From there each trade's % move matches the Lab's before funding (TradingView leaves funding out). The Lab read ${o.venue}'s candles; another venue's chart, or one that starts later, fills a little differently.`,
     '// A live market order fills nearer the next open: set process_orders_on_close = false to see that, and compare.',
     '',
-    `opens_if = ${opens.join(' and ')}`,
-    ...(closes.length > 0 ? [`closes_if = ${closes.join(' and ')}`] : []),
+    ...joinedPine('opens_if', opens),
+    ...(closes.length > 0 ? joinedPine('closes_if', closes) : []),
     `lab_from = ${stamp(o.from)}`,
     `lab_cut = ${stamp(o.cut)}`,
     'seen_end = time < lab_cut and nz(time_close, time) >= lab_cut',

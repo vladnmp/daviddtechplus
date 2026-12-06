@@ -36,19 +36,23 @@ test('/lab-chart replay hides the later candles, Next walks forward, the end goe
   expect((await $.command.run(typed('lab-chart', 'replay'))).text).toMatch(/^Open a chart first/)
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const start = (await $.command.run(typed('lab-chart', 'replay 10'))).text ?? ''
-  expect(start).toMatch(/^Bar replay from 2026-11-16 \d\d:00 UTC: 10 later candles hidden\./)
+  expect(start).toMatch(/^Bar replay from the 2026-11-16 01:00 candle; it is 2026-11-16 02:00 UTC: 10 later candles hidden\./)
 
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await pane.find({ type: 'Text', text: /candles are hidden/ }))?.text).toMatch(/^It is .+ UTC\. 10 candles are hidden\. Will the next candle close higher or lower\?$/)
+  const askAt = async () => (await pane.find({ type: 'Text', text: /^It is .+ Will / }))?.text
+  const ask0 = await askAt()
+  expect(ask0).toMatch(/^It is .+ UTC\. Will the next candle close higher or lower\?$/)
   // The live price would give it away: the header says practice, no price.
   expect(await pane.find({ type: 'Text', text: 'BTC practice' })).toBeTruthy()
   expect(await pane.find({ type: 'Text', text: /97,123/ })).toBeFalsy()
   expect(await pane.find({ type: 'Button', key: 'replay' })).toBeFalsy()
   await pane.press({ key: 'replay-next' })
-  expect((await pane.find({ type: 'Text', text: /candles are hidden/ }))?.text).toMatch(/ 9 candles are hidden/)
+  // One more candle shows: the practice time moves on by one candle.
+  expect(await askAt()).toMatch(/^It is .+ UTC\. Will /)
+  expect(await askAt()).not.toBe(ask0)
   await pane.unmount()
 
-  expect((await $.command.run(typed('lab-chart', 'next 3'))).text).toMatch(/^Replay at .+ UTC, close [\d,.]+; 6 candles still hidden\.$/)
+  expect((await $.command.run(typed('lab-chart', 'next 3'))).text).toMatch(/^Replay: it is .+ UTC, close [\d,.]+; 6 candles still hidden\.$/)
   expect((await $.command.run(typed('lab-chart', 'next 50'))).text).toBe('Replay reached the live candle; the chart is live again.')
   const live = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await live.find({ type: 'Text', text: /^REPLAY/ })).toBeFalsy()
@@ -57,7 +61,7 @@ test('/lab-chart replay hides the later candles, Next walks forward, the end goe
   expect((await live.find({ type: 'Text', text: /^REPLAY/ }))?.text).toMatch(/candles hidden/)
   await live.unmount()
   expect((await $.command.run(typed('lab-chart', 'replay off'))).text).toBe('Replay off: the chart is live again.')
-  expect((await $.command.run(typed('lab-chart', 'replay 2026-11-15 18:00'))).text).toMatch(/^Bar replay from 2026-11-15 18:00 UTC: 17 later candles hidden/)
+  expect((await $.command.run(typed('lab-chart', 'replay 2026-11-15 18:00'))).text).toMatch(/^Bar replay from the 2026-11-15 18:00 candle; it is 2026-11-15 19:00 UTC: 17 later candles hidden/)
   expect((await $.command.run(typed('lab-chart', 'replay someday'))).text).toMatch(/^Replay from where\?/)
 })
 
@@ -68,8 +72,8 @@ test("Claude's reads stop at the replay point and say not to tell", async ($, on
   on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = String((await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'BTC', add: ['rsi'], replay: '12' })).result ?? '')
-  expect(r).toMatch(/Bar replay from .+: 12 later candles hidden/)
-  expect(r).toMatch(/Bar replay is on at .+ UTC \(close [\d,.]+\): the person is practising/)
+  expect(r).toMatch(/Bar replay from the .+ candle; it is .+ UTC: 12 later candles hidden/)
+  expect(r).toMatch(/Bar replay is on: it is .+ UTC on the chart \(the last shown candle opened .+, close [\d,.]+\): the person is practising/)
   expect(r).not.toMatch(/Price 97,123/)
   const read = String((await $.tool.call({ tool: READ_TOOL_NAME, candles: 5 })).result ?? '')
   const rows = read.split('\n').filter(l => /^2026-/.test(l))

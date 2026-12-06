@@ -49,7 +49,10 @@ const rows = (a: number, b: number, opts: { na?: number; nb?: number; sd?: numbe
 
 test('the mood line gives numbers from 10 trades, says when one mood clearly carries it, and stays quiet under 10 in all', () => {
   const line = moodLine(rows(0.01, -0.005), 24) ?? ''
-  expect(line).toMatch(/^Market mood \(24 trades, seen and unseen, by the mood when each opened; one before the 200-candle averages settle has none\): rising \(close over its 200 EMA\) 12 trades, average /)
+  expect(line).toMatch(/^Market mood \(24 trades, seen and unseen, by the mood when each opened\): rising \(close over its 200 EMA\) 12 trades, average /)
+  // Trades with no mood (opened before the averages settled) are counted, and only said when there are some.
+  expect(moodLine(rows(0.01, -0.005), 25)).toMatch(/^Market mood \(25 trades, seen and unseen, by the mood when each opened; 1 opened before the 200-candle averages settled and has none\): /)
+  expect(moodLine(rows(0.01, -0.005), 27)).toMatch(/; 3 opened before the 200-candle averages settled and have none\): /)
   expect(line).toMatch(/It made money only while the market was rising, by more than noise usually gives: it may just ride that mood\.$/)
   expect(line).not.toMatch(/while it was calm/)
   const few = moodLine(rows(0.01, -0.005, { na: 15, nb: 4 }), 19) ?? ''

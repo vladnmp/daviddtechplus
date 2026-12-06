@@ -73,7 +73,7 @@ test('/lab-chart compare and the chart tool lay a coin over the chart and take i
   expect((await $.command.run(typed('lab-chart', 'compare BTC'))).text).toMatch(/chart's own coin/)
   expect((await $.command.run(typed('lab-chart', 'compare NOPE'))).text).toMatch(/^No perp named NOPE/)
   const text = (await $.command.run(typed('lab-chart', 'compare eth'))).text ?? ''
-  expect(text).toMatch(/^ETH is on the BTC chart as a % line, both starting 100 candles back/)
+  expect(text).toMatch(/^ETH is on the BTC chart as a % line\. /)
   // The test API sends the same candles for every coin, so both moved alike.
   expect(text).toMatch(/Compare: ETH ([+-]\d+\.\d\d%) vs BTC \1 over the last \d+ candles \(since .+ UTC\)\./)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })

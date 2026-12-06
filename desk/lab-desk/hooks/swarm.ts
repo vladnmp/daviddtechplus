@@ -5,8 +5,8 @@
 // Pure: no `$`.
 
 import type { Candle } from '../types'
-import { MIN_CASES, conditionWarmup, day, pct } from './history'
-import { chanceText, partResult, runTest, sealIndex, seedOf, specKey, specWords } from './honest'
+import { MIN_CASES, day, pct } from './history'
+import { candlesNeeded, chanceText, partResult, runTest, sealIndex, seedOf, seenFits, specKey, specWarmup, specWords, stepChances } from './honest'
 import type { Funding, PartResult, TestSpec, Trade } from './honest'
 import { LOW_POWER, MIN_SCORED, SPA_DRAWS, barReturns, blockLength, spaTest } from './spa'
 
@@ -54,10 +54,12 @@ export type SwarmResult = {
   block: number
   walk: Walk | null
   /** The luck check across the opened rules and the earlier tries that saw the unseen part (null when none was opened). */
-  unseenP: { p: number; held: boolean; best: string; n: number; avg: number; earlier: number } | null
+  unseenP: { p: number; held: boolean; best: string; n: number; avg: number; total?: number; earlier: number } | null
   few: number
   /** Earlier tries on this coin and interval, judged with this swarm on the seen part. */
   earlier: number
+  /** Rules left out: their averages take so long to settle that the seen part has too little room (see seenFits). */
+  left?: { words: string; needs: number }[]
 }
 
 /** An earlier try on the same coin and interval, from the ledger: run again so a new search can't forget it. */
@@ -72,7 +74,15 @@ export function splitRules(text: string): string[] {
 }
 
 /** Every rule on the same candles; the seen part judged together, the unseen part opened only for those that beat luck. */
-export function runSwarm(specs: readonly TestSpec[], candles: readonly Candle[], funding: readonly Funding[], draws = SPA_DRAWS, prior: readonly Prior[] = []): SwarmResult {
+export function runSwarm(given: readonly TestSpec[], candles: readonly Candle[], funding: readonly Funding[], draws = SPA_DRAWS, prior: readonly Prior[] = []): SwarmResult {
+  const cut = sealIndex(candles.length)
+  // A rule whose averages take so long to settle that the seen part has too little room left is left out and named
+  // (it could never reach the trades it is judged on, and its warm-up would start the seen part past the seal).
+  const specs = given.filter(s => seenFits(specWarmup(s), candles.length))
+  const left = given.filter(s => !seenFits(specWarmup(s), candles.length)).map(s => ({ words: specWords(s), needs: candlesNeeded(specWarmup(s)) }))
+  const leftOut = left.length > 0 ? { left } : {}
+  if (specs.length === 0)
+    return { rows: [], cut, warm: 0, from: candles[0]?.t ?? 0, cutT: (candles[cut] as Candle | undefined)?.t ?? 0, to: candles.at(-1)?.t ?? 0, p: 1, used: 0, draws: Math.max(99, Math.round(draws)), block: 0, walk: null, unseenP: null, few: 0, earlier: 0, ...leftOut }
   // Earlier tries join the luck check: on the seen part all of them (each was a look at it), on the unseen part those
   // that saw it. A rule tried again counts once.
   const mine = new Set(specs.map(specKey))
@@ -85,14 +95,15 @@ export function runSwarm(specs: readonly TestSpec[], candles: readonly Candle[],
     seenPrior.push(x.spec)
   }
   // On the unseen part: earlier tries that saw it, and those whose own search ran past this swarm's seal (s = the first
-  // candle a try did not look at), e.g. a Hyperliquid swarm inside the last 30% of years of Binance candles.
-  const sealT = (candles[sealIndex(candles.length)] as Candle | undefined)?.t ?? Infinity
-  const unseenPrior = seenPrior.filter(sp => prior.some(x => (x.sawUnseen || (x.s ?? 0) > sealT) && specKey(x.spec) === specKey(sp)))
+  // candle a try did not look at), e.g. a Hyperliquid swarm inside the last 30% of years of Binance candles. Taken from
+  // the ledger itself, not from seenPrior: a rule listed again in this swarm still looked at the unseen part before.
+  const sealT = (candles[cut] as Candle | undefined)?.t ?? Infinity
+  const sawIt = new Map<string, TestSpec>()
+  for (const x of prior) if (x.sawUnseen || (x.s ?? 0) > sealT) sawIt.set(specKey(x.spec), sawIt.get(specKey(x.spec)) ?? x.spec)
   const all = [...specs, ...seenPrior]
   // The seen part starts once this swarm's own rules have warmed up; an earlier try with a longer warm-up just has no
   // trades before its own (the seal no longer depends on any of them).
-  const warm = Math.max(0, ...specs.map(s => Math.max(conditionWarmup(s.enter), s.exit ? conditionWarmup(s.exit) : 0)))
-  const cut = sealIndex(candles.length)
+  const warm = Math.max(0, ...specs.map(specWarmup))
   const seenCandles = candles.slice(0, cut)
   const step = candles.length > 1 ? (candles[1] as Candle).t - (candles[0] as Candle).t : 3_600_000
   const allTrades: Trade[][] = all.map(s => runTest(s, seenCandles, funding, warm))
@@ -100,12 +111,15 @@ export function runSwarm(specs: readonly TestSpec[], candles: readonly Candle[],
   const fair = all.map((s, k) => barReturns(allTrades[k] as Trade[], seenCandles, warm, cut, s.side, s.fee, true))
   const holds = trades.flat().map(t => t.j - t.i)
   const block = blockLength(step, holds, cut - warm)
-  const spa = spaTest(fair, { draws, block, seed: seedOf(`${all.map(specKey).join('|')}|${candles.length}|${candles.at(-1)?.t ?? 0}`) })
+  const how = { draws, block, seed: seedOf(`${all.map(specKey).join('|')}|${candles.length}|${candles.at(-1)?.t ?? 0}`) }
+  const spa = spaTest(fair, how)
+  // Each rule's chance as its verdict reads it: step by step, like the luck check names the ones that beat luck.
+  const chances = stepChances(fair, how, spa, spa.survivors.filter(k => k < specs.length))
   const rows: SwarmRow[] = specs.map((spec, k) => {
     const seen = partResult(trades[k] as Trade[], seenCandles, warm, cut, spec.side)
     const beat = seen.n >= MIN_SCORED && spa.survivors.includes(k)
     const lost = seen.avg <= 0 || seen.total <= 0
-    return { spec, words: specWords(spec), seen, t: spa.t[k] ?? 0, p: spa.adjusted[k] ?? 1, survives: beat && !lost, ...(beat && lost ? { lostAnyway: true } : {}) }
+    return { spec, words: specWords(spec), seen, t: spa.t[k] ?? 0, p: chances[k] ?? 1, survives: beat && !lost, ...(beat && lost ? { lostAnyway: true } : {}) }
   })
   // Walk-forward: before each of the last 4 of 5 stretches, the rule that did best so far (a gap of a typical trade
   // left out before the stretch, so no trade spans the line), then what it made in the stretch.
@@ -181,13 +195,19 @@ export function runSwarm(specs: readonly TestSpec[], candles: readonly Candle[],
       r.unseen = partResult(tr, candles, cut, candles.length, r.spec.side)
       return barReturns(tr, candles, cut, candles.length, r.spec.side, r.spec.fee, true)
     })
+    // Every earlier look at the unseen part except the opened rules themselves (each is in already, once).
+    const opened = new Set(open.map(({ r }) => specKey(r.spec)))
+    const unseenPrior = [...sawIt].filter(([k]) => !opened.has(k)).map(([, sp]) => sp)
     const earlierRows = unseenPrior.map(sp => barReturns(runTest(sp, candles, funding, cut), candles, cut, candles.length, sp.side, sp.fee, true))
-    const u = spaTest([...unseenRows, ...earlierRows], { draws, block: blockLength(step, holds, candles.length - cut), seed: 7 })
+    const family = [...unseenRows, ...earlierRows]
+    const uHow = { draws, block: blockLength(step, holds, candles.length - cut), seed: 7 }
+    const u = spaTest(family, uHow)
     // The strongest of the opened rules on the unseen part; the verdict is about it.
     const ts = u.t.slice(0, open.length)
     const at = Math.max(0, ts.indexOf(Math.max(...ts)))
     const best = open[at]?.r
-    unseenP = { p: u.adjusted[at] ?? 1, held: u.survivors.includes(at), best: best?.words ?? '', n: best?.unseen?.n ?? 0, avg: best?.unseen?.avg ?? 0, earlier: earlierRows.length }
+    const p = stepChances(family, uHow, u, u.survivors.filter(k => k === at))[at] ?? 1
+    unseenP = { p, held: u.survivors.includes(at), best: best?.words ?? '', n: best?.unseen?.n ?? 0, avg: best?.unseen?.avg ?? 0, total: best?.unseen?.total ?? 0, earlier: earlierRows.length }
   }
   return {
     rows,
@@ -204,7 +224,18 @@ export function runSwarm(specs: readonly TestSpec[], candles: readonly Candle[],
     unseenP,
     few: rows.filter(r => r.seen.n < MIN_SCORED).length,
     earlier: seenPrior.length,
+    ...leftOut,
   }
+}
+
+/** The rules left out for their long warm-up, in a line ('' when none). */
+function leftLine(x: SwarmResult): string {
+  const left = x.left ?? []
+  if (left.length === 0) return ''
+  return `Left out, needs more history: ${left
+    .slice(0, 5)
+    .map(l => `${l.words} (needs ${l.needs} candles or more, for its averages to settle with room left for trades)`)
+    .join(' · ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}.`
 }
 
 function rowLine(r: SwarmRow, k: number): string {
@@ -223,8 +254,11 @@ function rowLine(r: SwarmRow, k: number): string {
 
 export function swarmText(x: SwarmResult, coin: string, interval: string, venue: string, skipped: readonly string[]): string {
   const n = x.rows.length
+  const notUnderstood = skipped.length > 0 ? `Left out, not understood: ${skipped.slice(0, 5).join(' · ')}${skipped.length > 5 ? ` and ${skipped.length - 5} more` : ''}.` : ''
+  if (n === 0)
+    return [`Swarm on ${coin} ${interval} on ${venue}: no rule could run, as each one's averages need more candles to settle than were read (with room left for trades on the seen part). Nothing was judged, and the unseen part stays sealed.`, leftLine(x), notUnderstood].filter(l => l !== '').join('\n')
   const lines = [
-    `Swarm: ${n} rules on ${coin} ${interval} on ${venue}, ${day(x.from)} to ${day(x.to)} UTC. All searched on the seen part (to ${day(x.cutT)}); the unseen part after it stays sealed except for rules that beat luck.`,
+    `Swarm: ${n} rule${n === 1 ? '' : 's'} on ${coin} ${interval} on ${venue}, ${day(x.from)} to ${day(x.to)} UTC. All searched on the seen part (to ${day(x.cutT)}); the unseen part after it stays sealed except for rules that beat luck.`,
   ]
   // Scored rules by their score; the ones with too few trades after, by what they made.
   const ranked = [...x.rows].sort((a, b) => {
@@ -266,10 +300,12 @@ export function swarmText(x: SwarmResult, coin: string, interval: string, venue:
     if (u) {
       const across = `across those ${opened.length}${u.earlier > 0 ? ` and the ${u.earlier} earlier tr${u.earlier === 1 ? 'y' : 'ies'} that saw it` : ''}`
       if (u.n < MIN_SCORED) lines.push(`Luck check on the unseen part: the strongest (${u.best}) has ${u.n} unseen trade${u.n === 1 ? '' : 's'}, under ${MIN_SCORED}, so no luck verdict there yet.`)
-      else if (u.avg <= 0) lines.push(`Luck check on the unseen part: the strongest (${u.best}) lost on it, so whatever the seen part showed did not carry over.`)
+      else if (u.avg <= 0 || (u.total ?? u.avg) <= 0) lines.push(`Luck check on the unseen part: the strongest (${u.best}) lost on it, so whatever the seen part showed did not carry over.`)
       else lines.push(`Luck check on the unseen part, ${across}: luck alone gives the strongest (${u.best}) this strong ${chanceText(u.p)} of the time${u.held ? `: it held where it was never tuned${u.n < LOW_POWER ? ' (under 50 trades, so a weak check)' : ''}. Still only history.` : ', so on the unseen part it does not stand out from luck.'}`)
     }
   }
-  if (skipped.length > 0) lines.push(`Left out, not understood: ${skipped.slice(0, 5).join(' · ')}${skipped.length > 5 ? ` and ${skipped.length - 5} more` : ''}.`)
+  const leftText = leftLine(x)
+  if (leftText) lines.push(leftText)
+  if (notUnderstood) lines.push(notUnderstood)
   return lines.join('\n')
 }

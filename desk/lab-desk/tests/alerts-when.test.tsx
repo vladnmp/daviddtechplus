@@ -82,6 +82,8 @@ test('/lab-alert waits for a condition, says it once, and refuses one already tr
   // Already true: refused, like a price already past.
   const already = (await $.command.run(typed('lab-alert', 'SOL close > 1'))).text ?? ''
   expect(already).toMatch(/^SOL: close > 1 on 1h is already true/)
+  // The scan it points at keeps the alert's interval.
+  expect(already).toMatch(/\/lab-scan close > 1 on 1h checks it on every coin\./)
   expect(store.get('alerts')).toHaveLength(1)
   // Condition alerts draw no line on the chart.
   const list = (await $.command.run(typed('lab-alert', ''))).text ?? ''
@@ -118,7 +120,7 @@ test(`up to ${MAX_WHEN} condition alerts; in replay they wait; Claude sets one t
   expect(r).toMatch(/Alert set: BTC when close > 500000 on 1h\./)
   await $.command.run(typed('lab-alert', 'close > 600000'))
   await $.command.run(typed('lab-alert', 'close > 700000'))
-  expect((await $.command.run(typed('lab-alert', 'close > 800000'))).text).toMatch(new RegExp(`^${MAX_WHEN} condition alerts at most; /lab-alert remove 1 makes room\.`))
+  expect((await $.command.run(typed('lab-alert', 'close > 800000'))).text).toMatch(new RegExp(`^${MAX_WHEN} condition alerts at most; /lab-alert remove 1 \\(BTC when close > 500000 on 1h\\) makes room\\.`))
   // In bar replay the condition comes true but waits until the chart is live again.
   await $.command.run(typed('lab-chart', 'replay 10'))
   jump = true
@@ -128,4 +130,40 @@ test(`up to ${MAX_WHEN} condition alerts; in replay they wait; Claude sets one t
   await clock.advance(31_000)
   expect(toasts.filter(t => t.startsWith('Alert: BTC: close > 500000'))).toHaveLength(1)
   expect(r).not.toMatch(banned)
+})
+
+test('an alert with "and" waits for every part, shows each part\'s numbers, and is said once', async ($, on) => {
+  let jump = false
+  const candles = (coin: string) => candlesFixture().map((r, i, all) => (jump && coin === 'SOL' && i === all.length - 1 ? { ...r, h: '1000000', c: '999999' } : r))
+  engine(on, { candles })
+  const clock = mock.clock(on, { now: NOW })
+  const store = memStore(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.notify', () => ({ value: { isSent: true, channel: 'client' as const } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  const set = (await $.command.run(typed('lab-alert', 'SOL close > 500000 and rsi < 101'))).text ?? ''
+  expect(set).toMatch(/^Alert set: SOL when close > 500000 and ta\.rsi\(close, 14\) < 101 on 1h\. Now [\d,.]+ vs 500,000; [\d.]+ vs 101\.00\./)
+  // One part true is not enough.
+  await clock.advance(31_000)
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toHaveLength(0)
+  jump = true
+  await clock.advance(61_000)
+  const said = toasts.filter(t => t.startsWith('Alert: SOL: close > 500000 and ta.rsi(close, 14) < 101 on 1h is true now ('))
+  expect(said).toHaveLength(1)
+  expect(said[0]).toMatch(/\(999,999 vs 500,000; [\d.]+ vs 101\.00\)\.$/)
+  expect(store.get('alerts')).toEqual([])
+  for (const t of [set, ...toasts]) expect(t).not.toMatch(banned)
+})
+
+test('"BTC > 65000 and rsi < 30" is one condition alert on the close and the RSI, never a price alert that drops the RSI', () => {
+  const market = { at: 0, coins: { BTC: { coin: 'BTC', price: 60000, prevDay: 60000, funding: null, openInterest: null, dayVolume: null } } }
+  expect(parseWhenAlert('BTC > 65000 and rsi < 30', market, 'ETH', '1h', 1)).toMatchObject({ coin: 'BTC', when: 'close > 65000 and ta.rsi(close, 14) < 30', interval: '1h' })
+  expect(parseWhenAlert('> 65000 and rsi < 30 on 4h', market, 'BTC', '1h', 1)).toMatchObject({ coin: 'BTC', when: 'close > 65000 and ta.rsi(close, 14) < 30', interval: '4h' })
+  // A plain price alert stays one.
+  expect(parseWhenAlert('BTC > 65000', market, null, null, 1)).toBeNull()
 })

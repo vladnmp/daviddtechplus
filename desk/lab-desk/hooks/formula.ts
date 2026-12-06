@@ -3,7 +3,7 @@
 // as written. Pure: no `$`.
 
 import type { Candle } from '../types'
-import { ema, hma, rma, rsi, sma, stdev, trueRange, wma } from './indicators'
+import { ema, hma, joinNumbers, rma, rsi, sma, stdev, trueRange, wma } from './indicators'
 
 type Num = number | null
 
@@ -45,21 +45,40 @@ export const FUNCS: Readonly<Record<string, readonly Arg[]>> = {
 const MAX_TEXT = 160
 const MAX_LEN = 1000
 const HINT = `Use ${SERIES.slice(0, 5).join(', ')}, numbers, + - * / ( ) and ${Object.keys(FUNCS).join(', ')}. Example: plot ta.ema(close, 20) - ta.ema(close, 50)`
+const INTERVAL_WORDS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w']
+const ONE_CONDITION = `"and" joins two conditions, and this reads one, e.g. close > ema 200. /lab-scan, /lab-alert, /lab-after and /lab-test take up to 4 joined by "and".`
+
+/** A number in plain digits, never in exponent form, so it reads back the same: 1e-7 → "0.0000001", 1e21 → "1000000000000000000000". */
+export function plainNumber(v: number): string {
+  const s = String(v)
+  const m = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(s)
+  if (!m) return s
+  const digits = (m[2] ?? '') + (m[3] ?? '')
+  const point = 1 + Number(m[4])
+  if (point <= 0) return `${m[1]}0.${'0'.repeat(-point)}${digits}`
+  if (point >= digits.length) return `${m[1]}${digits}${'0'.repeat(point - digits.length)}`
+  return `${m[1]}${digits.slice(0, point)}.${digits.slice(point)}`
+}
 
 type Tok = { k: 'num'; v: number } | { k: 'id'; v: string } | { k: 'op'; v: string }
 
 function tokens(text: string): Tok[] | { error: string } {
   const out: Tok[] = []
-  const re = /\s*(?:(\d+(?:\.\d+)?|\.\d+)|([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)|([-+*/(),]))/gy
+  // A plain number may end in k (thousand) or m (million), as /lab-mark reads prices: 100k, 1.5m.
+  const re = /\s*(?:(\d+(?:\.\d+)?|\.\d+)([km](?![a-z0-9_]))?|([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)|([-+*/(),]))/gy
   let i = 0
   while (i < text.length) {
     if (/^\s*$/.test(text.slice(i))) break
     re.lastIndex = i
     const m = re.exec(text)
-    if (!m) return { error: `"${text.slice(i).trim().slice(0, 12)}" is not part of a formula. ${HINT}` }
-    if (m[1] !== undefined) out.push({ k: 'num', v: Number(m[1]) })
-    else if (m[2] !== undefined) out.push({ k: 'id', v: m[2] })
-    else out.push({ k: 'op', v: m[3] ?? '' })
+    if (!m) {
+      const rest = text.slice(i).trim()
+      if (/^[<>=]/.test(rest) && /\band\b/.test(text.slice(0, i))) return { error: `Formula: ${ONE_CONDITION}` }
+      return { error: `"${rest.slice(0, 12)}" is not part of a formula. ${HINT}` }
+    }
+    if (m[1] !== undefined) out.push({ k: 'num', v: Number(m[1]) * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : 1) })
+    else if (m[3] !== undefined) out.push({ k: 'id', v: m[3] })
+    else out.push({ k: 'op', v: m[4] ?? '' })
     i = re.lastIndex
   }
   return out
@@ -67,13 +86,18 @@ function tokens(text: string): Tok[] | { error: string } {
 
 class Bad extends Error {}
 
-/** Reads a formula into a tree, or says in plain words what is wrong. */
+/**
+ * Reads a formula into a tree, or says in plain words what is wrong. The length limit counts the formula as it prints
+ * (no spaces, numbers in plain digits), so the stored print of an accepted formula always reads back.
+ */
 export function parseFormula(raw: string, opts: { allowConst?: boolean; allowFunding?: boolean } = {}): Node | { error: string } {
   const text = raw.trim().toLowerCase()
   if (text === '') return { error: `Write a formula after plot. ${HINT}` }
-  if (text.length > MAX_TEXT) return { error: `Formulas are ${MAX_TEXT} characters at most.` }
+  const tooLong = { error: `Formulas are ${MAX_TEXT} characters at most.` }
+  if (text.length > 4 * MAX_TEXT) return tooLong
   const toks = tokens(text)
   if ('error' in toks) return toks
+  if (toks.reduce((n, t) => n + (t.k === 'num' ? plainNumber(t.v).length : t.v.length), 0) > MAX_TEXT) return tooLong
   let p = 0
   const peek = () => toks[p]
   const isOp = (v: string) => peek()?.k === 'op' && peek()?.v === v
@@ -124,8 +148,13 @@ export function parseFormula(raw: string, opts: { allowConst?: boolean; allowFun
     if (tok.k === 'id') {
       p++
       if (isOp('(')) {
-        const spec = FUNCS[tok.v]
-        if (!spec) throw new Bad(`${tok.v}() is not one of the functions here. ${HINT}`)
+        // Older Pine (v4 and before) wrote these without "ta." or "math.": sma(close, 50), highest(high, 20), abs(x).
+        // They read as today's names, so the formula, its label and any export say ta.sma, ta.highest, math.abs.
+        // Own keys only: "constructor" or "__proto__" are not functions.
+        const has = (k: string) => Object.hasOwn(FUNCS, k)
+        const fn = has(tok.v) ? tok.v : has(`ta.${tok.v}`) ? `ta.${tok.v}` : has(`math.${tok.v}`) ? `math.${tok.v}` : null
+        const spec = fn === null ? undefined : FUNCS[fn]
+        if (fn === null || !spec) throw new Bad(`${tok.v}() is not one of the functions here. ${HINT}`)
         p++
         const args: Node[] = []
         if (!isOp(')')) {
@@ -135,14 +164,16 @@ export function parseFormula(raw: string, opts: { allowConst?: boolean; allowFun
             args.push(expr())
           }
         }
+        const next = peek()
+        if (next && (next.k !== 'op' || next.v === '(')) throw new Bad(`Expected ")" before "${next.v}" (missing a comma?).`)
         expect(')')
         const need = spec.filter(a => a !== 'len?').length
-        if (args.length < need || args.length > spec.length) throw new Bad(`${tok.v} takes ${spec.length === need ? need : `${need} or ${spec.length}`} argument${spec.length > 1 ? 's' : ''}: ${tok.v}(${spec.map(a => (a === 'src' ? 'close' : '14')).join(', ')}).`)
+        if (args.length < need || args.length > spec.length) throw new Bad(`${fn} takes ${spec.length === need ? need : `${need} or ${spec.length}`} argument${spec.length > 1 ? 's' : ''}: ${fn}(${spec.map(a => (a === 'src' ? 'close' : '14')).join(', ')}).`)
         args.forEach((a, i) => {
           if (spec[i] !== 'src' && !(a.t === 'num' && Number.isInteger(a.v) && a.v >= 1 && a.v <= MAX_LEN))
-            throw new Bad(`${tok.v}: the length must be a whole number from 1 to ${MAX_LEN}.`)
+            throw new Bad(`${fn}: the length must be a whole number from 1 to ${MAX_LEN}.`)
         })
-        return { t: 'call', fn: tok.v, args }
+        return { t: 'call', fn, args }
       }
       if ((SERIES as readonly string[]).includes(tok.v)) return { t: 'var', name: tok.v }
       if ((LAB_SERIES as readonly string[]).includes(tok.v)) {
@@ -153,9 +184,18 @@ export function parseFormula(raw: string, opts: { allowConst?: boolean; allowFun
     }
     throw new Bad(`"${tok.v}" is out of place.`)
   }
+  const outOfPlace = (tok: Tok | undefined): string => {
+    if (tok?.k === 'id' && tok.v === 'and') return ONE_CONDITION
+    if (tok?.k === 'id' && tok.v === 'on') {
+      // "rsi < 30 on 2h": an interval the desk does not read is left in the formula.
+      const word = /\bon\s+([a-z0-9.]+)/.exec(text)?.[1]
+      if (!word || !INTERVAL_WORDS.includes(word)) return `"on${word ? ` ${word}` : ''}": the intervals are ${INTERVAL_WORDS.join(', ')}.`
+    }
+    return `"${tok?.v}" is out of place.`
+  }
   try {
     const node = expr()
-    if (p < toks.length) throw new Bad(`"${toks[p]?.v}" is out of place.`)
+    if (p < toks.length) throw new Bad(outOfPlace(toks[p]))
     if (!opts.allowConst && !usesSeries(node)) throw new Bad(`The formula needs a series to plot, e.g. close. ${HINT}`)
     return node
   } catch (err) {
@@ -185,7 +225,7 @@ const PREC = { '+': 1, '-': 1, '*': 2, '/': 2 } as const
 export function printFormula(n: Node, parent = 0, isRight = false): string {
   switch (n.t) {
     case 'num':
-      return String(n.v)
+      return plainNumber(n.v)
     case 'var':
       return n.name
     case 'call':
@@ -219,7 +259,8 @@ export function formulaWarmup(n: Node): number {
     case 'call': {
       const len = (n.args.find((a, i) => FUNCS[n.fn]?.[i] !== 'src') as { v?: number } | undefined)?.v ?? 1
       const inner = Math.max(0, ...n.args.filter((_, i) => FUNCS[n.fn]?.[i] === 'src').map(formulaWarmup))
-      const own = ['ta.ema', 'ta.rma', 'ta.rsi', 'ta.atr'].includes(n.fn) ? 4 * len : n.fn === 'ta.hma' ? len + Math.ceil(Math.sqrt(len)) : n.fn.startsWith('math.') ? 0 : len
+      // An EMA forgets its start within 4 lengths; Wilder's average (ta.rma, ta.rsi, ta.atr) needs 10, as the chart's.
+      const own = n.fn === 'ta.ema' ? 4 * len : ['ta.rma', 'ta.rsi', 'ta.atr'].includes(n.fn) ? 10 * len : n.fn === 'ta.hma' ? len + Math.ceil(Math.sqrt(len)) : n.fn.startsWith('math.') ? 0 : len
       return Math.min(MAX_LEN, inner + own)
     }
   }
@@ -470,11 +511,45 @@ export function evalFormula(n: Node, c: readonly Candle[]): Num[] {
   }
 }
 
-/** The formula as Python over the export's helpers (lists with None for na). */
-export function pythonFormula(n: Node): string {
+/** A part made of numbers only (no series, no ta.* call): its value, null where Pine reads na (x / 0); undefined otherwise. */
+function constOf(n: Node): number | null | undefined {
   switch (n.t) {
     case 'num':
-      return String(n.v)
+      return n.v
+    case 'var':
+      return undefined
+    case 'neg': {
+      const a = constOf(n.a)
+      return a === undefined || a === null ? a : -a
+    }
+    case 'bin': {
+      const a = constOf(n.a)
+      const b = constOf(n.b)
+      if (a === undefined || b === undefined) return undefined
+      const r = a === null || b === null ? null : OPS[n.op](a, b)
+      return r === null || !Number.isFinite(r) ? null : r
+    }
+    case 'call': {
+      if (!n.fn.startsWith('math.')) return undefined
+      const xs = n.args.map(constOf)
+      if (xs.some(x => x === undefined)) return undefined
+      if (xs.some(x => x === null)) return null
+      const v = xs as number[]
+      return n.fn === 'math.abs' ? Math.abs(v[0] ?? 0) : n.fn === 'math.max' ? Math.max(v[0] ?? 0, v[1] ?? 0) : Math.min(v[0] ?? 0, v[1] ?? 0)
+    }
+  }
+}
+
+/**
+ * The formula as Python over the export's helpers (lists with None for na). A part made of numbers only is worked out
+ * here, as one number; one given where a ta.* call reads a series becomes a full-length list, as Pine reads it.
+ */
+export function pythonFormula(n: Node): string {
+  const k = constOf(n)
+  if (k !== undefined) return k === null ? 'None' : plainNumber(k)
+  switch (n.t) {
+    case 'num':
+      return plainNumber(n.v)
     case 'var':
       return { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v', hl2: 'hl2', hlc3: 'hlc3', ohlc4: 'ohlc4' }[n.name] ?? 'c'
     case 'neg':
@@ -484,7 +559,8 @@ export function pythonFormula(n: Node): string {
       return `_bin(${pythonFormula(n.a)}, ${pythonFormula(n.b)}, lambda x, y: ${f})`
     }
     case 'call': {
-      const args = n.args.map(a => pythonFormula(a))
+      const isTa = n.fn.startsWith('ta.')
+      const args = n.args.map((a, i) => (isTa && FUNCS[n.fn]?.[i] === 'src' && constOf(a) !== undefined ? `[${pythonFormula(a)}] * len(c)` : pythonFormula(a)))
       const name = n.fn.replace(/^(ta|math)\./, '')
       switch (n.fn) {
         case 'ta.atr':
@@ -519,7 +595,9 @@ export function pythonFormula(n: Node): string {
 export const PY_FORMULA_HELPERS = `
 
 def _bin(a, b, f):
-    # Element by element; None (na) stays None, as in Pine.
+    # Element by element; None (na) stays None, as in Pine. Two plain numbers give a plain number.
+    if not isinstance(a, list) and not isinstance(b, list):
+        return None if a is None or b is None else f(a, b)
     n = max(len(a) if isinstance(a, list) else 0, len(b) if isinstance(b, list) else 0)
     a = a if isinstance(a, list) else [a] * n
     b = b if isinstance(b, list) else [b] * n
@@ -562,7 +640,10 @@ def _rsi_na(src, n):
     return [None] * k + rsi(held, n)
 `
 
-/** Splits "ema 20, plot ta.ema(close, 20) - close, rsi" at the commas outside brackets. */
+/**
+ * Splits "ema 20, plot ta.ema(close, 20) - close, rsi" at the commas outside brackets. A bare number joins the study
+ * before it while that study takes more ("bb 20,2.5" → "bb 20 2.5"), else it is another of that kind ("ema 20, 50").
+ */
 export function splitTop(text: string): string[] {
   const out: string[] = []
   let depth = 0
@@ -576,5 +657,5 @@ export function splitTop(text: string): string[] {
     } else cur += ch
   }
   out.push(cur)
-  return out.flatMap(s => (/\bplot\b/i.test(s) ? [s] : s.split(/\s+and\s+/))).map(s => s.trim()).filter(s => s !== '')
+  return joinNumbers(out.flatMap(s => (/\bplot\b/i.test(s) ? [s] : s.split(/\s+and\s+/))).map(s => s.trim()).filter(s => s !== ''))
 }

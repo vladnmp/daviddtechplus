@@ -6,6 +6,7 @@
 
 import type { Candle } from '../types'
 import { INTERVALS } from './data'
+import { nameOf } from './markets'
 import type { Node } from './formula'
 import { evalFormula, formulaLabel, formulaPane, formulaWarmup, parseFormula, printFormula } from './formula'
 
@@ -100,10 +101,10 @@ export function compareStudy(coin: string, base: readonly Candle[], other: reado
   })
   return {
     id: `compare ${coin.toLowerCase()}`,
-    label: coin,
+    label: nameOf(coin),
     kind: 'sma',
     pane: 'price',
-    series: [{ name: coin, values, style: 'line' }],
+    series: [{ name: nameOf(coin), values, style: 'line' }],
     ink: COMPARE_INK,
     pctOf: anchor.c,
   }

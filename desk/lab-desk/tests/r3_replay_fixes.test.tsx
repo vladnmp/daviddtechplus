@@ -66,6 +66,6 @@ test('T1-3 the Swarm does not credit the whole need to "its averages"', async ($
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const t = (await $.command.run(typed('lab-swarm', 'rsi < 40 hold 5; close > ema 900 hold 5'))).text ?? ''
-  expect(t).toMatch(/close > ema 900 hold 5 fee 0\.045 \(needs 1515 candles or more/)
+  expect(t).toMatch(/close > ema 900 hold 5 \(needs 1515 candles or more/)
   expect(t).not.toMatch(/its averages need \d+ candles/)
 })

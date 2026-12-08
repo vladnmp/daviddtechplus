@@ -428,7 +428,8 @@ test('Claude reads the same three readings as the pane, with their reasons; in p
   await pane.unmount()
 })
 
-test('a candle is judged only if it had closed when the chart was last read, not just by the clock', async ($, on) => {
+// An hour of clock with every refresh failing: about 4 s on a busy machine, so it gets more than the default 5 s.
+test('a candle is judged only if it had closed when the chart was last read, not just by the clock', { timeoutMs: 20_000 }, async ($, on) => {
   // The last candle was still forming at the last good read; then Hyperliquid stops answering.
   const rows = candlesFixture(120, NOW + HOUR / 2)
   let isDown = false

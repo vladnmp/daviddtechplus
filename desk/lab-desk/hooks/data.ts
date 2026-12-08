@@ -2,6 +2,7 @@
 // funding annualisation and the number formats the desk prints. Pure: no `$`.
 
 import type { Candle, CoinCtx, Market } from '../types'
+import { ALIASES, bareWord, feeTimesOf, findMarket, isMarket, marketWords, nameOf, norm, usClosed } from './markets'
 
 export const INFO_URL = 'https://api.hyperliquid.xyz/info'
 export const DATA_LINE = 'Market data: Hyperliquid public API'
@@ -55,6 +56,13 @@ export function candleBody(coin: string, interval: string, now: number, count = 
 }
 
 export const CTX_BODY = JSON.stringify({ type: 'metaAndAssetCtxs' })
+/** The same read for the xyz dex: markets such as gold, the S&P 500, NVDA or EUR/USD, each named `xyz:TICKER`. */
+export const XYZ_BODY = JSON.stringify({ type: 'metaAndAssetCtxs', dex: 'xyz' })
+
+/** A live xyz market row: the prefixed name in capitals, not delisted (delisted rows still carry a price). */
+export function isLiveXyz(u: { name?: unknown; isDelisted?: unknown }): boolean {
+  return typeof u?.name === 'string' && /^xyz:[A-Z0-9]{1,12}$/.test(u.name) && u.isDelisted !== true
+}
 
 function num(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
@@ -82,17 +90,20 @@ export function parseCandles(raw: unknown): Candle[] {
 }
 
 /** metaAndAssetCtxs' answer: each perp by name, its contexts in the universe's order. */
-export function parseMarket(raw: unknown, at: number): Market | null {
+export function parseMarket(raw: unknown, at: number, keep?: (u: { name?: unknown; isDelisted?: unknown }) => boolean): Market | null {
   if (!Array.isArray(raw) || raw.length < 2) return null
   const universe = (raw[0] as { universe?: unknown } | null)?.universe
   const ctxs = raw[1]
   if (!Array.isArray(universe) || !Array.isArray(ctxs)) return null
   const coins: Record<string, CoinCtx> = {}
-  universe.forEach((u: { name?: unknown }, i: number) => {
+  universe.forEach((u: { name?: unknown; isDelisted?: unknown; deployerFeeScale?: unknown; growthMode?: unknown }, i: number) => {
     const ctx = ctxs[i] as Record<string, unknown> | undefined
     if (typeof u?.name !== 'string' || !ctx) return
+    if (keep && !keep(u)) return
     const price = num(ctx.markPx) ?? num(ctx.midPx) ?? num(ctx.oraclePx)
     if (price === null) return
+    // A market's fee rule, read live with it (never a fixed table); a crypto coin has none.
+    const feeTimes = isMarket(u.name) ? feeTimesOf(u) : null
     coins[u.name] = {
       coin: u.name,
       price,
@@ -100,6 +111,7 @@ export function parseMarket(raw: unknown, at: number): Market | null {
       funding: num(ctx.funding),
       openInterest: num(ctx.openInterest),
       dayVolume: num(ctx.dayNtlVlm),
+      ...(feeTimes !== null ? { feeTimes } : {}),
     }
   })
   return Object.keys(coins).length > 0 ? { at, coins } : null
@@ -175,8 +187,8 @@ export function fmtTime(ms: number, interval: string): string {
 
 /** "BTC 97,123 +1.24%": a coin's price and 24h change, for the band and the widget. */
 export function coinLine(coin: string, ctx: CoinCtx | undefined): string {
-  if (!ctx) return `${coin} -`
-  return `${coin} ${fmtPrice(ctx.price)} ${fmtPct(changePct(ctx), 1)}`
+  if (!ctx) return `${nameOf(coin)} -`
+  return `${nameOf(coin)} ${fmtPrice(ctx.price)} ${fmtPct(changePct(ctx), 1)}`
 }
 
 /** The watchlist line above the prompt, cut to `columns` with an ellipsis. */
@@ -211,10 +223,10 @@ export function ageOf(dataAt: number | null, checked: number): number | null {
   return dataAt === null ? null : Math.max(0, checked - dataAt)
 }
 
-/** When the chart's data is from: the older of its candles and the market read; null before both. */
-export function chartDataAt(chartAt: number, market: Market | null): number | null {
+/** When the chart's data is from: the older of its candles and the market read (a market's: the markets read too); null before both. */
+export function chartDataAt(chartAt: number, market: Market | null, coin?: string): number | null {
   if (!(chartAt > 0) || !market) return null
-  return Math.min(chartAt, market.at)
+  return isMarket(coin) ? Math.min(chartAt, market.at, market.xyzAt ?? market.at) : Math.min(chartAt, market.at)
 }
 
 /** "as of 14:32:05 UTC", or "stale 2m" once two refresh periods passed with no new data, or "loading". */
@@ -227,21 +239,29 @@ export function freshText(dataAt: number | null, checked: number, periodMs: numb
 /** The status line (plain text): "Lab desk READ-ONLY · as of 14:32:05 UTC · BTC 65,137 -1.2% · funding +10.95%/yr". */
 export function statusText(coin: string, ctx: CoinCtx | undefined, dataAt: number | null, checked: number, periodMs: number): string {
   const head = 'Lab desk READ-ONLY'
-  if (!ctx || dataAt === null) return `${head} · loading · ${coin} -`
-  return `${head} · ${freshText(dataAt, checked, periodMs)} · ${coin} ${fmtPrice(ctx.price)} ${fmtPct(changePct(ctx), 1)} · ${fundingText(ctx.funding)}`
+  const name = nameOf(coin)
+  // A market's price missing while its candles are fresh: the markets read is down, nothing is loading.
+  if (!ctx && dataAt !== null && isMarket(coin)) return `${head} · ${freshText(dataAt, checked, periodMs)} · ${name} - · price not read just now`
+  if (!ctx || dataAt === null) return `${head} · loading · ${name} -`
+  // A market's live funding is noise (it swings to hundreds of %/yr), so it is left out; a US market says when it is shut.
+  const tail = isMarket(coin) ? (usClosed(coin, checked) ? ' · US market closed' : '') : ` · ${fundingText(ctx.funding)}`
+  return `${head} · ${freshText(dataAt, checked, periodMs)} · ${name} ${fmtPrice(ctx.price)} ${fmtPct(changePct(ctx), 1)}${tail}`
 }
 
-/** The words of /lab-watch: coins, upper-cased, de-duplicated, at most six. */
-export function watchArgs(args: string): string[] {
+/** The words of /lab-watch: coins, upper-cased, de-duplicated, at most six; a market's name of several words stays one ("S&P 500"). */
+export function watchArgs(args: string, max = MAX_WATCH): string[] {
   const seen = new Set<string>()
-  for (const w of args.split(/[\s,]+/)) {
-    const c = w.trim().toUpperCase()
-    if (c !== '' && /^[A-Z0-9]{1,12}$/.test(c)) seen.add(c)
+  for (const w of args.split(',').flatMap(part => marketWords(part))) {
+    // "etc." with its dot is et cetera ("btc, eth, sol, etc."); ETC typed without one is the coin.
+    if (/^etc\.$/i.test(w.trim())) continue
+    // "$NVDA" and "sol." are NVDA and SOL.
+    const c = bareWord(w).toUpperCase()
+    if (c !== '' && (/^[A-Z0-9]{1,12}$/.test(c) || /^XYZ:[A-Z0-9]{1,12}$/.test(c) || ALIASES[norm(c)] !== undefined)) seen.add(c)
   }
-  return [...seen].slice(0, MAX_WATCH)
+  return [...seen].slice(0, max)
 }
 
 /** The watchlist's coins as Hyperliquid spells them (kPEPE stays kPEPE). */
 export function watchNames(coins: readonly string[], market: Market | null): string[] {
-  return coins.map(c => resolveCoin(market, c) ?? c)
+  return coins.map(c => findMarket(market, c) ?? c)
 }

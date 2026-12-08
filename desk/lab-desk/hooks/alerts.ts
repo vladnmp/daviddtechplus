@@ -4,6 +4,7 @@
 
 import type { Candle, Market, PriceAlert } from '../types'
 import { resolveCoin } from './data'
+import { ALIASES, MARKETS_AWAITED, awaitedNames, cmdOf, findMarket, marketAwaited, marketKeyOf, marketWords, nameOf, norm } from './markets'
 import { fmtMark, priceOf } from './marks'
 import { expandNamed, hitNumbers, parseScan, plainOps } from './scan'
 import type { ScanHit } from './scan'
@@ -14,6 +15,9 @@ export const MAX_WHEN = 3
 /** Words around a price that add nothing: "BTC when above 65000", "if price goes above 65000", "tell me when". */
 const FILLER = /^(?:tell|me|let|know|when|if|once|is|the|price|close|goes|gets|moves|rises|climbs|jumps|drops|falls|dips|sinks)$/i
 
+/** Scan words that are also a market's ticker (BB is BlackBerry): never read as a market at the start of an alert. */
+const SCAN_WORDS = /^(bb|macd|stoch|stochrsi|adx|obv|supertrend|keltner|donchian|vwap|dvol|vix|funding|oi|oversold|overbought|uptrend|downtrend|golden|death)$/i
+
 /** Words that start a condition, not a coin name. */
 const CONDITION_WORDS = /^(ta\.|math\.|(rsi|ema|sma|hma|wma|rma|vwma|cci|roc|mom|atr|close|open|high|low|price|volume|hl2|hlc3|ohlc4)\b)/i
 
@@ -22,16 +26,27 @@ const CONDITION_WORDS = /^(ta\.|math\.|(rsi|ema|sma|hma|wma|rma|vwma|cci|roc|mom
  * Null when the text is a plain price alert ("BTC > 65000", "SOL 200").
  */
 export function parseWhenAlert(text: string, market: Market | null, chartCoin: string | null, chartInterval: string | null, now: number): PriceAlert | { error: string } | null {
-  const words = text.trim().split(/\s+/).filter(w => w !== '')
+  const words = marketWords(text.trim())
   const first = words[0] ?? ''
-  const named = first !== '' && !CONDITION_WORDS.test(first) ? resolveCoin(market, first) : null
+  const found = first !== '' && !CONDITION_WORDS.test(first) ? (resolveCoin(market, first) ?? (SCAN_WORDS.test(first) ? null : findMarket(market, first))) : null
+  // A market the markets read could not give just now is that market, never a condition on the chart's coin.
+  const isWaiting = !found && first !== '' && !CONDITION_WORDS.test(first) && !SCAN_WORDS.test(first) && marketAwaited(market, first)
+  // The chart's own market is read already, so an alert that names it is set, as one with no name is.
+  const named = found ?? (isWaiting && chartCoin !== null && marketKeyOf(first) === chartCoin ? chartCoin : null)
+  const awaited = isWaiting && named === null
   // Each part on its own, so "oversold and uptrend" reads as two named conditions.
-  const said = (named ? words.slice(1).join(' ') : words.join(' ')).split(/\s+and\s+/i).map(expandNamed).join(' and ')
+  const said = (named || awaited ? words.slice(1).join(' ') : words.join(' ')).split(/\s+and\s+/i).map(expandNamed).join(' and ')
   // "SOL rsi below 30" reads the plain words as a condition; "BTC above 65000" or "price is over 65k" stays a price alert.
   const plain = plainOps(` ${said}`).trim()
   const rest = /^(?:(?:price|close)\s*)?[<>]=?\s*-?[\d.,]+[km]?$/i.test(plain) ? said : plain
   const op = /\s+crosses\s+(above|below)\s+|\s*(<=|>=|<|>)\s*/i.exec(rest)
   if (!op) return null
+  if (awaited) {
+    // Read as if the market were listed: a mistyped alert gets its own answer now, never a retry that fails later.
+    const r = parseWhenAlert(words.slice(1).join(' '), market, marketKeyOf(first), chartInterval, now)
+    if (r === null || 'error' in r) return r
+    return { error: `${MARKETS_AWAITED}, so the ${awaitedNames(first)} alert can't be set. Next: in a minute, /lab-alert ${[cmdOf(marketKeyOf(first)), ...words.slice(1)].join(' ')}.` }
+  }
   const before = rest.slice(0, op.index).trim()
   // "BTC > 65000 and rsi < 30": the price part of a condition with "and" is the close, read as one, so no part is
   // dropped (as a price alert it would fire on the price alone).
@@ -49,7 +64,7 @@ export function parseWhenAlert(text: string, market: Market | null, chartCoin: s
       if (hm && p !== null && hi && p2 !== null) {
         const side = (o: string) => (/above|>/i.test(o) ? 'above' : 'below')
         const c = named ?? chartCoin ?? 'BTC'
-        return { error: `One price per alert: /lab-alert ${c} ${side(hm[1] ?? '')} ${fmtMark(p)}, then /lab-alert ${c} ${side(hi[1] ?? hi[2] ?? '')} ${fmtMark(p2)}.` }
+        return { error: `One price per alert: /lab-alert ${cmdOf(c)} ${side(hm[1] ?? '')} ${fmtMark(p)}, then /lab-alert ${cmdOf(c)} ${side(hi[1] ?? hi[2] ?? '')} ${fmtMark(p2)}.` }
       }
       const r = parseWhenAlert(`${named ? `${first} ` : ''}close ${hm && p !== null ? `${hm[1]} ${p}` : head} and ${after}`, market, chartCoin, chartInterval, now)
       // "above 65000 and holds above it": plain words after "and" with no readable right side ("it"), so the note of a
@@ -78,7 +93,7 @@ export function whenScanText(a: PriceAlert): string {
 
 /** What the person sees when a condition alert comes true. */
 export function whenHitText(a: PriceAlert, hit: NonNullable<ScanHit>): string {
-  return `${a.coin}: ${a.when} on ${a.interval} is true now (${hitNumbers(hit)}).`
+  return `${nameOf(a.coin)}: ${a.when} on ${a.interval} is true now (${hitNumbers(hit)}).`
 }
 
 /** At most this many alerts at once, all coins together. */
@@ -89,33 +104,42 @@ export const MAX_ALERTS = 10
  * coin). An alert that price is already past gives an error that says so.
  */
 export function parseAlert(text: string, market: Market | null, chartCoin: string | null, now: number, isPractice = false): PriceAlert | { error: string } {
-  const words = text.trim().split(/\s+/).filter(w => w !== '')
+  const words = marketWords(text.trim())
   let coin: string | null = null
   let dir: 'above' | 'below' | null = null
   let price: number | null = null
   const rest: string[] = []
+  // The price as typed ("1.10525", "65k"), so a Next line repeats it exactly.
+  let priceWord = ''
   for (const w of words) {
     const lw = w.toLowerCase()
-    if (price === null && priceOf(w) !== null) price = priceOf(w)
+    if (price === null && priceOf(w) !== null) {
+      price = priceOf(w)
+      priceWord = w
+    }
     else if (dir === null && ['above', 'over', '>', 'crosses-above'].includes(lw)) dir = 'above'
     else if (dir === null && ['below', 'under', '<', 'crosses-below'].includes(lw)) dir = 'below'
     // "price is over 65k", "BTC goes above 66000": the words before the price are not a coin or a note.
     else if (price === null && /^(?:price|close|is|goes|gets|crosses|when|if|once)$/i.test(w) && (coin !== null || !resolveCoin(market, w))) continue
-    else if (coin === null && price === null && (/^[a-z0-9]{1,12}$/i.test(w) || (rest.length === 0 && /^[a-z0-9]{1,12}[-/][a-z0-9]{1,12}$/i.test(w)))) coin = w
+    // First, a coin or market as typed: "$NVDA", "nvda." and "btc," too.
+    else if (coin === null && price === null && (/^[a-z0-9]{1,12}$/i.test(w) || ALIASES[norm(w)] !== undefined || /^xyz:[a-z0-9]{1,12}$/i.test(w) || (rest.length === 0 && (/^[a-z0-9]{1,12}[-/][a-z0-9]{1,12}$/i.test(w) || findMarket(market, w) !== null || marketAwaited(market, w))))) coin = w
     else rest.push(w)
   }
   if (price === null) return { error: 'Give a price: /lab-alert BTC above 65000, or /lab-alert SOL 200.' }
   const typed = coin ?? chartCoin ?? 'BTC'
-  const found = resolveCoin(market, typed)
-  if (!found) return { error: `No Hyperliquid perp named ${typed}. E.g. /lab-alert BTC above 65000, or /lab-alert SOL rsi < 30.` }
+  const found = findMarket(market, typed)
+  if (!found) {
+    if (marketAwaited(market, typed)) return { error: `${MARKETS_AWAITED}, so the ${awaitedNames(typed)} alert can't be set. Next: in a minute, /lab-alert ${cmdOf(marketKeyOf(typed))}${dir ? ` ${dir}` : ''} ${priceWord}${rest.length > 0 ? ` ${rest.join(' ')}` : ''}.` }
+    return { error: `No Hyperliquid perp named ${typed}. E.g. /lab-alert BTC above 65000, or /lab-alert SOL rsi < 30.` }
+  }
   // In bar replay the live price is never compared or said: the person says the side, and the alert waits for live.
   const last = isPractice ? null : (market?.coins[found]?.price ?? null)
   if (dir === null) {
-    if (last === null) return { error: `Say above or below: /lab-alert ${found} above ${fmtMark(price)}.` }
+    if (last === null) return { error: `Say above or below: /lab-alert ${cmdOf(found)} above ${fmtMark(price)}.` }
     dir = price >= last ? 'above' : 'below'
   }
   if (last !== null && (dir === 'above' ? last >= price : last <= price))
-    return { error: `${found} is already ${dir} ${fmtMark(price)} (now ${fmtMark(last)}).` }
+    return { error: `${nameOf(found)} is already ${dir} ${fmtMark(price)} (now ${fmtMark(last)}).` }
   return { coin: found, dir, price, note: rest.join(' ').slice(0, 40), at: now }
 }
 
@@ -138,13 +162,13 @@ export function hitAlerts(alerts: readonly PriceAlert[], market: Market): { hit:
 
 /** "BTC above 65,000" plus its note. */
 export function alertText(a: PriceAlert): string {
-  if (a.when) return `${a.coin} when ${a.when} on ${a.interval ?? '1h'}`
-  return `${a.coin} ${a.dir} ${fmtMark(a.price)}${a.note ? ` (${a.note})` : ''}`
+  if (a.when) return `${nameOf(a.coin)} when ${a.when} on ${a.interval ?? '1h'}`
+  return `${nameOf(a.coin)} ${a.dir} ${fmtMark(a.price)}${a.note ? ` (${a.note})` : ''}`
 }
 
 /** What the person sees when one is reached. */
 export function hitText(a: PriceAlert, price: number): string {
-  return `${a.coin} is ${a.dir} ${fmtMark(a.price)}: now ${fmtMark(price)}.${a.note ? ` ${a.note}.` : ''}`
+  return `${nameOf(a.coin)} is ${a.dir} ${fmtMark(a.price)}: now ${fmtMark(price)}.${a.note ? ` ${a.note}.` : ''}`
 }
 
 /** A gap longer than this since the last live check is read on candles: Claude Code was closed, the PC slept, or practice. */
@@ -188,7 +212,7 @@ export function reachedSince(a: PriceAlert, candles: readonly Candle[], after: n
 /** What the person sees when an alert was reached while the desk was not checking, with the price now; `len` is the candle read (an hour says its span). */
 export function missedText(a: PriceAlert, hit: { t: number; price: number }, priceNow: number, len = 300_000): string {
   const when = len > 300_000 ? `between ${clockOf(hit.t)} and ${clockOf(hit.t + len)}` : `about ${clockOf(hit.t)}`
-  return `${a.coin} got to ${fmtMark(a.price)} while the desk was not checking (${dayOf(hit.t)}, ${when} UTC). Now ${fmtMark(priceNow)}.${a.note ? ` ${a.note}.` : ''}`
+  return `${nameOf(a.coin)} got to ${fmtMark(a.price)} while the desk was not checking (${dayOf(hit.t)}, ${when} UTC). Now ${fmtMark(priceNow)}.${a.note ? ` ${a.note}.` : ''}`
 }
 
 /** An alert the desk said, and when. */

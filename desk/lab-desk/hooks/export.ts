@@ -9,6 +9,7 @@ import { LAB_SERIES, PY_FORMULA_HELPERS, parseFormula, printFormula, pythonFormu
 import type { Condition } from './history'
 import { paneOf, specLabel, specsOf, warmup } from './indicators'
 import { fibPrices } from './marks'
+import { cmdOf, nameOf } from './markets'
 import type { Scan } from './scan'
 import { INK_SLOTS, INKS } from './svg'
 
@@ -199,7 +200,7 @@ export function pineScript(ids: readonly string[], coin: string, interval: strin
   const lower = specs.filter(s => !price.includes(s))
   const blocks: string[][] = []
   if (price.length > 0 || marks.length > 0 || lower.length === 0) {
-    const body = [...header(`Lab desk · ${coin} ${interval}`, true)]
+    const body = [...header(`Lab desk · ${nameOf(coin)} ${interval}`, true)]
     for (const s of price) body.push('', `// ${specLabel(s)}`, ...pricePine(s, inks.get(s) ?? '#8d8d99'))
     if (marks.length > 0) body.push('', '// Marks drawn on the desk', ...marksPine(marks))
     if (price.length === 0 && marks.length === 0) body.push('', '// No indicators on the chart yet: /lab-ind ema 50, rsi', 'plot(close, "close", color = color.gray)')
@@ -513,7 +514,7 @@ const PY_MAX_CANDLES = 5000
  */
 export function pythonScript(ids: readonly string[], coin: string, interval: string): string {
   const specs = specsOf(ids)
-  const file = `lab_${coin.toLowerCase().replace(/[^a-z0-9]/g, '')}_${interval}`
+  const file = `lab_${cmdOf(coin).toLowerCase().replace(/[^a-z0-9]/g, '')}_${interval}`
   const body = specs.length > 0 ? specs.flatMap(pyLines).map(l => '    ' + l).join('\n') : '    pass  # no indicators on the chart yet: /lab-ind ema 50, rsi'
   const candles = Math.min(PY_MAX_CANDLES, Math.max(1000, CANDLES_WANTED + Math.max(0, ...specs.map(s => warmup(s, interval)))))
   return PY_HEAD.replaceAll('{file}', `${file}.py`)
@@ -526,7 +527,7 @@ export function pythonScript(ids: readonly string[], coin: string, interval: str
 
 /** The file name a person would save it as. */
 export function exportFile(lang: ExportLang, coin: string, interval: string): string {
-  return `lab_${coin.toLowerCase().replace(/[^a-z0-9]/g, '')}_${interval}.${lang === 'pine' ? 'pine' : 'py'}`
+  return `lab_${cmdOf(coin).toLowerCase().replace(/[^a-z0-9]/g, '')}_${interval}.${lang === 'pine' ? 'pine' : 'py'}`
 }
 
 /** Does a formula read a series only the desk has (funding, open interest, the fear gauges)? */

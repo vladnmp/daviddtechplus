@@ -26,10 +26,13 @@ export type CoinCtx = {
   funding: number | null
   openInterest: number | null
   dayVolume: number | null
+  /** A market's fee factor (its fee a side is the tier fee times this), read live with the markets; absent on crypto. */
+  feeTimes?: number
 }
 
-/** The last metaAndAssetCtxs read: every perp by its exact Hyperliquid name. */
-export type Market = { at: number; coins: Record<string, CoinCtx> }
+/** The last metaAndAssetCtxs read: every perp by its exact Hyperliquid name. `at` is the main read's time;
+ * `xyzAt`, when markets (the xyz dex: stocks, indexes, gold, oil, currencies, named `xyz:GOLD`) are merged in, theirs. */
+export type Market = { at: number; coins: Record<string, CoinCtx>; xyzAt?: number }
 
 /** The coin laid over the chart by Compare, with its candles on the chart's interval. */
 export type CompareView = {

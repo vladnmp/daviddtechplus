@@ -43,6 +43,31 @@ export const CTX_FIXTURE = [
   ],
 ] as const
 
+/** metaAndAssetCtxs for the xyz dex (markets): live rows, a delisted one that still has a price, and a row without the prefix. */
+export const XYZ_FIXTURE = [
+  {
+    universe: [
+      // Each market's fee rule, as the live read gives it: Gold without growth mode (0.09% a side), the others in it.
+      { name: 'xyz:GOLD', szDecimals: 4, deployerFeeScale: '1.0' },
+      { name: 'xyz:SP500', szDecimals: 3, deployerFeeScale: '1.0', growthMode: 'enabled' },
+      { name: 'xyz:NVDA', szDecimals: 3, deployerFeeScale: '1.0', growthMode: 'enabled' },
+      { name: 'xyz:EUR', szDecimals: 1, deployerFeeScale: '1.0', growthMode: 'enabled' },
+      { name: 'xyz:SMSN', szDecimals: 2, deployerFeeScale: '1.0', growthMode: 'enabled' },
+      { name: 'xyz:VIX', szDecimals: 2, isDelisted: true, deployerFeeScale: '1.0', growthMode: 'enabled' },
+      { name: 'PLAIN', szDecimals: 2 },
+    ],
+  },
+  [
+    { funding: '0.0000049', openInterest: '41000.0', markPx: '3801.1', midPx: '3801.0', prevDayPx: '3787.9', dayNtlVlm: '250000000.0', oraclePx: '3800.5' },
+    { funding: '0.0000101', openInterest: '9000.0', markPx: '7314.2', midPx: '7314.0', prevDayPx: '7256.6', dayNtlVlm: '90000000.0', oraclePx: '7313.0' },
+    { funding: '-0.000413', openInterest: '800000.0', markPx: '140.96', midPx: '140.95', prevDayPx: '133.7', dayNtlVlm: '120000000.0', oraclePx: '140.9' },
+    { funding: '0.0000012', openInterest: '5000000.0', markPx: '1.0819', midPx: '1.0819', prevDayPx: '1.0843', dayNtlVlm: '8000000.0', oraclePx: '1.0818' },
+    { funding: '0.0000125', openInterest: '70000.0', markPx: '147.4', midPx: '147.3', prevDayPx: '146.0', dayNtlVlm: '3000000.0', oraclePx: '147.2' },
+    { funding: '0.0', openInterest: '0.0', markPx: '20.0', midPx: null, prevDayPx: '20.0', dayNtlVlm: '0.0', oraclePx: '20.0' },
+    { funding: '0.0', openInterest: '10.0', markPx: '1.0', midPx: '1.0', prevDayPx: '1.0', dayNtlVlm: '10.0', oraclePx: '1.0' },
+  ],
+] as const
+
 /** analyze_asset's structured brief: the fields the overlay reads. */
 export const BRIEF_FIXTURE = {
   instrument: { symbol: 'BTC/USD', asset_class: 'crypto' },
@@ -139,20 +164,41 @@ export type WorldOptions = {
   mcpTool?: (server: string, tool: string, args: Record<string, unknown>) => { content: { type: 'text'; text: string }[]; isError: boolean; structuredContent?: unknown } | null
   /** The reason the pane cannot open here; absent, every pane opens. */
   noPane?: string
+  /** The xyz dex (markets) answers XYZ_FIXTURE; absent, it answers with no markets, as a dex with none would. */
+  markets?: boolean
+  /** The xyz dex alone answers 503. */
+  isXyzDown?: boolean
+  /** What the xyz dex answers with status 200 instead of its usual text, when this gives a string. */
+  xyzBody?: () => string | undefined
+  /** More main-dex coins, e.g. SPX (a crypto coin) next to the S&P 500 market. */
+  mainExtra?: { name: string; markPx: string; prevDayPx: string }[]
 }
 
 /** The engine beneath the plugin: the info API, panes, commands, MCP, status. */
 export function engine(on: On, opts: WorldOptions = {}): World {
   const moved: Record<string, number> = {}
-  const names = CTX_FIXTURE[0].universe.map(u => u.name as string)
+  const extra = opts.mainExtra ?? []
+  const names = [...CTX_FIXTURE[0].universe.map(u => u.name as string), ...extra.map(x => x.name)]
+  const mainRows: Record<string, unknown>[] = [...CTX_FIXTURE[1], ...extra.map(x => ({ funding: '0.00001', openInterest: '1000.0', markPx: x.markPx, midPx: x.markPx, prevDayPx: x.prevDayPx, dayNtlVlm: '1000000.0', oraclePx: x.markPx }))]
   const ctxText = () =>
     JSON.stringify([
-      CTX_FIXTURE[0],
-      CTX_FIXTURE[1].map((c, i) => {
+      { ...CTX_FIXTURE[0], universe: [...CTX_FIXTURE[0].universe, ...extra.map(x => ({ name: x.name, szDecimals: 1, maxLeverage: 3 }))] },
+      mainRows.map((c, i) => {
         const p = moved[names[i] ?? '']
         return p === undefined ? c : { ...c, markPx: String(p), midPx: String(p) }
       }),
     ])
+  const xyzNames = XYZ_FIXTURE[0].universe.map(u => u.name as string)
+  const xyzText = () =>
+    opts.markets
+      ? JSON.stringify([
+          XYZ_FIXTURE[0],
+          XYZ_FIXTURE[1].map((c, i) => {
+            const p = moved[xyzNames[i] ?? '']
+            return p === undefined ? c : { ...c, markPx: String(p), midPx: String(p) }
+          }),
+        ])
+      : JSON.stringify([{ universe: [] }, []])
   const w: World = {
     requests: [],
     fetches: [],
@@ -163,7 +209,7 @@ export function engine(on: On, opts: WorldOptions = {}): World {
     usageCalls: [],
     fills: [],
     isOpen: false,
-    price: coin => moved[coin] ?? Number(CTX_FIXTURE[1][names.indexOf(coin)]?.markPx ?? NaN),
+    price: coin => moved[coin] ?? Number(mainRows[names.indexOf(coin)]?.markPx ?? XYZ_FIXTURE[1][xyzNames.indexOf(coin)]?.markPx ?? NaN),
     setPrice: (coin, price) => {
       moved[coin] = price
     },
@@ -185,7 +231,11 @@ export function engine(on: On, opts: WorldOptions = {}): World {
       const got = opts.get?.(e.url)
       return { value: got ? { status: got.status, ok: got.status < 300, headers, text: got.text } : { status: 404, ok: false, headers, text: 'Not found' } }
     }
-    const req = JSON.parse(body) as { type: string; req?: { coin?: string }; coin?: string; startTime?: number; endTime?: number; user?: string }
+    const req = JSON.parse(body) as { type: string; dex?: string; req?: { coin?: string }; coin?: string; startTime?: number; endTime?: number; user?: string }
+    if (req.type === 'metaAndAssetCtxs' && req.dex === 'xyz') {
+      if (opts.isXyzDown) return { value: { status: 503, ok: false, headers, text: 'down' } }
+      return { value: { status: 200, ok: true, headers, text: opts.xyzBody?.() ?? xyzText() } }
+    }
     if (req.type === 'userFillsByTime') return { value: { status: 200, ok: true, headers, text: JSON.stringify(opts.fills?.(req.user ?? '', req.startTime ?? 0, req.endTime ?? 0) ?? []) } }
     if (req.type === 'fundingHistory' && opts.funding) {
       const rows = opts.funding(req.coin ?? '', req.startTime ?? 0)

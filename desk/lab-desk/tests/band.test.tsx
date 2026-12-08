@@ -20,7 +20,7 @@ function memStore(on: On, start: Record<string, unknown> = {}): Map<string, unkn
   return m
 }
 
-const ctxReads = (requests: string[]) => requests.filter(r => r.includes('metaAndAssetCtxs')).length
+const ctxReads = (requests: string[]) => requests.filter(r => r.includes('metaAndAssetCtxs') && !r.includes('"dex"')).length
 
 test('the band is off until /lab-watch; then four coins with price and 24h change', async ($, on) => {
   engine(on)

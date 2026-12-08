@@ -5,6 +5,7 @@
 import type { Candle } from '../types'
 import type { Node } from './formula'
 import { evalFormula, formulaWarmup, parseFormula, printFormula } from './formula'
+import { cmdOf, nameOf } from './markets'
 
 export type ScanOp = '<' | '>' | '<=' | '>=' | 'crosses above' | 'crosses below'
 export type Scan = { left: Node; op: ScanOp; right: Node; text: string; interval: string | null; name?: string; and?: Scan[] }
@@ -216,18 +217,19 @@ export function hitNumbers(hit: NonNullable<ScanHit>): string {
   return (hit.parts ?? [hit]).map(p => (p ? `${fmtScan(p.left)} vs ${fmtScan(p.right)}` : 'not enough candles yet')).join('; ')
 }
 
-/** The answer: matches first, then the rest with their numbers, then a next step. */
-export function scanText(scan: Scan, interval: string, rows: readonly { coin: string; hit: ScanHit | 'error' }[]): string {
+/** The answer: matches first, then the rest with their numbers, then a next step; `open` is the chart open on this interval. */
+export function scanText(scan: Scan, interval: string, rows: readonly { coin: string; hit: ScanHit | 'error' }[], open: string | null = null): string {
   const yes = rows.filter(r => r.hit !== 'error' && r.hit?.match)
   const no = rows.filter(r => r.hit !== 'error' && r.hit && !r.hit.match)
   const odd = rows.filter(r => r.hit === 'error' || r.hit === null)
   const nums = (r: { hit: ScanHit | 'error' }) => (r.hit && r.hit !== 'error' ? hitNumbers(r.hit) : '')
   const label = scan.name ? (scan.and ? scan.name : `${scan.name} (${scan.text})`) : scan.text
   const lines = [`Scan: ${label} on ${interval}, latest candle, ${rows.length} coin${rows.length === 1 ? '' : 's'}.`]
-  lines.push(yes.length > 0 ? `Matches: ${yes.map(r => `${r.coin} (${nums(r)})`).join(', ')}.` : 'No matches right now.')
-  if (no.length > 0) lines.push(`Not now: ${no.map(r => `${r.coin} (${nums(r)})`).join(', ')}.`)
-  if (odd.length > 0) lines.push(`No answer for: ${odd.map(r => `${r.coin} (${r.hit === 'error' ? 'no candles' : 'not enough candles'})`).join(', ')}.`)
-  const first = yes[0]?.coin ?? no[0]?.coin
-  lines.push(first ? `Next: /lab-chart ${first} ${interval} opens it, or /lab-watch changes the coins scanned.` : 'Next: /lab-watch picks the coins to scan.')
+  lines.push(yes.length > 0 ? `Matches: ${yes.map(r => `${nameOf(r.coin)} (${nums(r)})`).join(', ')}.` : 'No matches right now.')
+  if (no.length > 0) lines.push(`Not now: ${no.map(r => `${nameOf(r.coin)} (${nums(r)})`).join(', ')}.`)
+  if (odd.length > 0) lines.push(`No answer for: ${odd.map(r => `${nameOf(r.coin)} (${r.hit === 'error' ? 'no candles' : 'not enough candles'})`).join(', ')}.`)
+  // Only a match is worth opening, and not the chart already open (it is scanned first).
+  const first = yes.find(r => r.coin !== open)?.coin
+  lines.push(first ? `Next: /lab-chart ${cmdOf(first)} ${interval} opens it, or /lab-watch changes the coins scanned.` : 'Next: /lab-watch picks the coins to scan.')
   return lines.join('\n')
 }

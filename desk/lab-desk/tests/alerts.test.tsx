@@ -409,3 +409,57 @@ test('a failed read of when the desk last checked holds the gap: the alert waits
     said: ['Alert: BTC got to 100,000 while the desk was not checking (16 Nov, about 09:00 UTC). Now 97,123.'],
   })
 })
+
+test('a market alert reached while the desk was not checking is told even when the markets read is down at the check', async ($, on) => {
+  const w = engine(on, { isXyzDown: true, candles: coin => (coin === 'xyz:GOLD' ? flatRows(3800, NOW - 3 * H, 4050) : candlesFixture(60)) })
+  const clock = mock.clock(on, { now: NOW })
+  const store = memStore(on)
+  const { toasts } = heard(on)
+  store.set('alerts', [{ coin: 'xyz:GOLD', dir: 'above', price: 4000, note: '', at: NOW - 9 * H }, { coin: 'xyz:GOLD', dir: 'above', price: 5000, note: '', at: NOW - 9 * H }])
+  store.set('alertsSeenAt', NOW - 8 * H)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(31_000)
+  expect(candleReads(w)).toBe(1)
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: Gold got to 4,000 while the desk was not checking (16 Nov, about 09:00 UTC). Now 3,800.'])
+  expect(store.get('alerts')).toEqual([{ coin: 'xyz:GOLD', dir: 'above', price: 5000, note: '', at: NOW - 9 * H }])
+})
+
+test('r3b B: while a market alert holds the stamp, a crypto alert checked live is never told as missed on a wick', async ($, on) => {
+  const M5 = 300_000
+  // A BTC candle that opened a minute after the last check reached 98,500; the live price stays 97,123 at every check.
+  const btc = () =>
+    Array.from({ length: 30 }, (_, k) => {
+      const t = NOW - 20 * M5 + k * M5 + 60_000
+      return { t, T: t + M5 - 1, s: 'BTC', i: '5m', o: '97000.0', c: '97000.0', h: (k === 20 ? 98_500 : 97_100).toFixed(1), l: '96900.0', v: '1.0', n: 1 }
+    })
+  engine(on, { isXyzDown: true, candles: coin => (coin === 'BTC' ? btc() : flatRows(3800, NOW - 3 * H, 3900)) })
+  const clock = mock.clock(on, { now: NOW })
+  const store = memStore(on)
+  const { toasts } = heard(on)
+  store.set('alerts', [{ coin: 'xyz:GOLD', dir: 'above', price: 5000, note: '', at: NOW - H }, btcAbove(98_000, NOW - H)])
+  store.set('alertsSeenAt', NOW)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  for (let k = 0; k < 6; k++) await clock.advance(31_000)
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual([])
+  expect((store.get('alerts') as PriceAlert[]).map(a => a.coin)).toEqual(['xyz:GOLD', 'BTC'])
+  // The market alert still holds its stamp, so its gap is read once markets are back.
+  expect(store.get('alertsSeenAt')).toBe(NOW)
+})
+
+test('round 2: while the markets read is down a waiting market alert holds the stamp; once markets are back the stamp moves on', async ($, on) => {
+  const opts = { isXyzDown: true, markets: true, candles: (coin: string) => (coin === 'xyz:GOLD' ? flatRows(3800, NOW - 3 * H, 3900) : candlesFixture(60)) }
+  engine(on, opts)
+  const clock = mock.clock(on, { now: NOW })
+  const store = memStore(on)
+  const { toasts } = heard(on)
+  store.set('alerts', [{ coin: 'xyz:GOLD', dir: 'above', price: 5000, note: '', at: NOW - 9 * H }])
+  store.set('alertsSeenAt', NOW - 8 * H)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(31_000)
+  expect(store.get('alertsSeenAt')).toBe(NOW - 8 * H)
+  opts.isXyzDown = false
+  await clock.advance(61_000)
+  expect(store.get('alertsSeenAt')).toBeGreaterThan(NOW)
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual([])
+  expect((store.get('alerts') as PriceAlert[]).map(a => a.coin)).toEqual(['xyz:GOLD'])
+})

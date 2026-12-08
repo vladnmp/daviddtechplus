@@ -3,6 +3,7 @@
 // turning it into prices to the right of the last candle. Pure: no `$`.
 
 import type { Fan, FanPoint } from '../types'
+import { fundOf, isMarket, marketSymbol, nameOf } from './markets'
 
 export const CONNECTOR_URL = 'https://vlad-64070--daviddtech-plus.modal.run/mcp'
 export const SOURCE_LINE = 'Source: DaviddTech+ (skool.com/daviddtech/about)'
@@ -35,8 +36,13 @@ export function serverCandidates(tools: readonly { name: string }[]): string[] {
   return [...found, ...SERVERS.filter(s => !found.includes(s))]
 }
 
-/** DaviddTech+'s symbol for a Hyperliquid perp: BTC -> BTC/USD, kPEPE -> PEPE/USD. */
-export function symbolFor(coin: string): string {
+/**
+ * DaviddTech+'s symbol for a Hyperliquid perp: BTC -> BTC/USD, kPEPE -> PEPE/USD. A market has one where
+ * DaviddTech+ reads the same thing (xyz:NVDA -> NVDA, xyz:EUR -> EUR/USD) or a fund that follows it (xyz:GOLD -> GLD);
+ * null for the rest (Oil, US Tech 100).
+ */
+export function symbolFor(coin: string): string | null {
+  if (isMarket(coin)) return marketSymbol(coin)
   const base = /^k[A-Z]/.test(coin) ? coin.slice(1) : coin
   return `${base.toUpperCase()}/USD`
 }
@@ -107,10 +113,13 @@ export function guestNote(t: Tier): string {
   return `Guest account: the DaviddTech+ range uses 1 daily request${left}.`
 }
 
-/** The question the footer button puts in the prompt box. */
-export function nextQuestion(coin: string, horizon: number, price: number | null, fmt: (p: number) => string): string {
+/** The question the footer button puts in the prompt box; null where DaviddTech+ has no symbol for the coin. */
+export function nextQuestion(coin: string, horizon: number, price: number | null, fmt: (p: number) => string): string | null {
+  const symbol = symbolFor(coin)
+  if (symbol === null) return null
   const at = price !== null && price > 0 ? ` at the live price ${fmt(price)} (price_now)` : ''
-  return `Analyze ${symbolFor(coin)} with DaviddTech+ for the next ${horizon} days${at}.`
+  const fund = fundOf(coin)
+  return `Analyze ${symbol}${fund ? ` (${fund.what}, read for ${nameOf(coin)})` : ''} with DaviddTech+ for the next ${horizon} ${isMarket(coin) ? 'trading days' : 'days'}${at}.`
 }
 
 /** The first line of an MCP answer's text, for a short note. */

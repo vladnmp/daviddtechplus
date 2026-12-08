@@ -85,7 +85,7 @@ test('a young coin: its averages need more candles, said with a working Next lin
   const text = (await $.command.run(typed('lab-after', 'rsi < 45 ahead 2'))).text ?? ''
   expect(text).not.toContain('NaN')
   expect(text).toMatch(/^History: BTC 1h, rsi < 45: its averages take 140 candles to settle and 131 closed candles were read/)
-  expect(nextSuggestion(text)).toBe('/lab-after rsi < 45 on 15m')
+  expect(nextSuggestion(text)).toBe('/lab-after BTC rsi < 45 on 15m')
   expect(text.match(/^Next: /gm)?.length).toBe(1)
   expect(text).toMatch(/\nMarket data: Hyperliquid public API$/)
 })

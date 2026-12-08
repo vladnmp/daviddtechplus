@@ -12,6 +12,7 @@ import { fanAt, fanRange } from './forecast'
 import type { Study } from './indicators'
 import { compareStudy, fmtCompact, fmtStudy, plainName, tail } from './indicators'
 import { fibPrices } from './marks'
+import { nameOf } from './markets'
 
 export type Theme = 'dark' | 'light'
 
@@ -944,7 +945,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   }
   for (const r of namedRows) out.push(`<rect x="${f1(r.x)}" y="${r.y - 10}" width="10" height="10" rx="2" fill="${esc(r.ink || th.bright)}"/><text class="t" x="${f1(r.x + 14)}" y="${r.y}">${esc(r.name)}</text>`)
   const headX = 6
-  const head = hasHeadRow ? `${coin} · ${interval}` : ''
+  const head = hasHeadRow ? `${nameOf(coin)} · ${interval}` : ''
   if (head) out.push(`<text class="b" x="${headX}" y="${rowsY(0)}" font-weight="600">${esc(head)}</text>`)
   const ohlcX = head ? headX + (head.length + 2) * CH : headX
   // The top row: the hovered candle's prices in words when they fit, else in letters, else its close alone.
@@ -1011,11 +1012,11 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
 export function deskAlt(coin: string, interval: string, candles: readonly Candle[], hasFan: boolean, studies: readonly Study[]): string {
   const last = candles[candles.length - 1]
   const first = candles[0]
-  if (!last || !first) return `${coin} ${interval} chart, no candles yet`
+  if (!last || !first) return `${nameOf(coin)} ${interval} chart, no candles yet`
   // Over the last 24 hours (the chart holds more candles than it shows); left out where it cannot be told.
   const change = dayChange(candles)
   const ind = studies.length > 0 ? `, with ${studies.map(s => s.label).join(', ')}` : ''
-  return `${coin} ${interval} candle chart, last ${fmtPrice(last.c)}${change === null ? '' : `, ${fmtPct(change)} over 24 hours`}${ind}${hasFan ? ', and the DaviddTech+ forecast range' : ''}`
+  return `${nameOf(coin)} ${interval} candle chart, last ${fmtPrice(last.c)}${change === null ? '' : `, ${fmtPct(change)} over 24 hours`}${ind}${hasFan ? ', and the DaviddTech+ forecast range' : ''}`
 }
 
 /**
@@ -1060,7 +1061,7 @@ export function shareCard(chart: string, candles: readonly Candle[], coin: strin
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CARD_W} ${CARD_H}" width="${CARD_W}" height="${CARD_H}" font-family="${sans}">`,
     `<rect width="${CARD_W}" height="${CARD_H}" fill="${t.panel}"/>`,
     `<rect x="0" y="0" width="${CARD_W}" height="4" fill="${hex(palette.fan)}"/>`,
-    `<text x="32" y="50" font-size="30" font-weight="700" fill="${t.bright}">${esc(coin)}<tspan font-weight="400" fill="${t.text}"> · ${esc(interval)}</tspan></text>`,
+    `<text x="32" y="50" font-size="30" font-weight="700" fill="${t.bright}">${esc(nameOf(coin))}<tspan font-weight="400" fill="${t.text}"> · ${esc(interval)}</tspan></text>`,
     last ? `<text x="${CARD_W - 32}" y="50" text-anchor="end" font-size="30" font-weight="700" fill="${t.bright}">${esc(fmtPrice(last.c))}${change === null ? '' : `<tspan font-size="20" font-weight="400" fill="${ink}"> ${esc(fmtPct(change))} 24h</tspan>`}</text>` : '',
     inner,
     `<text x="32" y="${CARD_H - 18}" font-size="15" font-weight="700" fill="${t.bright}">DaviddTech Lab<tspan font-weight="400" fill="${t.text}"> · charted in Claude Code</tspan></text>`,

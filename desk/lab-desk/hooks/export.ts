@@ -626,7 +626,7 @@ export function markerPine(o: { enter: Condition; exit: Condition | null; hold: 
  * one thing TradingView leaves out. Null when a part reads what only the desk watches (the fills could not match), or
  * nothing would ever close it.
  */
-export function strategyPine(o: { enter: Condition; exit: Condition | null; hold: number | null; side: 'long' | 'short'; fee: number; stop?: number; take?: number; name: string; rule: string; coin: string; interval: string; venue: string; from: number; cut: number }): string | null {
+export function strategyPine(o: { enter: Condition; exit: Condition | null; hold: number | null; side: 'long' | 'short'; fee: number; stop?: number; take?: number; name: string; rule: string; coin: string; interval: string; venue: string; from: number; cut: number; chart?: string; to?: number }): string | null {
   const parts = (c: Condition) => (c.parts.some(p => readsDesk(p.left) || readsDesk(p.right)) ? null : c.parts.map(partPine))
   const opens = parts(o.enter)
   const closes = o.exit ? parts(o.exit) : []
@@ -646,13 +646,16 @@ export function strategyPine(o: { enter: Condition; exit: Condition | null; hold
   return [
     `// Lab desk Workshop: the tested rule with the Lab test's own fills, for TradingView's Strategy Tester`,
     '//@version=6',
-    `strategy("Workshop · ${o.name} · ${o.coin} ${o.interval} · Lab fills", overlay = true, initial_capital = 1000, default_qty_type = strategy.percent_of_equity, default_qty_value = 10, commission_type = strategy.commission.percent, commission_value = ${fee}, slippage = 0, process_orders_on_close = true)`,
+    `strategy("Workshop · ${o.name} · ${o.coin} ${o.interval} · Lab fills", overlay = true, initial_capital = 1000000, default_qty_type = strategy.percent_of_equity, default_qty_value = 10, pyramiding = 0, commission_type = strategy.commission.percent, commission_value = ${fee}, slippage = 0, process_orders_on_close = true, calc_on_every_tick = false, use_bar_magnifier = false)`,
     '',
     `// The tested rule (${o.side}): ${o.rule}`,
     `// Fills as the Lab test fills: at the close of the candle where the rule opens or closes, ${fee}% fee a side, no slippage, one trade at a time.`,
     ...(hasStops ? ['// The stop and take profit fill inside the candle at their own price (at the open when a candle opens past them), as the Lab test fills them.'] : []),
     `// The Lab's window: trades from ${day(o.from)} UTC; at the last candle before ${day(o.cut)} UTC (where the unseen part starts) a trade closes and none opens.`,
     `// From there each trade's % move matches the Lab's before funding (TradingView leaves funding out). The Lab read ${o.venue}'s candles; another venue's chart, or one that starts later, fills a little differently.`,
+    ...(o.chart ? [`// Open it on ${o.chart}, ${o.interval}: the same Binance perp candles the Lab read.`] : []),
+    ...(o.to !== undefined ? [`// The Lab's last candle was ${day(o.to)} UTC: trades after it are new, and one still open there the Lab valued at that close.`] : []),
+    '// A big starting capital and bar magnifier off keep every order whole and every fill on the candle, as in the Lab. Use a standard candle chart (not Heikin Ashi).',
     '// A live market order fills nearer the next open: set process_orders_on_close = false to see that, and compare.',
     '',
     ...joinedPine('opens_if', opens),

@@ -63,7 +63,7 @@ import { AHEAD_DEFAULT, AHEAD_MAX, LIKE_WINDOW, afterStudy, afterText, condition
 import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, SEEN_SHARE, acrossText, candlesNeeded, cutIndex, feeGiven, fundingNote, honestTest, intervalClash, moodLine, moodSplit, parseTest, runTest, seedOf, seenFits, specKey, specWarmup, specWords, stopWords, testText, withFunding } from './honest'
 import type { CoinRow, Funding, TestResult, TestSpec } from './honest'
 import { testerSvg } from './tester'
-import { BINANCE_FEE, DEEP_MAX, DEEP_STEP, VIX_URL, binanceSymbol, dvolCurrency, extrasOf, hourlyFunding, mergeByTime, packCapped, packHlFunding, packPoints, parseVix, readDvol, readFunding, readKlines, readOi, settledFunding, sourcesLine, bybitSymbol, toCoinUnits, unpackCandles, unpackHlFunding, unpackPoints, withExtras, withSettledFunding } from './deep'
+import { BINANCE_FEE, DEEP_BYTES, DEEP_MAX, DEEP_STEP, VIX_URL, binanceSymbol, klinesUrl, parseKlines, dvolCurrency, extrasOf, hourlyFunding, mergeByTime, packCapped, packHlFunding, packPoints, parseVix, readDvol, readFunding, readKlines, readOi, settledFunding, sourcesLine, bybitSymbol, toCoinUnits, unpackCandles, unpackHlFunding, unpackPoints, withExtras, withSettledFunding } from './deep'
 import type { Get, Point } from './deep'
 import { SWARM_MAX, SWARM_MIN, runSwarm, splitRules, swarmText } from './swarm'
 import { HL_FEE_PCT, MARKETS_AWAITED, MARKET_CHOICES, awaitedNames, bareWord, cmdOf, everydayWord, feeRound, feeWords, findMarket, fundOf, isMarket, kindOf, marketAwaited, marketFeePct, marketKeyOf, marketWord, marketWords, nameOf, otherMarkets, plain, plainOutsideCode, usClosed } from './markets'
@@ -806,9 +806,18 @@ async function deepCandles($: EngineInterface, coin: string, interval: string): 
   const file = await deepLoad($, name)
   let rows = file ? unpackCandles(file.text) : []
   const last = rows.at(-1)
-  // A file kept at 1.4.9's cap (exactly 50,000 candles, the oldest trimmed off) is read back once to the reach kept now.
+  // A file that starts after the reach kept now (1.4.9 kept 50,000 candles, the oldest trimmed off) may have older
+  // candles on Binance: one page asked at the reach says so, once a session. Older ones there: read back once.
   const reach = Math.max(DEEP_START, now - DEEP_MAX * step)
-  const isShort = rows.length === 50_000 && (rows[0] as Candle).t > reach + step && !((deepFloor.get(name) ?? Infinity) <= reach)
+  let isShort = false
+  // A file the size guard already trimmed (near DEEP_BYTES) holds all it can: not asked.
+  if (file && rows.length > 0 && file.text.length < DEEP_BYTES * 0.9 && (rows[0] as Candle).t > reach + step && !((deepFloor.get(name) ?? Infinity) <= reach)) {
+    const probe = await $.http.fetch(klinesUrl(symbol, interval, reach), { method: 'GET' }).then(r => parseKlines(r.text)).catch(() => ({ error: 'unreachable' }))
+    const older = Array.isArray(probe) ? probe[0] : undefined
+    if (older && older.t + step < (rows[0] as Candle).t) isShort = true
+    // Nothing older (a coin listed later), or Binance busy: not asked again this session.
+    else deepFloor.set(name, reach)
+  }
   if (!file || isShort || now - file.at > refreshMs(interval) || !last || last.t + 2 * step < now) {
     // A file older than DEEP_MAX candles starts fresh: topping up from its end would stop short (60 pages) of now.
     const fresh = now - DEEP_MAX * step
@@ -829,7 +838,8 @@ async function deepCandles($: EngineInterface, coin: string, interval: string): 
     const got = await readKlines(get, symbol, interval, from, now).catch(() => ({ error: 'Binance could not be reached', rows: [] as Candle[] }))
     // Closed candles only: the forming one would stay in the file half-made. A read cut short keeps what came.
     const came = ('error' in got ? got.rows : got).filter(c => c.t + step <= now)
-    if (!('error' in got) || came.length > 0) {
+    // A read back that stopped partway keeps the old file as it was (no hole in the years), and is asked again next time.
+    if (!('error' in got) || (came.length > 0 && !isShort)) {
       const kept = packCapped(mergeByTime(isStale && came.length > 0 ? [] : rows, came, DEEP_MAX))
       rows = kept.rows
       await deepSave($, name, kept.text)
@@ -4352,7 +4362,7 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
   // The same rule as a TradingView strategy that fills where the Lab test fills, for its Strategy Tester.
   // The Lab's window: the first candle a trade may open on (the warm-up's end, never the first candle) and the unseen part's start.
   const fromAt = candles.findIndex(k => k.t >= result.from)
-  const strat = strategyPine({ enter: chosen.enter, exit: chosen.exit, hold: chosen.hold, side: chosen.side, fee: chosen.fee, ...(chosen.stop !== undefined ? { stop: chosen.stop } : {}), ...(chosen.take !== undefined ? { take: chosen.take } : {}), name, rule: testWords(chosen), coin: label, interval, venue, from: candles[Math.max(1, fromAt)]?.t ?? result.from, cut: result.cutT })
+  const strat = strategyPine({ enter: chosen.enter, exit: chosen.exit, hold: chosen.hold, side: chosen.side, fee: chosen.fee, ...(chosen.stop !== undefined ? { stop: chosen.stop } : {}), ...(chosen.take !== undefined ? { take: chosen.take } : {}), name, rule: testWords(chosen), coin: label, interval, venue, from: candles[Math.max(1, fromAt)]?.t ?? result.from, cut: result.cutT, ...(deep ? { chart: `BINANCE:${binanceSymbol(coin)}.P` } : {}), ...(candles.length > 0 ? { to: (candles.at(-1) as Candle).t } : {}) })
   // A run where nothing could run (every version needs more history) is not put on the bench: there is nothing to score.
   const runs = verdict.kind !== 'history'
   const benchNow = benchOf(await workshopLoad($, 'bench'))
@@ -4917,7 +4927,7 @@ export const register: Register = (on, rawOptions) => {
           `· /${AFTER_COMMAND} rsi < 30: what happened after it, against any candle (deep: years)`,
           `· /${LIKE_COMMAND}: moments like now, and what came after them`,
           'Testing ideas',
-          `· /${TEST_COMMAND} rsi < 30 exit rsi > 50: the honest test, with fees, funding, an unseen part and a luck check`,
+          `· /${TEST_COMMAND} rsi < 30 exit rsi > 50 stop 4% take profit 10%: the honest test, with fees, funding, an unseen part and a luck check, saved as one picture; add deep for years of history`,
           `· /${SWARM_COMMAND} SOL 4h deep: rule; rule; ...: many rules at once, judged together`,
           `· /${FEE_COMMAND}: the fees the tests use, Hyperliquid's own; /${FEE_COMMAND} 0.035 sets yours, /${FEE_COMMAND} gold 0.05 one market's`,
           `· /${WORKSHOP_COMMAND} <your idea>: your idea built and tested in one go, with a TradingView marker (none when it opens only on funding, open interest or fear gauges)`,
@@ -5072,7 +5082,7 @@ export const register: Register = (on, rawOptions) => {
     const stray = t ? /(?:^|\s)(hold|fee|across)(?:\s|$)/i.exec(`${t.enter} ${t.exit ?? ''}`) : null
     const takes: Record<string, string> = { hold: 'a number of candles, e.g. hold 10', fee: 'a % a side, e.g. fee 0.045', across: '2 to 5 coins at the end, e.g. across BTC ETH SOL' }
     if (stray) return { text: `Test: "${(stray[1] ?? '').toLowerCase()}" takes ${takes[(stray[1] ?? '').toLowerCase()] ?? ''}.\nNext: /${TEST_COMMAND} rsi < 30 exit rsi > 50 hold 10` }
-    if (!t) return { text: `Try: /${TEST_COMMAND} rsi < 30 exit rsi > 50 · /${TEST_COMMAND} ema 20 crosses above ema 50 exit ema 20 crosses below ema 50 on 4h · /${TEST_COMMAND} rsi > 70 hold 12 short · /${TEST_COMMAND} rsi < 30 exit rsi > 50 across BTC ETH SOL` }
+    if (!t) return { text: `Try: /${TEST_COMMAND} rsi < 30 exit rsi > 50 · /${TEST_COMMAND} rsi < 30 exit rsi > 50 stop 4% take profit 10% on 4h deep · /${TEST_COMMAND} ema 20 crosses above ema 50 exit ema 20 crosses below ema 50 on 4h · /${TEST_COMMAND} rsi > 70 hold 12 short · /${TEST_COMMAND} rsi < 30 exit rsi > 50 across BTC ETH SOL` }
     const text = await calmly('The test', runTestTool($, { ...t, deep, ...(named ? { coin: named.coin } : {}) }))
     const spx = named ? spxNote(named.m, named.coin, findMarket(named.m, named.coin), `/${TEST_COMMAND} sp500 ${named.rest}`) : ''
     const out = spx ? underFirst(text, spx) : text
@@ -5868,7 +5878,7 @@ export const register: Register = (on, rawOptions) => {
       const ivs = [...new Set<string>([...DESK_INTERVALS, view.interval])]
       const likeAsk = `When did ${chartWords} last look like it does now, and what came after? Use the Lab desk's history and tell me in plain words.`
       // The Lab's honest test, one press away: Claude offers simple ideas, the person picks, the test says what held.
-      const testAsk = `Suggest three simple ideas I could test on my Lab desk chart (${chartWords})${onMarket ? ', on its price and indicators' : ''}, one plain line each, and ask me which one to try. Then run the honest test on it and tell me the unseen part first and the luck line word for word, in plain words for a beginner.`
+      const testAsk = `Suggest three simple ideas I could test on my Lab desk chart (${chartWords})${onMarket ? ', on its price and indicators' : ''}, one plain line each, and ask me which one to try. Then run the honest test on it${onMarket ? '' : ' with deep on (years of history)'} and tell me the unseen part first and the luck line word for word, in plain words for a beginner, and where its picture is.`
       // One price on screen: the header says the last candle's close, the same number as the chart's price tag.
       const headPrice = view.candles.at(-1)?.c ?? ctx?.price ?? null
       const headChange = ctx && ctx.prevDay !== null && ctx.prevDay > 0 && headPrice !== null ? ((headPrice - ctx.prevDay) / ctx.prevDay) * 100 : dayChange

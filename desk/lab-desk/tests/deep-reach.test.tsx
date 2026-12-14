@@ -39,7 +39,8 @@ test('a deep 1h file kept at the old 50,000 cap is read back to 2019 once, then 
   const m = new Map<string, string>()
   const key = (p: string) => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/, '')
   const old: Candle[] = []
-  for (let i = 50_000; i >= 1; i--) {
+  // 49,999 candles, as 1.4.9 really left them on members' PCs.
+  for (let i = 49_999; i >= 1; i--) {
     const t = NOW - i * H
     old.push({ t, o: 30_000, h: 30_100, l: 29_900, c: 30_000 + (i % 7), v: 10 })
   }
@@ -64,4 +65,58 @@ test('a deep 1h file kept at the old 50,000 cap is read back to 2019 once, then 
   const before = w.fetches.length
   await $.command.run(typed('lab-test', 'rsi < 25 exit rsi > 50 on 1h deep'))
   expect(w.fetches.slice(before).filter(f => f.includes('/klines')).length).toBe(0)
+})
+
+test('a read back that Binance cuts short keeps the old file whole and asks again next time', { timeoutMs: 60_000 }, async ($, on) => {
+  let pages = 0
+  let cut = true
+  const w = engine(on, { get: (url: string) => (url.includes('/klines') && cut && ++pages > 4 ? { status: 503, text: 'busy' } : binance(url)) })
+  mock.clock(on, { now: NOW })
+  mock.store(on)
+  const m = new Map<string, string>()
+  const key = (p: string) => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/, '')
+  const old: Candle[] = []
+  for (let i = 50_000; i >= 1; i--) old.push({ t: NOW - i * H, o: 2_000, h: 2_010, l: 1_990, c: 2_000 + (i % 7), v: 10 })
+  const path = '/data/lab-desk/deep/ETHUSDT_1h.json'
+  const before = packCapped(old).text
+  m.set(path, before)
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data/lab-desk' } }))
+  on('fs.stat', (_, e, next) => (m.has(key(e.path)) ? { value: { kind: 'file' as const, isLink: false, size: (m.get(key(e.path)) ?? '').length, mtimeMs: NOW - 60_000 } } : next(e)))
+  on('fs.write', (_, e) => (m.set(key(e.path), e.text), { value: undefined }))
+  on('fs.read', (_, e, next) => (m.has(key(e.path)) ? { value: m.get(key(e.path)) as string } : next(e)))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(typed('lab-test', 'eth rsi < 30 exit rsi > 50 on 1h deep'))
+  // Cut short: the kept file is the old one, with no hole in it.
+  expect(m.get(path)).toBe(before)
+  // Binance answers again: the next deep test reads back to 2019.
+  cut = false
+  const asked = w.fetches.length
+  await $.command.run(typed('lab-test', 'eth rsi < 25 exit rsi > 50 on 1h deep'))
+  expect(w.fetches.slice(asked).find(f => f.includes('/klines'))).toContain(`startTime=${FIRST_DAY}`)
+  expect(unpackCandles(m.get(path) ?? '')[0]?.t).toBe(FIRST_DAY)
+})
+
+test('a 1.4.9 file that 1.5.0 already topped up past 50,000 candles is still read back to 2019 once', { timeoutMs: 60_000 }, async ($, on) => {
+  const w = engine(on, { get: binance })
+  mock.clock(on, { now: NOW })
+  mock.store(on)
+  const m = new Map<string, string>()
+  const key = (p: string) => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/, '')
+  const old: Candle[] = []
+  for (let i = 50_004; i >= 1; i--) old.push({ t: NOW - i * H, o: 100, h: 101, l: 99, c: 100 + (i % 5), v: 10 })
+  const path = '/data/lab-desk/deep/SOLUSDT_1h.json'
+  m.set(path, packCapped(old).text)
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data/lab-desk' } }))
+  on('fs.stat', (_, e, next) => (m.has(key(e.path)) ? { value: { kind: 'file' as const, isLink: false, size: (m.get(key(e.path)) ?? '').length, mtimeMs: NOW - 60_000 } } : next(e)))
+  on('fs.write', (_, e) => (m.set(key(e.path), e.text), { value: undefined }))
+  on('fs.read', (_, e, next) => (m.has(key(e.path)) ? { value: m.get(key(e.path)) as string } : next(e)))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(typed('lab-test', 'sol rsi < 30 exit rsi > 50 on 1h deep'))
+  expect(unpackCandles(m.get(path) ?? '')[0]?.t).toBe(FIRST_DAY)
+  // Read back once: the next test only tops up.
+  const asked = w.fetches.length
+  await $.command.run(typed('lab-test', 'sol rsi < 25 exit rsi > 50 on 1h deep'))
+  expect(w.fetches.slice(asked).filter(f => f.includes('/klines')).length).toBe(0)
 })

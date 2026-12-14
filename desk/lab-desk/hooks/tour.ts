@@ -107,7 +107,7 @@ export function tourText(i: number, isFilled: boolean): string {
   const step = TOUR[i]
   if (!step) {
     const where = isFilled ? 'It is in the prompt box: Enter sends it to Claude.' : `Type it in the chat: ${TOUR_QUIZ}`
-    return `Tour done. Last one: ask Claude to quiz you on your practice chart. ${where} From now on you can also just ask Claude, e.g. "show ETH on 4 hours". Everything else: /lab help.`
+    return `Tour done. Last one: ask Claude to quiz you on your practice chart. ${where} From now on you can also just ask Claude, e.g. "show ETH on 4 hours". Then the honest test: /lab-test rsi < 30 exit rsi > 50 stop 4% take profit 10% on 4h deep. Everything else: /lab help.`
   }
   const where = isFilled ? 'It is in the prompt box: press Enter.' : `Type: ${step.fill}`
   return `Tour ${i + 1}/${total} · ${step.fill}: ${step.say} ${where}${i === 0 ? ' (/lab tour off stops the tour.)' : ''}`

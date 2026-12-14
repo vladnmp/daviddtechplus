@@ -50,7 +50,7 @@ test('the tour walks chart, set, fib, what RSI means, scan and replay, then hand
       expect(text).toMatch(new RegExp(`\\n\\nTour ${i + 2}/6 · .+ It is in the prompt box: press Enter\\.$`))
       expect(w.fills.at(-1)).toBe(TOUR[i + 1]?.fill)
     } else {
-      expect(text).toMatch(/\n\nTour done\. Last one: ask Claude to quiz you on your practice chart\. It is in the prompt box: Enter sends it to Claude\. From now on you can also just ask Claude, e\.g\. "show ETH on 4 hours"\. Everything else: \/lab help\.$/)
+      expect(text).toMatch(/\n\nTour done\. Last one: ask Claude to quiz you on your practice chart\. It is in the prompt box: Enter sends it to Claude\. From now on you can also just ask Claude, e\.g\. "show ETH on 4 hours"\. Then the honest test: \/lab-test rsi < 30 exit rsi > 50 stop 4% take profit 10% on 4h deep\. Everything else: \/lab help\.$/)
       expect(w.fills.at(-1)).toBe(TOUR_QUIZ)
     }
   }
@@ -196,7 +196,7 @@ test('/lab help lists your own formula in Pine and the honest test, as the tour\
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const help = (await $.command.run(typed('lab', 'help'))).text ?? ''
   expect(help).toContain('· /lab-ind plot ta.ema(close, 20) - ta.ema(close, 50): your own indicator, a formula in Pine')
-  expect(help).toMatch(/· \/lab-test rsi < 30 exit rsi > 50: the honest test/)
+  expect(help).toMatch(/· \/lab-test rsi < 30 exit rsi > 50 stop 4% take profit 10%: the honest test, .+ saved as one picture; add deep for years of history/)
   expect(help.split('\n').filter(l => l.startsWith('Next:')).length).toBe(1)
   expect(help).not.toMatch(banned)
 })

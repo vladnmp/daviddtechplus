@@ -100,6 +100,8 @@ test('the strategy in Pine sets the same stop and take profit, and opens again o
   expect(short).toContain('strategy.exit("stops", "rule", stop = close * 1.02)')
   // A rule without them writes the same script as before.
   expect(strategyPine({ ...spec({ enter: 'rsi < 30', exit: 'rsi > 50' }), name: 'dip', rule: 'x', coin: 'BTC', interval: '4h', venue: 'Binance', from: T0, cut: T0 + 1000 * H })).not.toContain('strategy.exit')
+  // A deep run names TradingView's twin chart, the same Binance perp candles.
+  expect(strategyPine({ ...spec({ enter: 'rsi < 30', exit: 'rsi > 50' }), name: 'dip', rule: 'x', coin: 'BTC', interval: '4h', venue: 'Binance', from: T0, cut: T0 + 1000 * H, chart: 'BINANCE:BTCUSDT.P', to: T0 + 1400 * H })).toMatch(/^\/\/ Open it on BINANCE:BTCUSDT\.P, 4h: the same Binance perp candles the Lab read\.$/m)
 })
 
 test('deep history kept under the desk file size: the newest candles stay', () => {

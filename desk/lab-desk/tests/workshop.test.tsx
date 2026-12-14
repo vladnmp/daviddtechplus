@@ -342,6 +342,12 @@ test('on noise: the card first (nothing counted), then the run says not passed, 
   expect(text).not.toMatch(BANNED_WORDS)
   expect(fileOf(files, 'workshop/dip/marker.pine')).toContain('alertcondition(opened, "opens"')
   expect(fileOf(files, 'workshop/dip/strategy.pine')).toContain('commission_value = 0.045, slippage = 0, process_orders_on_close = true')
+  // TradingView's settings pinned so every order stays whole and every fill stays on the candle; a Hyperliquid run names no Binance twin.
+  expect(fileOf(files, 'workshop/dip/strategy.pine')).toContain('initial_capital = 1000000,')
+  expect(fileOf(files, 'workshop/dip/strategy.pine')).toContain('pyramiding = 0,')
+  expect(fileOf(files, 'workshop/dip/strategy.pine')).toContain('calc_on_every_tick = false, use_bar_magnifier = false)')
+  expect(fileOf(files, 'workshop/dip/strategy.pine')).toMatch(/^\/\/ The Lab's last candle was \d{4}-\d\d-\d\d \d\d:\d\d UTC: trades after it are new/m)
+  expect(fileOf(files, 'workshop/dip/strategy.pine')).not.toContain('BINANCE:')
   expect(JSON.parse(fileOf(files, 'workshop/dip/result.json')).verdict).not.toBe('passed')
   const bench = JSON.parse(fileOf(files, '/data/lab-desk/workshop/bench.json')) as { since: number }[]
   expect(bench.length).toBe(1)

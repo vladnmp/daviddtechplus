@@ -146,7 +146,7 @@ test('after Test an idea the pane names its trades once, and the saved chart say
   expect(hoverOf(svg)).not.toContain('Past test trades')
   await pane.unmount()
   expect((await $.command.run(typed('lab-chart', 'save'))).text).toMatch(/^Saved lab-charts\//)
-  const saved = [...files.entries()].find(([k]) => /\d\.svg$/.test(k))?.[1] ?? ''
+  const saved = [...files.entries()].find(([k]) => /\d\.svg$/.test(k) && !k.includes('_test_'))?.[1] ?? ''
   expect(count(saved, 'Past test trades')).toBe(1)
   const card = [...files.entries()].find(([k]) => k.endsWith('_card.svg'))?.[1] ?? ''
   expect(count(card, 'Past test trades')).toBe(1)

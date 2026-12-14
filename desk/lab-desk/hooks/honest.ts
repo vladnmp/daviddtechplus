@@ -29,10 +29,13 @@ export type TestSpec = {
   side: 'long' | 'short'
   /** Fee per side as a fraction (0.00045 is 0.045%). */
   fee: number
+  /** A stop and a take profit as fractions of the entry price (0.04 is 4%), when the rule sets them. */
+  stop?: number
+  take?: number
 }
 
 /** `open`: still running at the last candle, valued at its close (dropping it would hide the trades that never came back). */
-export type Trade = { i: number; j: number; t: number; t2: number; ret: number; gross: number; funding: number; open?: boolean }
+export type Trade = { i: number; j: number; t: number; t2: number; ret: number; gross: number; funding: number; open?: boolean; px?: number; why?: 'stop' | 'take' }
 
 export type PartResult = {
   trades: Trade[]
@@ -47,7 +50,7 @@ export type PartResult = {
 }
 
 /** "enter when rsi < 30, exit when rsi > 50, short, hold 24, fee 0.02%": the spec from words, or an error. */
-export function parseTest(o: { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; fee?: unknown }): TestSpec | { error: string } {
+export function parseTest(o: { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; fee?: unknown; stop?: unknown; take?: unknown }): TestSpec | { error: string } {
   if (typeof o.enter !== 'string' || o.enter.trim() === '') return { error: 'Say when to enter, e.g. enter "rsi < 30", and when to exit, e.g. exit "rsi > 50" or hold 10.' }
   const enter = parseCondition(o.enter)
   // "Enter: ta.ema: ...", not "Enter: Scan: ta.ema: ...": the part is said once.
@@ -64,8 +67,24 @@ export function parseTest(o: { enter?: unknown; exit?: unknown; hold?: unknown; 
   // The fee comes in %, as a word ("0.02%") or a number (0.045 = 0.045%).
   const f = (typeof o.fee === 'string' ? Number(o.fee.replace('%', '')) : Number(o.fee)) / 100
   const fee = feeGiven(o.fee) && Number.isFinite(f) && f >= 0 && f < 0.01 ? f : FEE_DEFAULT
-  return { enter, exit, hold, side, fee }
+  const stop = stopPct(o.stop)
+  const take = stopPct(o.take)
+  if (stop === 'bad') return { error: 'Stop: a % under the entry price from 0.1 to 50, e.g. stop 4%.' }
+  if (take === 'bad') return { error: 'Take profit: a % past the entry price from 0.1 to 500, e.g. take profit 10%.' }
+  if (stop !== null && stop > 0.5) return { error: 'Stop: a % under the entry price from 0.1 to 50, e.g. stop 4%.' }
+  return { enter, exit, hold, side, fee, ...(stop !== null ? { stop } : {}), ...(take !== null ? { take } : {}) }
 }
+
+/** A stop or take profit in % (a number or "4%") as a fraction; null when not given, 'bad' when it is no such %. */
+function stopPct(v: unknown): number | null | 'bad' {
+  if (v === undefined || v === null || v === '') return null
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace('%', '').trim()) : NaN
+  if (!Number.isFinite(n) || n < 0.1 || n > 500) return 'bad'
+  return Number((n / 100).toFixed(6))
+}
+
+/** How many % a stop or take profit is, as said back: "4", "2.5". */
+export const stopSaid = (f: number) => String(Number((f * 100).toFixed(4)))
 
 /** One interval for the whole test: with two, it would run on one of them and quietly drop the other. Checked where a new test comes in, not on saved ones. */
 export function intervalClash(spec: TestSpec, ...asked: unknown[]): string | null {
@@ -81,7 +100,7 @@ export function feeGiven(fee: unknown): boolean {
 
 /** One spec as text, the same for the same test: what the try counter counts. */
 export function specKey(s: TestSpec): string {
-  return [`enter ${s.enter.text}`, s.exit ? `exit ${s.exit.text}` : '', s.hold !== null ? `hold ${s.hold}` : '', s.side].filter(x => x !== '').join(' · ')
+  return [`enter ${s.enter.text}`, s.exit ? `exit ${s.exit.text}` : '', s.hold !== null ? `hold ${s.hold}` : '', s.side, s.stop !== undefined ? `stop ${stopSaid(s.stop)}%` : '', s.take !== undefined ? `take profit ${stopSaid(s.take)}%` : ''].filter(x => x !== '').join(' · ')
 }
 
 /** Funding paid by a long over (from, to]: the sum of hourly rates settled in between (a short gets it). */
@@ -137,6 +156,7 @@ export function runTest(spec: TestSpec, candles: readonly Candle[], funding: rea
   const b = spec.exit ? conditionSeries(spec.exit, candles) : null
   const step = candles.length > 1 ? (candles[1] as Candle).t - (candles[0] as Candle).t : 3_600_000
   const sign = spec.side === 'long' ? 1 : -1
+  const hasStops = spec.stop !== undefined || spec.take !== undefined
   const trades: Trade[] = []
   let i = Math.max(1, start)
   while (i < end && i < candles.length - 1) {
@@ -144,9 +164,15 @@ export function runTest(spec: TestSpec, candles: readonly Candle[], funding: rea
       i++
       continue
     }
+    const k = candles[i] as Candle
+    const stop = spec.stop !== undefined ? k.c * (1 - sign * spec.stop) : undefined
+    const take = spec.take !== undefined ? k.c * (1 + sign * spec.take) : undefined
     let j = -1
+    let fill: { price: number; why: 'stop' | 'take' } | null = null
     for (let q = i + 1; q < candles.length; q++) {
-      if ((b && b[q] === true) || (spec.hold !== null && q - i >= spec.hold)) {
+      // A stop or take profit is reached inside the candle, before its close, so it goes first.
+      fill = hasStops ? stopFill(spec.side, candles[q] as Candle, stop, take) : null
+      if (fill || (b && b[q] === true) || (spec.hold !== null && q - i >= spec.hold)) {
         j = q
         break
       }
@@ -155,14 +181,34 @@ export function runTest(spec: TestSpec, candles: readonly Candle[], funding: rea
     // that went against the rule and never came back, and make any rule look better than it is.
     const open = j < 0
     if (open) j = candles.length - 1
-    const k = candles[i] as Candle
     const x = candles[j] as Candle
-    const gross = sign * (x.c / k.c - 1)
+    const gross = sign * ((fill ? fill.price : x.c) / k.c - 1)
     const fund = -sign * fundingBetween(funding, k.t + step, x.t + step)
-    trades.push({ i, j, t: k.t, t2: x.t, gross, funding: fund, ret: gross + fund - 2 * spec.fee, ...(open ? { open: true } : {}) })
+    trades.push({ i, j, t: k.t, t2: x.t, gross, funding: fund, ret: gross + fund - 2 * spec.fee, ...(open ? { open: true } : {}), ...(fill ? { px: fill.price, why: fill.why } : {}) })
     i = j + 1
   }
   return trades
+}
+
+/**
+ * Where a stop or take profit fills inside one candle, as TradingView's Strategy Tester fills them: through the level
+ * at the open, at the open; else the side of the candle nearer its open is taken as reached first. Null when neither.
+ */
+export function stopFill(side: 'long' | 'short', c: Candle, stop: number | undefined, take: number | undefined): { price: number; why: 'stop' | 'take' } | null {
+  const highFirst = Math.abs(c.o - c.h) < Math.abs(c.o - c.l)
+  const s = side === 'long' ? 1 : -1
+  // "Past" a level: under it for a long's stop or a short's take profit, over it for the others.
+  const past = (p: number, level: number, down: boolean) => (down ? p <= level : p >= level)
+  const stopDown = s === 1
+  if (stop !== undefined && past(c.o, stop, stopDown)) return { price: c.o, why: 'stop' }
+  if (take !== undefined && past(c.o, take, !stopDown)) return { price: c.o, why: 'take' }
+  const hitStop = stop !== undefined && past(stopDown ? c.l : c.h, stop, stopDown)
+  const hitTake = take !== undefined && past(stopDown ? c.h : c.l, take, !stopDown)
+  // A long's take profit is up (the high), its stop down (the low); a short's the other way round.
+  const takeFirst = stopDown ? highFirst : !highFirst
+  if (hitTake && (takeFirst || !hitStop)) return { price: take as number, why: 'take' }
+  if (hitStop) return { price: stop as number, why: 'stop' }
+  return null
 }
 
 /**
@@ -297,7 +343,7 @@ export type Nearby = { tried: number; positive: number; worst: number; best: num
  * Nearby settings, on the seen part only: each number in A, B and the hold moved by -20%, -10%, +10%, +20%, one at
  * a time. A setting whose neighbours mostly lose was likely tuned to noise.
  */
-export function nearby(raw: { enter: string; exit?: string; hold: number | null; side: 'long' | 'short'; fee: number }, candles: readonly Candle[], funding: readonly Funding[], cut: number): Nearby {
+export function nearby(raw: { enter: string; exit?: string; hold: number | null; side: 'long' | 'short'; fee: number; stop?: number; take?: number }, candles: readonly Candle[], funding: readonly Funding[], cut: number): Nearby {
   const variants: { enter: string; exit?: string; hold: number | null }[] = []
   const steps = [0.8, 0.9, 1.1, 1.2]
   const move = (v: number, s: number) => (Number.isInteger(v) ? Math.max(1, Math.round(v * s)) : Number((v * s).toPrecision(4)))
@@ -323,7 +369,7 @@ export function nearby(raw: { enter: string; exit?: string; hold: number | null;
   let best = -Infinity
   const seen = candles.slice(0, cut)
   for (const v of variants.slice(0, 40)) {
-    const spec = parseTest({ enter: v.enter, exit: v.exit, hold: v.hold ?? undefined, side: raw.side, fee: raw.fee * 100 })
+    const spec = parseTest({ enter: v.enter, exit: v.exit, hold: v.hold ?? undefined, side: raw.side, fee: raw.fee * 100, stop: raw.stop !== undefined ? raw.stop * 100 : undefined, take: raw.take !== undefined ? raw.take * 100 : undefined })
     if ('error' in spec) continue
     const r = partResult(runTest(spec, seen, funding), candles, 0, cut, raw.side)
     if (r.n === 0) continue
@@ -581,7 +627,7 @@ export function honestTest(spec: TestSpec, raw: { enter: string; exit?: string }
     unseen,
     luck,
     cut,
-    near: nearby({ enter: raw.enter, ...(raw.exit ? { exit: raw.exit } : {}), hold: spec.hold, side: spec.side, fee: spec.fee }, candles, funding, cut),
+    near: nearby({ enter: raw.enter, ...(raw.exit ? { exit: raw.exit } : {}), hold: spec.hold, side: spec.side, fee: spec.fee, ...(spec.stop !== undefined ? { stop: spec.stop } : {}), ...(spec.take !== undefined ? { take: spec.take } : {}) }, candles, funding, cut),
     tries,
     fundingFrom: funding[0]?.t ?? null,
     from: (candles[warm] as Candle | undefined)?.t ?? 0,
@@ -594,7 +640,12 @@ export function honestTest(spec: TestSpec, raw: { enter: string; exit?: string }
 
 /** A test as words the desk reads back (the try ledger keeps these to run every try again): the fee always given. */
 export function specWords(s: TestSpec): string {
-  return `${s.enter.said}${s.exit ? ` exit ${s.exit.said}` : ''}${s.hold !== null ? ` hold ${s.hold}` : ''}${s.side === 'short' ? ' short' : ''} fee ${Number((s.fee * 100).toFixed(4))}`
+  return `${s.enter.said}${s.exit ? ` exit ${s.exit.said}` : ''}${s.hold !== null ? ` hold ${s.hold}` : ''}${s.side === 'short' ? ' short' : ''}${stopWords(s)} fee ${Number((s.fee * 100).toFixed(4))}`
+}
+
+/** A rule's stop and take profit as words, " stop 4% take profit 10%", or nothing. */
+export function stopWords(s: { stop?: number; take?: number }): string {
+  return `${s.stop !== undefined ? ` stop ${stopSaid(s.stop)}%` : ''}${s.take !== undefined ? ` take profit ${stopSaid(s.take)}%` : ''}`
 }
 
 // A chance just over the bar never rounds down to it: "about 5%" next to "did not beat luck" reads as a pass.
@@ -639,7 +690,7 @@ export function nearWords(share: number): string {
 
 export function testText(r: TestResult, coin: string, interval: string, onChart: number): string {
   const s = r.spec
-  const exitText = [s.exit ? `exit when ${s.exit.said}` : '', s.hold !== null ? `${s.exit ? 'or ' : 'exit '}after ${s.hold} candle${s.hold === 1 ? '' : 's'}` : ''].filter(x => x).join(' ')
+  const exitText = [s.exit ? `exit when ${s.exit.said}` : '', s.hold !== null ? `${s.exit ? 'or ' : 'exit '}after ${s.hold} candle${s.hold === 1 ? '' : 's'}` : ''].filter(x => x).join(' ') + stopWords(s).replace(' take profit', ', take profit').replace(/^ stop/, ', stop').replace(/^ take/, ', take')
   if (r.needs) return `Test: ${coin} ${interval} on ${r.venue}, ${s.side}, enter when ${s.enter.said}, ${exitText}.\n${needsLine(r.needs, r.venue, interval)}`
   const lines = [
     `Test: ${coin} ${interval} on ${r.venue}, ${s.side}, enter when ${s.enter.said}, ${exitText}. Fee ${(s.fee * 100).toFixed(3)}% a side${r.fundingFrom === null ? (r.isFundingShort ? `, funding not read (${r.venue} was busy; ask again in a minute)` : ', funding not counted (no history)') : `, funding from ${day(r.fundingFrom).slice(0, 10)} on${r.isFundingShort ? ` (${r.venue} was busy, so the latest hours count none; ask again in a minute for all of it)` : ''}`}. ${day(r.from)} to ${day(r.to)} UTC; unseen part from ${day(r.cutT)} on.`,
@@ -650,6 +701,11 @@ export function testText(r: TestResult, coin: string, interval: string, onChart:
     const fees = r.unseen.trades.length * 2 * s.fee
     const fund = r.unseen.trades.reduce((p, t) => p + t.funding, 0)
     lines.push(`Unseen costs: fees ${pct(-fees, 2)}, funding ${pct(fund, 2)} (summed over trades).`)
+    if (s.stop !== undefined || s.take !== undefined) {
+      const at = (w: 'stop' | 'take') => r.unseen.trades.filter(t => t.why === w).length
+      const rest = r.unseen.n - at('stop') - at('take')
+      lines.push(`Unseen exits: ${[s.stop !== undefined ? `${at('stop')} at the stop` : '', s.take !== undefined ? `${at('take')} at the take profit` : '', `${rest} by the rule`].filter(x => x).join(', ')}.`)
+    }
   }
   if (r.near.tried > 0)
     lines.push(`Nearby settings (seen part, each number moved 10-20%): ${r.near.positive} of ${r.near.tried} made money, from ${pct(r.near.worst, 1)} to ${pct(r.near.best, 1)}${nearWords(r.near.positive / r.near.tried)}.`)

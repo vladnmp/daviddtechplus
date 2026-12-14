@@ -626,12 +626,17 @@ export function markerPine(o: { enter: Condition; exit: Condition | null; hold: 
  * one thing TradingView leaves out. Null when a part reads what only the desk watches (the fills could not match), or
  * nothing would ever close it.
  */
-export function strategyPine(o: { enter: Condition; exit: Condition | null; hold: number | null; side: 'long' | 'short'; fee: number; name: string; rule: string; coin: string; interval: string; venue: string; from: number; cut: number }): string | null {
+export function strategyPine(o: { enter: Condition; exit: Condition | null; hold: number | null; side: 'long' | 'short'; fee: number; stop?: number; take?: number; name: string; rule: string; coin: string; interval: string; venue: string; from: number; cut: number }): string | null {
   const parts = (c: Condition) => (c.parts.some(p => readsDesk(p.left) || readsDesk(p.right)) ? null : c.parts.map(partPine))
   const opens = parts(o.enter)
   const closes = o.exit ? parts(o.exit) : []
-  if (!opens || opens.length === 0 || !closes || (closes.length === 0 && o.hold === null)) return null
-  const closeIf = [...(closes.length > 0 ? ['closes_if'] : []), ...(o.hold !== null ? [`bar_index - opened_at >= ${o.hold}`] : []), 'seen_end'].join(' or ')
+  const hasStops = o.stop !== undefined || o.take !== undefined
+  if (!opens || opens.length === 0 || !closes || (closes.length === 0 && o.hold === null && !hasStops)) return null
+  // A stop or take profit closes the trade inside a candle; the next candle may open again, as in the Lab test.
+  const closeIf = [...(hasStops ? ['strategy.position_size == 0'] : []), ...(closes.length > 0 ? ['closes_if'] : []), ...(o.hold !== null ? [`bar_index - opened_at >= ${o.hold}`] : []), 'seen_end'].join(' or ')
+  const s = o.side === 'long' ? 1 : -1
+  const level = (f: number, sign: number) => `close * ${Number((1 + sign * f).toFixed(6))}`
+  const exitArgs = [...(o.stop !== undefined ? [`stop = ${level(o.stop, -s)}`] : []), ...(o.take !== undefined ? [`limit = ${level(o.take, s)}`] : [])].join(', ')
   const fee = Number((o.fee * 100).toFixed(4))
   const stamp = (t: number) => {
     const d = new Date(t)
@@ -645,6 +650,7 @@ export function strategyPine(o: { enter: Condition; exit: Condition | null; hold
     '',
     `// The tested rule (${o.side}): ${o.rule}`,
     `// Fills as the Lab test fills: at the close of the candle where the rule opens or closes, ${fee}% fee a side, no slippage, one trade at a time.`,
+    ...(hasStops ? ['// The stop and take profit fill inside the candle at their own price (at the open when a candle opens past them), as the Lab test fills them.'] : []),
     `// The Lab's window: trades from ${day(o.from)} UTC; at the last candle before ${day(o.cut)} UTC (where the unseen part starts) a trade closes and none opens.`,
     `// From there each trade's % move matches the Lab's before funding (TradingView leaves funding out). The Lab read ${o.venue}'s candles; another venue's chart, or one that starts later, fills a little differently.`,
     '// A live market order fills nearer the next open: set process_orders_on_close = false to see that, and compare.',
@@ -661,6 +667,7 @@ export function strategyPine(o: { enter: Condition; exit: Condition | null; hold
     '        if bar_index >= 1 and time >= lab_from and not seen_end and opens_if',
     '            opened_at := bar_index',
     `            strategy.entry("rule", ${o.side === 'long' ? 'strategy.long' : 'strategy.short'})`,
+    ...(hasStops ? [`            strategy.exit("stops", "rule", ${exitArgs})`] : []),
     `    else if ${closeIf}`,
     '        opened_at := na',
     '        strategy.close("rule")',

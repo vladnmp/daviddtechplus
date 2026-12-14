@@ -5,8 +5,10 @@
 import type { Candle } from '../types'
 import type { Funding } from './honest'
 
-/** Most candles kept per coin and interval: 1h reaches about 5.7 years, 4h and 1d all of it. One file stays under 4 MiB. */
-export const DEEP_MAX = 50_000
+/** Most candles kept per coin and interval: 1h, 4h and 1d reach back to 2019. */
+export const DEEP_MAX = 65_000
+/** A kept file stays under this (the desk writes and reads up to 4 MiB a file); the oldest candles go first. */
+export const DEEP_BYTES = 4_000_000
 export const BINANCE_FEE = 0.0005
 export const DEEP_DATA_LINE = 'Market data: Binance public API (candles, funding)'
 
@@ -215,6 +217,17 @@ export function extrasOf(text: string): { oi: boolean; dvol: boolean; vix: boole
 /** One file per series, compact: [[t, o, h, l, c, v], ...] or [[t, v], ...]. */
 export function packCandles(rows: readonly Candle[]): string {
   return JSON.stringify(rows.map(c => [c.t, c.o, c.h, c.l, c.c, c.v]))
+}
+
+/** The candles as kept: the newest that fit in DEEP_BYTES (a coin with long prices keeps a little less), and their text. */
+export function packCapped(rows: readonly Candle[], max = DEEP_BYTES): { rows: Candle[]; text: string } {
+  let kept = [...rows]
+  let text = packCandles(kept)
+  while (text.length > max && kept.length > 1) {
+    kept = kept.slice(Math.max(1, Math.ceil(kept.length * (1 - max / text.length)) + 50))
+    text = packCandles(kept)
+  }
+  return { rows: kept, text }
 }
 
 export function unpackCandles(text: string): Candle[] {

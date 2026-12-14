@@ -153,8 +153,8 @@ test('deep: years of Binance candles, the venue and its fee named, Hyperliquid c
   expect(w.fetches.some(f => f.includes('fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h'))).toBe(true)
   expect(text).toMatch(/Binance/)
   expect(toasts.some(t => /^Reading BTC 1h from \d{4}-\d\d-\d\d from Binance/.test(t))).toBe(true)
-  // 50,000 hourly candles fit in 34 pages of 1500.
-  expect(w.fetches.filter(f => f.includes('/klines')).length).toBe(34)
+  // Back to Binance's first perp day (1 Sep 2019): 63,204 hourly candles, under the 65,000 kept, in 43 pages of 1500.
+  expect(w.fetches.filter(f => f.includes('/klines')).length).toBe(43)
   // A second test reads the kept candles, not Binance again.
   const before = w.fetches.length
   await $.command.run(typed('lab-test', 'rsi < 25 exit rsi > 50 on 1h deep'))

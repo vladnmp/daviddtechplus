@@ -60,9 +60,10 @@ import { glanceOf } from './glance'
 import type { GlanceTile } from './glance'
 import { addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, removeLayers } from './layers'
 import { AHEAD_DEFAULT, AHEAD_MAX, LIKE_WINDOW, afterStudy, afterText, conditionWarmup, day, likeNow, likeText, parseCondition, pct } from './history'
-import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, SEEN_SHARE, acrossText, candlesNeeded, cutIndex, feeGiven, fundingNote, honestTest, intervalClash, moodLine, moodSplit, parseTest, runTest, seedOf, seenFits, specKey, specWarmup, specWords, testText, withFunding } from './honest'
-import type { CoinRow, Funding, TestSpec } from './honest'
-import { BINANCE_FEE, DEEP_MAX, DEEP_STEP, VIX_URL, binanceSymbol, dvolCurrency, extrasOf, hourlyFunding, mergeByTime, packCandles, packHlFunding, packPoints, parseVix, readDvol, readFunding, readKlines, readOi, settledFunding, sourcesLine, bybitSymbol, toCoinUnits, unpackCandles, unpackHlFunding, unpackPoints, withExtras, withSettledFunding } from './deep'
+import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, SEEN_SHARE, acrossText, candlesNeeded, cutIndex, feeGiven, fundingNote, honestTest, intervalClash, moodLine, moodSplit, parseTest, runTest, seedOf, seenFits, specKey, specWarmup, specWords, stopWords, testText, withFunding } from './honest'
+import type { CoinRow, Funding, TestResult, TestSpec } from './honest'
+import { testerSvg } from './tester'
+import { BINANCE_FEE, DEEP_MAX, DEEP_STEP, VIX_URL, binanceSymbol, dvolCurrency, extrasOf, hourlyFunding, mergeByTime, packCapped, packHlFunding, packPoints, parseVix, readDvol, readFunding, readKlines, readOi, settledFunding, sourcesLine, bybitSymbol, toCoinUnits, unpackCandles, unpackHlFunding, unpackPoints, withExtras, withSettledFunding } from './deep'
 import type { Get, Point } from './deep'
 import { SWARM_MAX, SWARM_MIN, runSwarm, splitRules, swarmText } from './swarm'
 import { HL_FEE_PCT, MARKETS_AWAITED, MARKET_CHOICES, awaitedNames, bareWord, cmdOf, everydayWord, feeRound, feeWords, findMarket, fundOf, isMarket, kindOf, marketAwaited, marketFeePct, marketKeyOf, marketWord, marketWords, nameOf, otherMarkets, plain, plainOutsideCode, usClosed } from './markets'
@@ -559,7 +560,7 @@ const HISTORY_TOOL = {
       window: { type: 'number', description: 'For "like": closes in the shape compared, default 20' },
       file: { type: 'string', description: FILE_FIELD + ' "after" only.' },
       mark: { type: 'boolean', description: 'Pin the cases on the chart (default true); it switches the chart to that coin and interval and takes one of its 8 layers (false leaves the chart as it is)' },
-      deep: { type: 'boolean', description: 'For "after" only ("like" reads Hyperliquid\'s candles). Years of history instead of 5000 candles: Binance\'s USDT perp candles and funding (1h back about 5.7 years, 4h and 1d to 2019), read once and kept on the person\'s PC, topped up after. Binance\'s taker fee 0.05% a side unless given. The answer names the venue.' },
+      deep: { type: 'boolean', description: 'For "after" only ("like" reads Hyperliquid\'s candles). Years of history instead of 5000 candles: Binance\'s USDT perp candles and funding (1h, 4h and 1d back to 2019), read once and kept on the person\'s PC, topped up after. Binance\'s taker fee 0.05% a side unless given. The answer names the venue.' },
     },
     required: ['mode'],
   },
@@ -572,6 +573,7 @@ const TEST_TOOL = {
     'with each coin\'s or market\'s own Hyperliquid fee unless given (/lab-fee sets your own) and the real hourly funding. It splits history into the seen part (first 70%) and the unseen part (last 30%), checks nearby settings on the seen part, ' +
     'keeps every different test tried on the coin, and ends with a plain line on how likely luck alone is, judged together with every earlier try that saw the unseen part (a block-bootstrap check across all of them, the market\'s own drift taken off; under 30 unseen trades it gives no verdict). Unseen trades are pinned on the chart. In bar replay it reads only up to the replay point and pins only on the replay chart\'s own coin and interval. ' +
     'Report the unseen part first, the luck line word for word, and never promise future results. Use when the person asks "would this have worked", "test this", "backtest". ' +
+    'A stop and a take profit (stop, take, in % from the entry) close a trade inside the candle, as TradingView\'s Strategy Tester fills them. One coin\'s test is also saved as one picture (lab-charts/..._test_....svg, named in the reply): tell the person where it is. ' +
     'coins (2 to 5) runs the same test on each and says on how many it held and how likely luck gives that: the fairest check of an idea; the first read of a coin\'s funding can take half a minute. Read-only: it never places orders.',
   inputSchema: {
     type: 'object',
@@ -581,11 +583,13 @@ const TEST_TOOL = {
       hold: { type: 'number', description: 'Exit after this many candles at most (default 10 when there is no exit condition)' },
       side: { type: 'string', enum: ['long', 'short'] },
       fee: { type: 'number', description: 'Fee per side in %, e.g. 0.045; left out: the coin\'s or market\'s own Hyperliquid fee, or the person\'s own from /lab-fee' },
+      stop: { type: 'number', description: 'Stop loss in % from the entry price, e.g. 4: the trade closes there inside the candle (as TradingView\'s Strategy Tester fills it). Optional' },
+      take: { type: 'number', description: 'Take profit in % from the entry price, e.g. 10, filled the same way. Optional' },
       coin: { type: 'string', description: 'Defaults to the chart coin; markets too (Gold, S&P 500, NVDA) on Hyperliquid\'s own candles and funding, without deep or oi words; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
       coins: { type: 'array', items: { type: 'string' }, description: 'The same test across 2 to 5 coins, e.g. ["BTC", "ETH", "SOL"]; coins and markets may mix, each with its own fee; nothing is pinned' },
       interval: { type: 'string', enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] },
       mark: { type: 'boolean', description: 'Pin the unseen trades on the chart (default true); it switches the chart to that coin and interval and takes one of its 8 layers (false leaves the chart as it is)' },
-      deep: { type: 'boolean', description: 'Years of history instead of 5000 candles: Binance\'s USDT perp candles and funding (1h back about 5.7 years, 4h and 1d to 2019), read once and kept on the person\'s PC, topped up after. Binance\'s taker fee 0.05% a side unless given. Crypto coins only (Binance has no markets). The answer names the venue.' },
+      deep: { type: 'boolean', description: 'Years of history instead of 5000 candles: Binance\'s USDT perp candles and funding (1h, 4h and 1d back to 2019), read once and kept on the person\'s PC, topped up after. Binance\'s taker fee 0.05% a side unless given. Crypto coins only (Binance has no markets). The answer names the venue.' },
       file: { type: 'string', description: FILE_FIELD + ' One market, so no coins.' },
     },
     required: ['enter'],
@@ -595,7 +599,7 @@ const TEST_TOOL = {
 const SWARM_TOOL = {
   name: 'chart_swarm',
   description:
-    'The Swarm: runs 2 to 200 trading rules at once on one Hyperliquid perp or market on the person\'s PC (seconds; a deep run of 200 rules up to about 20 seconds) and says which, if any, beat luck, judged all together so a big search is not fooled by its own best result. ' +
+    'The Swarm: runs 2 to 200 trading rules at once on one Hyperliquid perp or market on the person\'s PC (seconds; a deep run of 200 rules up to about half a minute) and says which, if any, beat luck, judged all together so a big search is not fooled by its own best result. ' +
     'Use it when the person asks to "find something", "search for a rule", "try lots of ideas" on a coin. YOU write the rules: varied, plain, in /lab-test words, one per item, e.g. "rsi < 30 exit rsi > 50", "ema 20 crosses above ema 50 hold 24", "close > ema 200 and rsi < 40 hold 12", "rsi > 70 hold 6 short", "funding < 0 hold 24", "oi change 24 > 10 hold 12 short", "dvol > 70 hold 24". ' +
     'Mix families (trend, pullback, momentum, funding, open interest, fear gauges), sides and holds; near-copies are fine, the check allows for them. ' +
     'It searches on the seen part (first 70%), runs a walk-forward inside it, and opens the sealed unseen part only for rules that beat luck. Every rule counts as a try on that coin. In bar replay it reads only up to the replay point. ' +
@@ -605,7 +609,7 @@ const SWARM_TOOL = {
     properties: {
       rules: { type: 'array', items: { type: 'string' }, description: '2 to 200 rules in /lab-test words: enter condition, then exit condition and/or "hold N", optional "short", optional "fee 0.02"' },
       coin: { type: 'string', description: 'Defaults to the chart coin; markets too (Gold, S&P 500, NVDA) on Hyperliquid\'s own candles and funding, without deep; rules with oi words are left out there; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
-      interval: { type: 'string', enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'], description: 'Defaults to the first "on 4h" in the rules, else the chart\'s. With deep, 1h reaches about 5.7 years and 4h all the way to 2019' },
+      interval: { type: 'string', enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'], description: 'Defaults to the first "on 4h" in the rules, else the chart\'s. With deep, 1h and 4h reach all the way to 2019' },
       deep: { type: 'boolean', description: 'Years of Binance history kept on the PC instead of 5000 Hyperliquid candles (recommended: a search of many rules needs years). Binance\'s taker fee 0.05% a side unless given. Crypto coins only (Binance has no markets).' },
       fee: { type: 'number', description: 'Fee per side in % for every rule that gives none; left out: the coin\'s or market\'s own Hyperliquid fee, or the person\'s own from /lab-fee' },
       mark: { type: 'boolean', description: 'Pin the unseen trades of the strongest rule that beat luck (default true); it switches the chart to that coin and interval and takes one of its 8 layers (false leaves the chart as it is)' },
@@ -802,11 +806,14 @@ async function deepCandles($: EngineInterface, coin: string, interval: string): 
   const file = await deepLoad($, name)
   let rows = file ? unpackCandles(file.text) : []
   const last = rows.at(-1)
-  if (!file || now - file.at > refreshMs(interval) || !last || last.t + 2 * step < now) {
+  // A file kept at 1.4.9's cap (exactly 50,000 candles, the oldest trimmed off) is read back once to the reach kept now.
+  const reach = Math.max(DEEP_START, now - DEEP_MAX * step)
+  const isShort = rows.length === 50_000 && (rows[0] as Candle).t > reach + step && !((deepFloor.get(name) ?? Infinity) <= reach)
+  if (!file || isShort || now - file.at > refreshMs(interval) || !last || last.t + 2 * step < now) {
     // A file older than DEEP_MAX candles starts fresh: topping up from its end would stop short (60 pages) of now.
     const fresh = now - DEEP_MAX * step
     const isStale = last !== undefined && last.t + step < fresh
-    const from = last && !isStale ? last.t + step : Math.max(DEEP_START, fresh)
+    const from = isShort ? reach : last && !isStale ? last.t + step : Math.max(DEEP_START, fresh)
     const pages = Math.ceil((now - from) / step / 1500)
     // About half a second a candle page (read one after another) and 0.3 s a page of the funding read next (1000 settlements of 8 h).
     const fundPages = Math.ceil((now - from) / (8 * 3_600_000) / 1000)
@@ -823,8 +830,10 @@ async function deepCandles($: EngineInterface, coin: string, interval: string): 
     // Closed candles only: the forming one would stay in the file half-made. A read cut short keeps what came.
     const came = ('error' in got ? got.rows : got).filter(c => c.t + step <= now)
     if (!('error' in got) || came.length > 0) {
-      rows = mergeByTime(isStale && came.length > 0 ? [] : rows, came, DEEP_MAX)
-      await deepSave($, name, packCandles(rows))
+      const kept = packCapped(mergeByTime(isStale && came.length > 0 ? [] : rows, came, DEEP_MAX))
+      rows = kept.rows
+      await deepSave($, name, kept.text)
+      if (isShort && !('error' in got)) deepFloor.set(name, reach)
     }
     if ('error' in got) {
       if (rows.length === 0 && refused) return { error: `${refused === 451 ? 'Binance does not serve this location' : 'Binance refused the request from here'}, so deep history can't be read; without "deep" the desk reads Hyperliquid's own.`, isRefused: true }
@@ -1185,7 +1194,7 @@ async function runLike($: EngineInterface, input: { coin?: unknown; interval?: u
 }
 
 /** "/lab-test rsi < 30 exit rsi > 50 hold 20 short fee 0.02 on 4h" as the test tool's input; null when empty. */
-export function parseTestWords(args: string): { enter: string; exit?: string; hold?: number; side?: string; fee?: number; interval?: string; coins?: string[] } | null {
+export function parseTestWords(args: string): { enter: string; exit?: string; hold?: number; side?: string; fee?: number; stop?: number; take?: number; interval?: string; coins?: string[] } | null {
   // "etc." with its dot is et cetera in the across list ("across btc, eth, sol, etc."), as /lab-watch takes it; ETC typed
   // without one, or anywhere before the last "across" ("on etc. 4h"), is the coin. It goes first, before the closing
   // marks would leave "etc" behind.
@@ -1193,7 +1202,7 @@ export function parseTestWords(args: string): { enter: string; exit?: string; ho
   const said = acrossAt < 0 ? args : args.slice(0, acrossAt) + args.slice(acrossAt).replace(/(?:\s*,\s*|\s+)etc\.(?=[\s,.!?]|$)/gi, '')
   // A closing mark ("... across btc eth on 4h!", "... on 4h.") is no part of the words: the interval stays the interval.
   let text = ` ${said.trim().replace(/[\s.!?]+$/, '')} `
-  const out: { enter: string; exit?: string; hold?: number; side?: string; fee?: number; interval?: string; coins?: string[] } = { enter: '' }
+  const out: { enter: string; exit?: string; hold?: number; side?: string; fee?: number; stop?: number; take?: number; interval?: string; coins?: string[] } = { enter: '' }
   const iv = /\s(on\s+)?(1m|5m|15m|1h|4h|1d|1w)\s*$/i.exec(text)
   // "exit volume > 5m" is five million, not an interval, as in a scan.
   const isNumber = iv !== null && iv[1] === undefined && /(?:[<>]=?|(?<![\w.])(?:above|over|below|under))\s*$/i.test(text.slice(0, iv.index))
@@ -1211,6 +1220,16 @@ export function parseTestWords(args: string): { enter: string; exit?: string; ho
     // To 4 decimals, as every reply and the ledger say it back, so the fee paid is the fee said.
     out.fee = Number(Number(fee[1]).toFixed(4))
     text = text.slice(0, fee.index) + ' ' + text.slice(fee.index + fee[0].length)
+  }
+  // "stop 4%", "stop loss 4%", "sl 4" and "take profit 10%", "tp 10": a stop and a take profit, in % of the entry price.
+  for (const [k, re] of [
+    ['stop', /\s(?:stop(?:[\s-]*loss)?|sl)\s+(?:at\s+)?([\d.]+)\s*%?(?=\s)/i],
+    ['take', /\s(?:take(?:[\s-]*profit)?|tp)\s+(?:at\s+)?([\d.]+)\s*%?(?=\s)/i],
+  ] as const) {
+    const m = re.exec(text)
+    if (!m) continue
+    out[k] = Number(Number(m[1]).toFixed(4))
+    text = text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)
   }
   const hold = /\s(?:hold|after)\s+(\d+)(?:\s+candles?)?\s/i.exec(text)
   if (hold) {
@@ -1474,7 +1493,7 @@ function othersMissedNote(where: string, others: readonly TestSpec[], missed: re
 /** A test as /lab-test words again: entry, exit, hold, side and a fee other than the default. */
 export function testWords(spec: TestSpec): string {
   const fee = spec.fee !== FEE_DEFAULT ? ` fee ${Number((spec.fee * 100).toFixed(4))}` : ''
-  return `${spec.enter.said}${spec.exit ? ` exit ${spec.exit.said}` : ''}${spec.hold !== null ? ` hold ${spec.hold}` : ''}${spec.side === 'short' ? ' short' : ''}${fee}`
+  return `${spec.enter.said}${spec.exit ? ` exit ${spec.exit.said}` : ''}${spec.hold !== null ? ` hold ${spec.hold}` : ''}${spec.side === 'short' ? ' short' : ''}${stopWords(spec)}${fee}`
 }
 
 /** /lab-fee: the fees the tests use, Hyperliquid's own unless the member sets theirs. */
@@ -1716,7 +1735,7 @@ async function testCoinAsked($: EngineInterface, input: { enter?: unknown; coin?
     const named = await testNamed($, enter)
     if (named) [coin, enter] = [named.coin, named.rest]
   }
-  const whole = typeof enter === 'string' && /\s(?:exit|hold|fee|short|long|across)\s/i.test(` ${enter} `) ? parseTestWords(enter) : null
+  const whole = typeof enter === 'string' && /\s(?:exit|hold|fee|short|long|across|stop|take|sl|tp)\s/i.test(` ${enter} `) ? parseTestWords(enter) : null
   const list = whole?.coins ?? input.coins
   const asked = (Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : typeof list === 'string' ? acrossNames(list) : []).filter(
     (c, i, xs) => xs.findIndex(d => sameCoin(c, d)) === i,
@@ -1748,7 +1767,7 @@ function cmdWordOf(m: Market | null, typed: string): string {
   return everydayWord(w) && !acrossWord(typed) ? w.toUpperCase() : w
 }
 
-async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; fee?: unknown; coin?: unknown; coins?: unknown; interval?: unknown; mark?: unknown; deep?: unknown; file?: unknown }): Promise<string> {
+async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; fee?: unknown; stop?: unknown; take?: unknown; coin?: unknown; coins?: unknown; interval?: unknown; mark?: unknown; deep?: unknown; file?: unknown }): Promise<string> {
   // A rule that names its coin or market with no coin given ("... hold 1 on Gold 1h", as the desk's own "ask Claude"
   // lines say it, or "gold rsi < 30 ..."): that one is tested, as the typed /lab-test takes it.
   const isCoinGiven = typeof input.coin === 'string' && input.coin.trim() !== ''
@@ -1757,12 +1776,12 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
     if (named) input = { ...input, enter: named.rest, coin: named.coin }
   }
   // A whole rule in enter ("rsi > 70 hold 6 short fee 0.045", as the Swarm and the Workshop print them): split into its fields.
-  const whole = typeof input.enter === 'string' && /\s(?:exit|hold|fee|short|long|across)\s/i.test(` ${input.enter} `) ? parseTestWords(input.enter) : null
+  const whole = typeof input.enter === 'string' && /\s(?:exit|hold|fee|short|long|across|stop|take|sl|tp)\s/i.test(` ${input.enter} `) ? parseTestWords(input.enter) : null
   if (whole) {
-    const given = (k: 'exit' | 'hold' | 'side' | 'fee') => input[k] !== undefined && input[k] !== null && input[k] !== ''
-    const twice = (['exit', 'hold', 'side', 'fee'] as const).find(k => whole[k] !== undefined && given(k) && String(whole[k]).trim().toLowerCase() !== String(input[k]).trim().toLowerCase())
-    if (twice) return `Test: ${twice === 'side' ? 'long or short' : `"${twice}"`} is said in enter and in its own field; say it once, e.g. enter rsi < 30, exit rsi > 50.`
-    input = { ...input, enter: whole.enter, exit: whole.exit ?? input.exit, hold: whole.hold ?? input.hold, side: whole.side ?? input.side, fee: whole.fee ?? input.fee, coins: whole.coins ?? input.coins, interval: input.interval ?? whole.interval }
+    const given = (k: 'exit' | 'hold' | 'side' | 'fee' | 'stop' | 'take') => input[k] !== undefined && input[k] !== null && input[k] !== ''
+    const twice = (['exit', 'hold', 'side', 'fee', 'stop', 'take'] as const).find(k => whole[k] !== undefined && given(k) && String(whole[k]).trim().replace('%', '').toLowerCase() !== String(input[k]).trim().replace('%', '').toLowerCase())
+    if (twice) return `Test: ${twice === 'side' ? 'long or short' : twice === 'take' ? '"take profit"' : `"${twice}"`} is said in enter and in its own field; say it once, e.g. enter rsi < 30, exit rsi > 50.`
+    input = { ...input, enter: whole.enter, exit: whole.exit ?? input.exit, hold: whole.hold ?? input.hold, side: whole.side ?? input.side, fee: whole.fee ?? input.fee, stop: whole.stop ?? input.stop, take: whole.take ?? input.take, coins: whole.coins ?? input.coins, interval: input.interval ?? whole.interval }
   }
   // A fee in the ask wins, as the test takes it (in %, to 4 decimals as every reply says it); with none, the coin's own
   // is found once the coin is known.
@@ -1900,12 +1919,31 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
       .replace(/, a shorter interval or "deep" for years of candles gives more\./, ' or a longer export gives more.')
       .replace(', funding not counted (no history)', ', no funding (a candle file)')
       .replace(/, funding [+-]?0\.00% \(summed over trades\)/, ' (summed over trades)')
-    return `${text}\n${fundLine ? `${fundLine}\n` : ''}${fileNext}\n${fileSources(fileName, used)}`
+    const picture = await testPicture($, result, tested, coin, coin, interval)
+    return `${text}\n${fundLine ? `${fundLine}\n` : ''}${picture}${fileNext}\n${fileSources(fileName, used)}`
   }
   // On a market the luck line's next step is a new market, as its Next line says.
   const firstSaid = feeSaid(testText(result, name, interval, onChart), pick, coin)
   const headSaid = isMkt ? firstSaid.replace('the next step is a new coin or a later stretch', 'the next step is a new market or a later stretch') : firstSaid
-  return `${noDeepOn(coin, headSaid)}\n${fundLine ? `${fundLine}\n` : ''}${away ?? next}\n${sourcesLine(deep, used)}`
+  const picture = await testPicture($, result, tested, name, cmdOf(coin), interval)
+  return `${noDeepOn(coin, headSaid)}\n${fundLine ? `${fundLine}\n` : ''}${picture}${away ?? next}\n${sourcesLine(deep, used)}`
+}
+
+/**
+ * The test as one picture in lab-charts/ (the answer, the two big numbers, the running total, the last trades), in the
+ * desk's theme and colours: the line naming it, ending in a new line, or nothing when it could not be written.
+ */
+async function testPicture($: EngineInterface, result: TestResult, candles: readonly Candle[], name: string, word: string, interval: string): Promise<string> {
+  if (result.needs) return ''
+  const now = await $.clock.now()
+  const at = new Date(now).toISOString().slice(0, 16).replace('T', '_').replace(':', '')
+  const file = `lab-charts/${word.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${interval}_test_${at}.svg`
+  try {
+    await $.fs.write(file, testerSvg({ result, candles, name, interval, theme: desk.theme, palette: PALETTES[desk.options.palette], at: now }))
+  } catch {
+    return ''
+  }
+  return `Picture: ${file} (the whole test at a glance; open it in a browser to see it or post it).\n`
 }
 
 /**
@@ -4035,7 +4073,7 @@ function workshopVersions(got: { spec: TestSpec; t: NonNullable<ReturnType<typeo
   const out: TestSpec[] = []
   const keys = new Set([specKey(spec)])
   for (const v of versionsOf({ enter: t.enter, ...(t.exit !== undefined ? { exit: t.exit } : {}), hold: spec.hold })) {
-    const p = parseTest({ enter: v.enter, exit: v.exit, hold: v.hold ?? undefined, side: spec.side, fee: spec.fee * 100 })
+    const p = parseTest({ enter: v.enter, exit: v.exit, hold: v.hold ?? undefined, side: spec.side, fee: spec.fee * 100, stop: spec.stop !== undefined ? spec.stop * 100 : undefined, take: spec.take !== undefined ? spec.take * 100 : undefined })
     if ('error' in p || keys.has(specKey(p))) continue
     keys.add(specKey(p))
     out.push(p)
@@ -4314,7 +4352,7 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
   // The same rule as a TradingView strategy that fills where the Lab test fills, for its Strategy Tester.
   // The Lab's window: the first candle a trade may open on (the warm-up's end, never the first candle) and the unseen part's start.
   const fromAt = candles.findIndex(k => k.t >= result.from)
-  const strat = strategyPine({ enter: chosen.enter, exit: chosen.exit, hold: chosen.hold, side: chosen.side, fee: chosen.fee, name, rule: testWords(chosen), coin: label, interval, venue, from: candles[Math.max(1, fromAt)]?.t ?? result.from, cut: result.cutT })
+  const strat = strategyPine({ enter: chosen.enter, exit: chosen.exit, hold: chosen.hold, side: chosen.side, fee: chosen.fee, ...(chosen.stop !== undefined ? { stop: chosen.stop } : {}), ...(chosen.take !== undefined ? { take: chosen.take } : {}), name, rule: testWords(chosen), coin: label, interval, venue, from: candles[Math.max(1, fromAt)]?.t ?? result.from, cut: result.cutT })
   // A run where nothing could run (every version needs more history) is not put on the bench: there is nothing to score.
   const runs = verdict.kind !== 'history'
   const benchNow = benchOf(await workshopLoad($, 'bench'))

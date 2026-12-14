@@ -56,7 +56,9 @@ export function barReturns(trades: readonly Trade[], candles: readonly Candle[],
     const fund = t.funding / held
     for (let q = t.i + 1; q <= last; q++) {
       const prev = (candles[q - 1] as Candle).c
-      out[q - start] = (out[q - start] as number) + (sign * ((candles[q] as Candle).c - prev - mu * prev)) / k0 + fund
+      // A trade closed by its stop or take profit ends at that price inside its last candle, not at the close.
+      const now = q === t.j && t.px !== undefined ? t.px : (candles[q] as Candle).c
+      out[q - start] = (out[q - start] as number) + (sign * (now - prev - mu * prev)) / k0 + fund
     }
     if (t.i + 1 < end) out[t.i + 1 - start] = (out[t.i + 1 - start] as number) - fee
     if (t.j < end) out[t.j - start] = (out[t.j - start] as number) - fee

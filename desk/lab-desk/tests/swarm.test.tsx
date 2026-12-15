@@ -216,7 +216,7 @@ test('/lab-swarm on a planted pattern: pinned, the ledger marks what saw the uns
   const run = async (args: string) => (await $.command.run(typed('lab-swarm', args))).text ?? ''
   const text = await run(`BTC 1h: ${[PLANT, ...NOISE.slice(0, 5)].join('; ')}`)
   expect(text).toMatch(/^Unseen part, opened for the 1 strongest that beat luck/m)
-  expect(text).toMatch(/pinned on the chart \(layer "swarm"\)\./)
+  expect(text).toMatch(/ on the chart \((the newest ones[^)]*, )?layer "swarm"\)(; [^.\n]+)?\./)
   expect(text).toMatch(/^Next: the fairest check is other coins: \/lab-test ta\.roc\(close, 1\) > 0\.5 hold 1 .*across ETH SOL on 1h\.$/m)
   const ledger = kept.get('ledger') as Record<string, { w: string; u: number }[]>
   expect(ledger['BTC 1h']?.filter(r => r.u === 1).length).toBe(1)

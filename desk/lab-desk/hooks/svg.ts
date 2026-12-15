@@ -2,7 +2,7 @@
 // indicators over price and in panes under it, a legend that follows the hovered candle (CSS only, the
 // frame runs no script), the last price, and the DaviddTech+ range. Pure: no `$`.
 
-import type { Candle, Fan, Mark } from '../types'
+import type { Candle, Fan, Mark, TradeInfo } from '../types'
 import { fmtPct, fmtPrice, fmtTime } from './data'
 import { fmtMark } from './marks'
 import type { Ghost, Palette } from './draw'
@@ -11,8 +11,10 @@ export { fmtTick, niceTicks } from './draw'
 import { fanAt, fanRange } from './forecast'
 import type { Study } from './indicators'
 import { compareStudy, fmtCompact, fmtStudy, plainName, tail } from './indicators'
-import { fibPrices } from './marks'
+import { fibPrices, planOutcome, planOutcomeText, planSide, planTags } from './marks'
 import { nameOf } from './markets'
+import type { PositionLook } from './position'
+import { resultWords, inks as textInks, spreadTags, textWidth } from './tester'
 
 export type Theme = 'dark' | 'light'
 
@@ -45,13 +47,117 @@ export type DeskInput = {
   bare?: boolean
   /** Fill the frame it sits in, stretched to it: the desktop pane's frame is as wide as the pane. */
   fluid?: boolean
+  /** Fluid, and `pitch` is deskPitch's answer already: the chart is drawn at it, not chosen again. */
+  fitted?: boolean
   /** Practice: the last candle is the one just guessed, marked right, wrong or flat (it closed at the same price). */
   reveal?: { mark: 'right' | 'wrong' | 'flat' }
   /**
    * Claude's pins and spans by plain name ("Past test trades"), in the colour they are drawn in: the legend names each
    * after the lines, without values, when one of its own marks (else a pin or span of that colour) is on the candles shown.
    */
-  named?: readonly { name: string; ink: string; marks?: readonly Mark[] }[]
+  named?: readonly { name: string; ink: string; marks?: readonly Mark[]; of?: number }[]
+  /** Looking back: the chart ends this many candles before the newest (0, the live chart). */
+  back?: number
+  /** Set by pastInput: the chart ends before the newest candle, so it says PAST and draws no last price. */
+  past?: boolean
+  /**
+   * The member's open position on this coin, read from Hyperliquid for the wallet set with /lab-trades: drawn on the
+   * live chart only, never a mark (not kept, not in a save, an export or the test picture), and never in practice.
+   */
+  position?: PositionLook | null
+}
+
+/** Every series of a study cut to its first `count` values (the candles up to where the chart ends). */
+function head(study: Study, count: number): Study {
+  const cut = <T>(a: readonly T[]) => a.slice(0, Math.max(0, count))
+  return { ...study, series: study.series.map(s => ({ ...s, values: cut(s.values) })), side: study.side ? cut(study.side) : undefined }
+}
+
+/**
+ * The chart looking back: the candles and every study end `back` candles before the newest, and nothing about now
+ * shows (no range, paths ahead, pulse or practice mark). Marks stay as they are: they are placed by time.
+ */
+export function pastInput<T extends { candles: readonly Candle[]; studies?: readonly Study[]; fan: Fan | null; ghost?: Ghost | null; cursor: number }>(input: T, back: number): T & { past?: boolean } {
+  const end = Math.max(1, input.candles.length - Math.max(0, Math.round(back)))
+  if (end >= input.candles.length) return input
+  return { ...input, candles: input.candles.slice(0, end), ...(input.studies ? { studies: input.studies.map(s => head(s, end)) } : {}), fan: null, ghost: null, live: false, reveal: undefined, back: 0, past: true }
+}
+
+/** Candles in view at this width and pitch with nothing beside them (a chart looking back): for paging and zoom. */
+export function viewCount(candles: readonly Candle[], width = W, pitch = DEFAULT_PITCH): number {
+  return plotOf({ candles, cursor: 0, fan: null, width, pitch }).n
+}
+
+/**
+ * Where the candles go across the chart: the price scale fits the longest price it shows, the DaviddTech+ range or the
+ * paths ahead take their room at the right, and the plot left holds `n` candles a pitch apart. One place, so the
+ * drawing and every count of the candles drawn agree.
+ */
+function plotOf(input: DeskInput) {
+  const PITCH = Math.max(2, Math.min(40, input.pitch ?? DEFAULT_PITCH))
+  const VW = Math.max(280, Math.round(input.width ?? W))
+  let topPrice = 0
+  for (const c of input.candles.slice(-300)) topPrice = Math.max(topPrice, c.h)
+  const SCALE = Math.max(SCALE_MIN, Math.ceil(Math.max(fmtPrice(topPrice).length, fmtPrice(input.candles.at(-1)?.c ?? 0).length) * CH + 18))
+  const plotRight = VW - SCALE
+  const hasFan = input.fan !== null && input.candles.length > 0
+  const ghost = !hasFan && input.ghost && input.candles[input.ghost.anchor] ? input.ghost : null
+  // Paths ahead keep the candles' own spacing, so ten candles ahead look ten candles long.
+  const ghostAhead = ghost ? ghost.median.length - (input.candles.length - 1 - ghost.anchor) : 0
+  const fanW = hasFan ? Math.max(Math.round(plotRight * 0.22), Math.min(160, Math.round(plotRight * 0.3))) : ghost && ghostAhead > 0 ? Math.min(Math.round(plotRight * 0.3), Math.max(100, ghostAhead * PITCH + 14)) : 0
+  const plotW = plotRight - fanW
+  return { PITCH, VW, SCALE, plotRight, hasFan, ghost, ghostAhead, fanW, plotW, n: Math.max(1, Math.floor(plotW / PITCH)) }
+}
+
+/**
+ * Room for candles in the chart `back` candles back, with nothing at its right (0: the live chart without its range).
+ * The candles alone decide it (the scale fits the prices shown), so the studies are left as they are.
+ */
+function roomAt(whole: DeskInput, back: number): number {
+  const end = Math.max(1, whole.candles.length - Math.max(0, Math.round(back)))
+  return plotOf({ candles: end < whole.candles.length ? whole.candles.slice(0, end) : whole.candles, cursor: 0, fan: null, width: whole.width, pitch: whole.pitch }).n
+}
+
+/** The candles deskSvg draws for this input (looking back too), at its pitch as given: for a fluid chart, deskPitch's. */
+export function deskCount(whole: DeskInput): number {
+  // As pastInput cuts the candles: at least one stays.
+  const end = Math.max(1, whole.candles.length - Math.max(0, Math.round(whole.back ?? 0)))
+  if (end >= whole.candles.length) return Math.min(whole.candles.length, plotOf(whole).n)
+  return Math.min(end, roomAt(whole, whole.candles.length - end))
+}
+
+/**
+ * The farthest look back at the input's pitch: the oldest candle held at the chart's left edge, the chart still full.
+ * The scale's width moves with the prices shown, so the room is measured where the chart would end.
+ */
+export function deskFarthest(whole: DeskInput): number {
+  const len = whole.candles.length
+  let back = Math.max(0, len - roomAt(whole, 0))
+  for (let k = 0; k < 4; k++) {
+    const next = Math.max(0, len - roomAt(whole, back))
+    if (next === back) break
+    back = next
+  }
+  while (back > 0 && roomAt(whole, back) > len - back) back--
+  while (back + 1 < len && roomAt(whole, back + 1) <= len - back - 1) back++
+  return back
+}
+
+/**
+ * The look back that puts the candle at time `t` in the middle of the candles drawn (0: it shows in the live chart),
+ * capped at the farthest look back.
+ */
+export function deskCentre(whole: DeskInput, t: number): number {
+  const len = whole.candles.length
+  const i = Math.max(0, whole.candles.findLastIndex(k => k.t <= t))
+  const backFor = (n: number) => Math.max(0, len - 1 - Math.min(len - 1, i + Math.floor(n / 2)))
+  let back = backFor(roomAt(whole, 0))
+  for (let k = 0; k < 3; k++) {
+    const next = backFor(Math.min(len - back, roomAt(whole, back)))
+    if (next === back) break
+    back = next
+  }
+  return Math.min(deskFarthest(whole), back)
 }
 
 const THEMES = {
@@ -78,6 +184,8 @@ const LEGEND = 28
 const PRICE_H = 300
 const LOWER_H = 96
 const TIME_H = 26
+/** Px under the legend a position's or plan's tags keep beyond 16 a tag: their margins at the pane's top and bottom. */
+export const TAG_ROOM = 24
 /** The price scale's least width; a long price widens it. */
 const SCALE_MIN = 72
 /** Units per candle at the default zoom; DeskInput.pitch changes it. */
@@ -86,8 +194,8 @@ export const DEFAULT_PITCH = 8
 const FS = 13
 const CH = 7.4 // about one character at FS
 /** Small labels: Fibonacci levels, pins, shaded spans, the range's name. */
-const FS_S = 11.5
-const CH_S = 6.6
+const FS_S = 12
+const CH_S = 6.9
 const SANS = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
 export const MAX_SVG = 131_072
 
@@ -111,6 +219,244 @@ function esc(s: string): string {
 }
 
 const f1 = (n: number) => (Math.round(n * 10) / 10).toString()
+
+/** A trade's result that rounds to nothing ("Flat 0.00%"): drawn muted. */
+const isFlat = (ret: number) => /^Flat/.test(resultWords(ret))
+
+/** A trade's take profit and stop prices from its entry; null where the rule had none. */
+function levelsOf(info: TradeInfo): [number | null, number | null] {
+  const sgn = info.side === 'long' ? 1 : -1
+  return [info.take !== undefined ? info.entry * (1 + sgn * info.take) : null, info.stop !== undefined ? info.entry * (1 - sgn * info.stop) : null]
+}
+
+/** What positionLook needs of the chart it draws on. */
+type PositionFrame = {
+  Y: (p: number) => number
+  xAt: (t: number) => number
+  /** The candle a time falls on among the candles shown, or null. */
+  candleAt: (t: number) => { x: number; c: Candle } | null
+  markEnd: number
+  pTop: number
+  pBot: number
+  panel: string
+  bright: string
+  up: string
+  down: string
+  good: string
+  bad: string
+  isLight: boolean
+}
+
+/**
+ * The member's open position in the one trade look (taste, section 2), as the test's trades: the entry a 1 px line in
+ * ink with a hollow dot and an arrow at the candle it opened on (under it long, over it short), their own stop and take
+ * profit 1.5 px in the down and up colours with their zones from the open (only when it is known and the zone is 24 px
+ * or wider), the liquidation price 1 px dashed in the down colour without a zone. The lines run from the open to where
+ * the marks stop. Tags with the words and prices sit left of the open (right of it when it is too near the left, at
+ * the left edge when it is not known or off the chart), apart by 16 px; the entry's is the one filled, the others sit on the panel's knockout. A price off the scale keeps its tag, pinned at the top or
+ * bottom with an arrow, and the scale never stretches for it. `under`: inside the plot's clip; `over`: the tags.
+ *
+ * A plan (a drawing only) has the hollow dot alone at its start. Once its stop or take profit was reached it ends
+ * there as a test's trade does: a filled dot and a dashed line from the start in that side's colour, its lines and
+ * zones stopping at that candle. One drawn too near the right for its zones (just drawn) runs its lines across the
+ * chart, its tags at the left edge, as an open position whose open is not known. `taken`: tags already drawn (the
+ * open position's); this one's tags step left of them, else right, so none covers another. `boxes`: its own tags.
+ */
+type TagBox = { x: number; y: number; w: number }
+function positionLook(
+  p: PositionLook,
+  f: PositionFrame,
+  plan?: { entry: string; stop: string; take: string; exit?: { t: number; price: number; isTake: boolean } },
+  taken: readonly TagBox[] = [],
+): { under: string[]; over: string[]; boxes: TagBox[] } {
+  const under: string[] = []
+  const over: string[] = []
+  const boxes: TagBox[] = []
+  const xStart = p.from === null ? null : f.xAt(p.from)
+  // Off the chart: a start right of the marks, or a plan that ended before the first candle shown.
+  if ((xStart !== null && xStart > f.markEnd) || (plan?.exit && f.xAt(plan.exit.t) < 0)) return { under, over, boxes }
+  const exitAt = plan?.exit ? f.candleAt(plan.exit.t) : null
+  const xEnd = exitAt && exitAt.x >= 0 && exitAt.x <= f.markEnd ? exitAt.x : f.markEnd
+  // A plan just drawn: too little room right of its start for its zones.
+  const isJustDrawn = !!plan && !exitAt && xStart !== null && f.markEnd - Math.max(0, xStart) < 24
+  const xF = isJustDrawn ? null : xStart
+  const x1 = xF === null ? 0 : Math.max(0, xF)
+  const isIn = (price: number) => {
+    const y = f.Y(price)
+    return y >= f.pTop && y <= f.pBot
+  }
+  const yE = f.Y(p.entry)
+  // Zones from the open to the nearest stop and take profit, under the lines.
+  if (xF !== null && xEnd - x1 >= 24) {
+    const op = f.isLight ? '.12' : '.16'
+    const box = (price: number, fill: string) => {
+      const y = f.Y(price)
+      under.push(`<rect x="${f1(x1)}" y="${f1(Math.min(yE, y))}" width="${f1(xEnd - x1)}" height="${f1(Math.max(1, Math.abs(yE - y)))}" fill="${fill}" fill-opacity="${op}"/>`)
+    }
+    const take = p.takes[0]
+    const stop = p.stops[0]
+    if (take !== undefined) box(take, f.up)
+    if (stop !== undefined) box(stop, f.down)
+  }
+  const line = (price: number, stroke: string, w: number, dash = '') => {
+    if (!isIn(price)) return
+    const y = w === 1 ? Math.round(f.Y(price)) + 0.5 : f.Y(price)
+    under.push(`<line x1="${f1(x1)}" x2="${f1(xEnd)}" y1="${f1(y)}" y2="${f1(y)}" stroke="${stroke}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`)
+  }
+  for (const t of p.takes) line(t, f.up, 1.5)
+  for (const s of p.stops) line(s, f.down, 1.5)
+  if (p.liquidation !== null) line(p.liquidation, f.down, 1, '4 3')
+  line(p.entry, f.bright, 1)
+  const at = p.from === null ? null : f.candleAt(p.from)
+  if (at && at.x >= 0 && at.x <= f.markEnd) {
+    const c = at.c
+    // A plan opened nothing: its start has the hollow dot alone.
+    if (!plan)
+      under.push(
+        p.side === 'long'
+          ? `<path d="M${f1(at.x)} ${f1(f.Y(c.l) + 4)}l4 7h-8Z" fill="${f.bright}"/>`
+          : `<path d="M${f1(at.x)} ${f1(f.Y(c.h) - 4)}l4 -7h-8Z" fill="${f.bright}"/>`,
+      )
+    // Where a plan ended: the trade look's exit, a dashed line from the start and a filled dot, in that side's colour.
+    const ex = plan?.exit
+    if (ex && exitAt && exitAt.x <= f.markEnd && isIn(ex.price) && isIn(p.entry)) {
+      const col = ex.isTake ? f.up : f.down
+      under.push(
+        `<line x1="${f1(at.x)}" y1="${f1(yE)}" x2="${f1(exitAt.x)}" y2="${f1(f.Y(ex.price))}" stroke="${col}" stroke-width="1.2" stroke-dasharray="3 2"/>`,
+        `<circle cx="${f1(exitAt.x)}" cy="${f1(f.Y(ex.price))}" r="2.6" fill="${col}"/>`,
+      )
+    }
+    if (isIn(p.entry)) under.push(`<circle cx="${f1(at.x)}" cy="${f1(yE)}" r="3" fill="${f.panel}" stroke="${f.bright}" stroke-width="1.3"/>`)
+  }
+  // The tags, apart; one off the scale is pinned at its edge with an arrow.
+  type T = { y: number; s: string; ink: string; filled: boolean; arrow?: 'up' | 'down'; isAnchor?: boolean; x?: number }
+  const top = f.pTop + 9
+  const bottom = f.pBot - 9
+  const tagOf = (price: number, s: string, ink: string, filled = false): T => {
+    const y = f.Y(price)
+    return y < f.pTop ? { y: top, s, ink, filled, arrow: 'up' } : y > f.pBot ? { y: bottom, s, ink, filled, arrow: 'down' } : { y, s, ink, filled }
+  }
+  const tags: T[] = plan
+    ? [
+        { ...tagOf(p.entry, plan.entry, f.bright, true), isAnchor: true },
+        ...p.stops.map(s => tagOf(s, plan.stop, f.bad)),
+        ...p.takes.map(t => tagOf(t, plan.take, f.good)),
+      ]
+    : [
+        { ...tagOf(p.entry, `Entry ${fmtPrice(p.entry)}`, f.bright, true), isAnchor: true },
+        ...p.stops.map(s => tagOf(s, `Your stop ${fmtPrice(s)}`, f.bad)),
+        ...p.takes.map(t => tagOf(t, `Your take profit ${fmtPrice(t)}`, f.good)),
+        ...(p.liquidation !== null ? [tagOf(p.liquidation, `Liquidation ${fmtPrice(p.liquidation)}`, f.bad)] : []),
+      ]
+  const widthOf = (t: T) => textWidth(t.s, FS_S, t.filled) + 12 + (t.arrow ? 10 : 0)
+  let widest = Math.max(...tags.map(widthOf))
+  // A plan's tags in short words (the prices alone; the reply has the rest).
+  const shorten = (ts: T[]) => {
+    for (const t of ts) t.s = t.s.replace(/ · .*$/, '')
+  }
+  // Right-aligned to end just left of the open (a plan's in short words when only those fit); else starting just right
+  // of it, so the open's dot stays in view (a plan that ended: right of its end, so its exit stays in view too); else
+  // (the open not known or off the chart) at the left edge.
+  let right = xF !== null && xF - 8 - widest >= 4 ? xF - 8 : null
+  if (right === null && plan && xF !== null && xF - 8 - Math.max(...tags.map(t => widthOf({ ...t, s: t.s.replace(/ · .*$/, '') }))) >= 4) {
+    shorten(tags)
+    widest = Math.max(...tags.map(widthOf))
+    right = xF - 8
+  }
+  const from = plan?.exit && exitAt ? xEnd + 6 : xF === null ? null : xF + 8
+  let after = right === null && xF !== null && xF >= 0 && from !== null && from + widest <= f.markEnd ? from : null
+  const spread = spreadTags(tags, 16, top, bottom, true)
+  const xOf = (t: T) => t.x ?? (right !== null ? right - widthOf(t) : after !== null ? after : 4)
+  // Tags already drawn here (the open position's): this column steps left of them; with no room there it goes to the
+  // left edge in its short words (the prices alone; the reply has the rest) and each tag takes the nearest free row
+  // among theirs, so none covers another.
+  const overlaps = (t: T, b: TagBox) => xOf(t) < b.x + b.w + 4 && xOf(t) + widthOf(t) + 4 > b.x
+  const blocked = taken.filter(b => spread.some(t => Math.abs(t.y - b.y) < 16 && overlaps(t, b)))
+  if (blocked.length > 0) {
+    const leftOf = Math.min(...blocked.map(b => b.x)) - 6
+    if (leftOf - widest >= 4) [right, after] = [leftOf, null]
+    else {
+      ;[right, after] = [null, 4]
+      shorten(spread)
+      // Top to bottom, each under the one before, so the stop and take profit stay on their sides of the entry.
+      let prev = -Infinity
+      for (const t of spread) {
+        const near = taken.filter(b => overlaps(t, b)).map(b => b.y)
+        const free = (y: number) => y >= top && y <= bottom && y >= prev + 16 && near.every(o => Math.abs(y - o) >= 16)
+        const d = Array.from({ length: 241 }, (_, k) => (k % 2 === 1 ? (k + 1) / 2 : -k / 2)).find(k => free(t.y + k))
+        if (d !== undefined) t.y += d
+        else {
+          // No free row (two pinned at one edge): just right of the tags on its row.
+          const x = Math.max(...taken.filter(b => Math.abs(b.y - t.y) < 16 && overlaps(t, b)).map(b => b.x + b.w + 6))
+          if (Number.isFinite(x) && x + widthOf(t) <= f.markEnd) t.x = x
+        }
+        prev = t.y
+      }
+    }
+  }
+  for (const t of spread) {
+    const w = widthOf(t)
+    const x = xOf(t)
+    boxes.push({ x, y: t.y, w })
+    const ink = t.filled ? f.panel : t.ink
+    // The entry's tag filled in ink; the others on the panel's knockout (as a level's label), so no line runs through.
+    over.push(t.filled ? `<rect x="${f1(x)}" y="${f1(t.y - 8)}" width="${f1(w)}" height="16" rx="3" fill="${t.ink}"/>` : `<rect class="k" x="${f1(x)}" y="${f1(t.y - 8)}" width="${f1(w)}" height="16" rx="3"/>`)
+    if (t.arrow) {
+      const ax = x + 10
+      over.push(t.arrow === 'up' ? `<path d="M${f1(ax)} ${f1(t.y - 4)}l4 7h-8Z" fill="${ink}"/>` : `<path d="M${f1(ax)} ${f1(t.y + 4)}l4 -7h-8Z" fill="${ink}"/>`)
+    }
+    over.push(`<text x="${f1(x + 6 + (t.arrow ? 10 : 0))}" y="${f1(t.y + 4)}" font-size="${FS_S}" fill="${ink}"${t.filled ? ' font-weight="600"' : ''}>${esc(t.s)}</text>`)
+  }
+  return { under, over, boxes }
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const dayOf = (t: number) => `${new Date(t).getUTCDate()} ${MONTHS[new Date(t).getUTCMonth()] ?? ''}`
+const clockOf = (t: number) => new Date(t).toISOString().slice(11, 16)
+
+/**
+ * A trade on the chart in one line, for the hovered candle's readout: "Trade 14 · in 12 Dec 09:00 at 47,120 · out 21:00
+ * at 47,101 · Lost 0.04% · closed by the rule"; `short`: "Trade 14 · Lost 0.04% · closed by the rule". Times in UTC,
+ * days alone on daily candles.
+ */
+export function tradeLine(info: TradeInfo, t: number, t2: number, isDaily: boolean, short = false): string {
+  const head = `Trade ${info.no}`
+  const tail = `${resultWords(info.ret)} · ${info.how}`
+  return short ? `${head} · ${tail}` : `${head} · ${tradePrices(info, t, t2, isDaily)} · ${tail}`
+}
+
+/**
+ * A trade's way in and out: "in 12 Dec 09:00 at 47,120 · out 21:00 at 47,101" (the day again only when it changed); a
+ * trade still open says where it was when the test ran, as the test picture's Now: "in 12 Dec 09:00 at 47,120 · now at 47,101".
+ */
+export function tradePrices(info: TradeInfo, t: number, t2: number, isDaily: boolean): string {
+  const at = (x: number) => (isDaily ? dayOf(x) : `${dayOf(x)} ${clockOf(x)}`)
+  if (info.how === 'still open') return `in ${at(t)} at ${fmtPrice(info.entry)} · now at ${fmtPrice(info.exit)}`
+  const out = isDaily || dayOf(t) !== dayOf(t2) || new Date(t).getUTCFullYear() !== new Date(t2).getUTCFullYear() ? at(t2) : clockOf(t2)
+  return `in ${at(t)} at ${fmtPrice(info.entry)} · out ${out} at ${fmtPrice(info.exit)}`
+}
+
+/** How a trade closed in a word or two, for a list row: rule, stop, take profit, after 24 candles, still open. */
+export function howShort(how: string): string {
+  return how.replace(/^closed (by the |at the )?/, '')
+}
+
+/** A trade as a row of the Trades menu: "14 · 12 Dec 09:00 · Lost 0.04% · rule"; the day alone on daily candles; `short` (a narrow pane): without how it closed. */
+export function tradeRow(info: TradeInfo, t: number, isDaily: boolean, short = false): string {
+  return `${info.no} · ${isDaily ? dayOf(t) : `${dayOf(t)} ${clockOf(t)}`} · ${resultWords(info.ret)}${short ? '' : ` · ${howShort(info.how)}`}`
+}
+
+/** The trade stepped to, in one line: "Trade 12 of 14 · Lost 0.04% · closed at the stop"; in fewer `columns`, "· stop", then without how. */
+export function tradeStep(info: TradeInfo, columns = Infinity): string {
+  const head = `Trade ${info.no} of ${info.of} · ${resultWords(info.ret)}`
+  return [`${head} · ${info.how}`, `${head} · ${howShort(info.how)}`].find(l => l.length <= columns) ?? head
+}
+
+/** A span of candles in words, by their open times: "2 Dec 03:00 to 4 Dec 09:00"; days alone on daily candles. */
+export function spanWords(t: number, t2: number, isDaily: boolean): string {
+  const at = (x: number) => (isDaily ? dayOf(x) : `${dayOf(x)} ${clockOf(x)}`)
+  return `${at(t)} to ${at(t2)}`
+}
 
 const MIN = 60_000
 const STEPS = [5, 15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880, 4320, 5760, 10080, 20160, 43200].map(m => m * MIN)
@@ -239,19 +585,60 @@ export type SvgDetail = 'full' | 'no-hover-values' | 'no-hover'
 /** Layer pins kept when a crowded chart must shrink to fit the frame: the newest. */
 const MAX_PINS_SHOWN = 120
 
-/** The chart as an SVG document; falls back to less hover detail to stay under the frame's size limit. */
-export function deskSvg(input: DeskInput, interval: string, coin: string, fanLabel: string | null): string {
-  // The desktop's pane-wide chart first shows fewer, wider candles, so hovering still gives every value.
-  // Less detail comes only after that, on the widest candles tried, so the fewest candles carry it.
-  const p0 = input.pitch ?? DEFAULT_PITCH
-  let widest = input
-  for (const k of input.fluid ? [1, 1.2, 1.45, 1.75, 2.1, 2.5, 3] : [1]) {
-    const pitch = Math.round(p0 * k * 10) / 10
-    if (k > 1 && ((input.width ?? W) / pitch < 60 || pitch > 40)) break
-    widest = k === 1 ? input : { ...input, pitch }
-    const svg = deskSvgAt(widest, interval, coin, fanLabel, 'full')
-    if (svg.length <= 110_000) return svg
+/**
+ * The size a fluid chart's pitch is chosen at: a little under the 110,000 the full drawing keeps to, so a page further
+ * back (other prices, other trades in view) still draws with every hover value.
+ */
+const FIT_SIZE = 107_000
+
+/** The widenings a fluid chart tries, from its own pitch: about 10% apart, to three times as wide. */
+const WIDER = [1, 1.1, 1.2, 1.3, 1.45, 1.6, 1.75, 1.9, 2.1, 2.3, 2.5, 2.75, 3]
+
+/**
+ * The pitch a fluid chart is drawn at, and its full drawing when the input is the very view it was chosen on. The
+ * desktop's pane-wide chart shows fewer, wider candles when the full drawing is too big, so hovering still gives every
+ * value. The live chart is fitted as drawn (with the DaviddTech+ range or paths ahead). A look back is fitted once for
+ * every page, on all the candles without anything at the right (the most candles a page shows), so paging never
+ * changes the pitch and the chart bar counts the candles drawn (deskCount).
+ */
+function fitOf(whole: DeskInput, interval: string, coin: string, fanLabel: string | null): { pitch: number | undefined; full: string | null } {
+  if (!whole.fluid || whole.fitted) return { pitch: whole.pitch, full: null }
+  const p0 = whole.pitch ?? DEFAULT_PITCH
+  const isLive = (whole.back ?? 0) <= 0
+  const ref: DeskInput = isLive ? whole : { ...whole, back: 0, fan: null, ghost: null, reveal: undefined }
+  const at = (p: number) => deskSvgAt({ ...ref, pitch: p }, interval, coin, fanLabel, 'full')
+  const first = at(p0)
+  if (first.length <= FIT_SIZE) return { pitch: p0, full: isLive ? first : null }
+  // The size goes about as the candles drawn, so the first try past the pane's own pitch is near the one that fits.
+  const guess = (first.length / FIT_SIZE) * 0.92
+  let pitch = p0
+  for (const k of WIDER.slice(1)) {
+    const p = Math.round(p0 * k * 10) / 10
+    if ((whole.width ?? W) / p < 60 || p > 40) break
+    pitch = p
+    if (k < guess && k !== WIDER.at(-1)) continue
+    const svg = at(p)
+    if (svg.length <= FIT_SIZE) return { pitch, full: isLive ? svg : null }
   }
+  return { pitch, full: null }
+}
+
+/**
+ * The pitch deskSvg draws this input at: a fluid chart's live view as drawn, and every page of a look back (any `back`
+ * over 0) at one pitch of its own (see fitOf).
+ */
+export function deskPitch(whole: DeskInput, interval: string, coin: string, fanLabel: string | null): number {
+  return fitOf(whole, interval, coin, fanLabel).pitch ?? DEFAULT_PITCH
+}
+
+/** The chart as an SVG document; falls back to less hover detail to stay under the frame's size limit. */
+export function deskSvg(whole: DeskInput, interval: string, coin: string, fanLabel: string | null): string {
+  const fit = fitOf(whole, interval, coin, fanLabel)
+  const at = (whole.back ?? 0) > 0 ? pastInput(whole, whole.back as number) : whole
+  // Less detail comes only after the pitch is chosen, at that pitch: the candles drawn never change with it.
+  const widest = whole.fluid && !whole.fitted ? { ...at, pitch: fit.pitch } : at
+  const first = fit.full !== null && at === whole ? fit.full : deskSvgAt(widest, interval, coin, fanLabel, 'full')
+  if (first.length <= 110_000) return first
   for (const detail of ['no-hover-values', 'no-hover'] as const) {
     const svg = deskSvgAt(widest, interval, coin, fanLabel, detail)
     if (svg.length <= (detail === 'no-hover' ? MAX_SVG : 110_000)) return svg
@@ -285,29 +672,24 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   const isCb = pal === PALETTES.colorblind
   const inks = isCb ? INKS.colorblind : INKS.classic
   const th = THEMES[input.theme ?? 'dark']
-  const PITCH = Math.max(2, Math.min(40, input.pitch ?? DEFAULT_PITCH))
+  // The scale fits the longest price it shows; the range or the paths ahead take their room at the right.
+  const { PITCH, VW, SCALE, plotRight, hasFan, ghost, fanW, plotW, n } = plotOf(input)
   const BODY = Math.max(1, Math.round(PITCH * 0.7 * 10) / 10)
   const studies = input.studies ?? []
-  const lowers = studies.filter(s => s.pane === 'lower').slice(0, 2)
   const prices = studies.filter(s => s.pane === 'price')
-  const VW = Math.max(280, Math.round(input.width ?? W))
-  const PH = Math.max(160, Math.round(input.priceH ?? PRICE_H))
+  let PH = Math.max(160, Math.round(input.priceH ?? PRICE_H))
   const LH = Math.max(70, Math.round(input.lowerH ?? LOWER_H))
-  const H = svgHeight(lowers.length, PH, LH)
-  // The scale fits the longest price it shows.
-  let topPrice = 0
-  for (const c of input.candles.slice(-300)) topPrice = Math.max(topPrice, c.h)
-  const SCALE = Math.max(SCALE_MIN, Math.ceil(Math.max(fmtPrice(topPrice).length, fmtPrice(input.candles.at(-1)?.c ?? 0).length) * CH + 18))
-  const plotRight = VW - SCALE
-  const hasFan = input.fan !== null && input.candles.length > 0
-  const ghost = !hasFan && input.ghost && input.candles[input.ghost.anchor] ? input.ghost : null
-  // Paths ahead keep the candles' own spacing, so ten candles ahead look ten candles long.
-  const ghostAhead = ghost ? ghost.median.length - (input.candles.length - 1 - ghost.anchor) : 0
-  const fanW = hasFan ? Math.max(Math.round(plotRight * 0.22), Math.min(160, Math.round(plotRight * 0.3))) : ghost && ghostAhead > 0 ? Math.min(Math.round(plotRight * 0.3), Math.max(100, ghostAhead * PITCH + 14)) : 0
-  const plotW = plotRight - fanW
-  const n = Math.max(1, Math.floor(plotW / PITCH))
   const candles = input.candles.slice(-n)
   const cut = (s: Study) => tail(s, candles.length)
+  // A line of Claude's own in a pane under the price that covers under a third of the candles shown (a running total
+  // that starts near the right edge) would leave its pane nearly empty: its latest value goes in the legend instead.
+  const isSparse = (s: Study) => s.id.startsWith('layer ') && (cut(s).series[0]?.values.filter(v => v !== null && v !== undefined && Number.isFinite(v)).length ?? 0) * 3 < candles.length
+  const lowers = studies.filter(s => s.pane === 'lower' && !isSparse(s)).slice(0, 2)
+  const sparse = studies.filter(s => s.pane === 'lower' && isSparse(s)).flatMap(s => {
+    const v = (cut(s).series[0]?.values ?? []).filter((x): x is number => x !== null && x !== undefined && Number.isFinite(x)).at(-1)
+    return v === undefined ? [] : [{ name: `${plainName(s)} ${fmtStudy(s, v, fmtPrice)}`, ink: s.ink ?? th.text, always: true }]
+  })
+  let H = svgHeight(lowers.length, PH, LH)
   // Compare: the other coin from its anchor candle, as a % line in its own ink.
   const cmp = input.compare ? compareStudy(input.compare.coin, input.candles, input.compare.candles, input.compare.from) : null
   const shownPrices = [...prices, ...(cmp ? [cmp] : [])].map(cut)
@@ -357,8 +739,16 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   }
   // Claude's pins and spans by name, after the lines (on a row of their own when the lines stack one a row): a swatch
   // and the name, no values, so they stay out of the value column and the hover. Only those drawn on these candles.
-  const namedRows: { name: string; ink: string; x: number; y: number }[] = []
-  if ((input.named?.length ?? 0) > 0) {
+  const namedRows: { name: string; ink: string; x: number; y: number; isBare?: boolean }[] = []
+  // Each plan says how it went, in the plan's own words ("Plan, a drawing only · Neither reached yet"), its swatch in the
+  // colour of what was reached first; wrapped to the chart's width rather than cut.
+  const plans = (input.marks ?? []).filter(m => m.kind === 'plan')
+  const planEntries = plans.map(m => {
+    const o = planOutcome(m, input.candles)
+    const ink = o.kind === 'stop' ? hex(pal.down) : o.kind === 'take' ? hex(pal.up) : th.bright
+    return { name: `Plan${plans.length > 1 ? ` from ${fmtMark(m.price)}` : ''}, a drawing only · ${planOutcomeText(o, input.candles)}`, ink, always: true, wrap: true }
+  })
+  if ((input.named?.length ?? 0) > 0 || sparse.length > 0 || planEntries.length > 0) {
     const first = candles[0]
     const end = candles[candles.length - 1]
     const step = Math.max(1, candleStep(input.candles))
@@ -374,10 +764,35 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     let row = lastRow && !isStacked ? legendRows - 1 : legendRows
     let x = lastRow && !isStacked ? lastRow.x + lastRow.nameW + valueW(lastRow.s) + 18 : 6
     let usedRow = -1
-    for (const e of input.named ?? []) {
-      if (!(e.marks ? e.marks.some(m => keys.has(keyOf(m))) : drawn.some(m => (m.ink ?? '') === e.ink))) continue
-      // A name wider than the chart is cut to fit, so it never reaches the price scale.
-      const name = e.name.slice(0, Math.max(1, Math.floor((plotRight - 28) / CH)))
+    const entries: { name: string; ink: string; marks?: readonly Mark[]; of?: number; always?: boolean; wrap?: boolean }[] = [...sparse, ...(input.named ?? []), ...planEntries]
+    for (const e of entries) {
+      if (e.wrap) {
+        // On a row of its own, its words wrapped at spaces; the rows after the first line up under its words.
+        const room = Math.max(8, Math.floor((plotRight - 28) / CH))
+        const lines: string[] = []
+        for (const w of e.name.split(' ')) {
+          const prev = lines[lines.length - 1]
+          if (prev !== undefined && prev.length + 1 + w.length <= room) lines[lines.length - 1] = `${prev} ${w}`
+          else lines.push(w)
+        }
+        if (x > 6) row++
+        let isCut = false
+        lines.forEach((line, k) => {
+          if (isCut || rowsY(row + k) + 9 > LEGEND + PH - 60) return void (isCut = true)
+          namedRows.push({ name: line, ink: e.ink, x: 6, y: rowsY(row + k), ...(k > 0 ? { isBare: true } : {}) })
+          usedRow = row + k
+        })
+        row = Math.max(row, usedRow + 1)
+        x = 6
+        continue
+      }
+      if (!e.always && !(e.marks ? e.marks.some(m => keys.has(keyOf(m))) : drawn.some(m => (m.ink ?? '') === e.ink))) continue
+      // A test's trades say how many of them the chart shows: "Past test trades · 2 of 14 in view".
+      const seen = e.of !== undefined && e.marks ? e.marks.filter(m => m.kind === 'pin' && keys.has(keyOf(m))).length : 0
+      const full = e.of !== undefined && e.of > 0 ? `${e.name} · ${seen} of ${e.of} in view` : e.name
+      // A name wider than the chart is cut to fit, so it never reaches the price scale; the count goes first.
+      const room = Math.max(1, Math.floor((plotRight - 28) / CH))
+      const name = full.length <= room ? full : e.name.slice(0, room)
       const w = 14 + name.length * CH
       if (x > 6 && x + w > plotRight - 8) {
         row++
@@ -394,6 +809,14 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   }
   /** Where the legend band ends and the candles begin. */
   const legendBottom = legendRows > 0 ? rowsY(legendRows - 1) + 9 : 8
+  // A position's and a plan's price tags (16 px each) keep room under the legend, which stacks in a narrow chart: the
+  // price pane grows rather than the tags covering one another. One plan counts: more plans than that crowd as before.
+  const posTags = input.position && !input.reveal ? 1 + input.position.stops.length + input.position.takes.length + (input.position.liquidation !== null ? 1 : 0) : 0
+  const tagCount = posTags + Math.max(0, ...plans.map(m => 1 + (m.stop !== undefined ? 1 : 0) + (m.take !== undefined ? 1 : 0)))
+  if (tagCount > 0 && legendBottom - LEGEND + TAG_ROOM + 16 * tagCount > PH) {
+    PH = legendBottom - LEGEND + TAG_ROOM + 16 * tagCount
+    H = svgHeight(lowers.length, PH, LH)
+  }
   const cmpShown = shownPrices.find(s => s.pctOf !== undefined)
   const shownLowers = lowers.map(cut)
   const last = candles[candles.length - 1]
@@ -436,9 +859,19 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
         hi = Math.max(hi, v)
       }
     }
+    const t0 = candles[0]?.t ?? 0
+    const t1 = candles[candles.length - 1]?.t ?? 0
     for (const m of input.marks ?? []) {
+      // A trade's take profit and stop near the candles, when the trade is in view: its zones show whole.
+      if (m.kind === 'span' && m.info && m.t !== undefined && m.t2 !== undefined && m.t2 >= t0 && m.t <= t1) {
+        for (const p of levelsOf(m.info)) if (p !== null && p >= lo0 - reach && p <= hi0 + reach) {
+          lo = Math.min(lo, p)
+          hi = Math.max(hi, p)
+        }
+        continue
+      }
       if (m.kind === 'note' || m.kind === 'pin' || m.kind === 'span') continue
-      for (const p of [m.price, m.price2 ?? m.price]) if (p >= lo - reach && p <= hi + reach) {
+      for (const p of m.kind === 'plan' ? [m.price, m.stop ?? m.price, m.take ?? m.price] : [m.price, m.price2 ?? m.price]) if (p >= lo - reach && p <= hi + reach) {
         lo = Math.min(lo, p)
         hi = Math.max(hi, p)
       }
@@ -474,6 +907,21 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   // Candle length, and where the candles shown start among all of them: marks are placed by time.
   const stepMs = candleStep(input.candles)
   const off = input.candles.length - candles.length
+  /**
+   * Where a time falls, also off either edge: on its candle among all the candles (a trade starting left of the chart
+   * keeps its place), as the candles and pins are placed, so a gap in the candles moves nothing; before the first
+   * candle or after the last one, by time from that end (cut there by the pane's edge).
+   */
+  const xAt = (t: number): number => {
+    const all = input.candles
+    const first = all[0]
+    const last = all[all.length - 1]
+    const step = Math.max(1, stepMs)
+    if (!first || !last) return X(0)
+    if (t < first.t) return X(-off) - ((first.t - t) / step) * PITCH
+    if (t >= last.t + step) return X(all.length - 1 - off) + ((t - last.t) / step) * PITCH
+    return X(candleIndexAt(all, t, stepMs) - off)
+  }
   /** The candles shown that a span from t to t2 covers, cut to the chart; null when it lies wholly off it. */
   const spanAt = (t: number, t2: number): [number, number] | null => {
     const first = candles[0]
@@ -528,8 +976,8 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   for (const p of ticks) {
     // A price too close to the chart's top or bottom edge would be cut by the pane under it: left out.
     if (Y(p) < pTop + 8 || Y(p) > pBot - 7) continue
-    // Nor where the last price's tag sits on the scale.
-    if (last && Math.abs(Y(p) - Y(last.c)) < 17) {
+    // Nor where the last price's tag sits on the scale, or the PAST tag over it.
+    if ((!input.past && last && Math.abs(Y(p) - Y(last.c)) < 17) || (input.past && Y(p) < 36)) {
       out.push(`<line class="g" x1="0" x2="${plotRight}" y1="${f1(Y(p))}" y2="${f1(Y(p))}"/>`)
       continue
     }
@@ -713,31 +1161,99 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     out.push('</g>')
   }
 
-  // Lab trades: a light box between the entry and exit closes, a dashed line across it, a hollow dot at the entry
-  // and a filled one at the exit, in the up color when the trade made money and the down color when it lost.
+  // Lab trades as the test picture draws one. A trade with its prices is placed by time and price, so one that runs
+  // off either edge is cut there: from 24 px wide the take profit and stop zones from the entry (with neither, the box
+  // from the entry to the exit) under their lines, narrower the lines alone; then a dashed line from the entry to the
+  // exit in the result's colour (muted when it rounds to nothing), a hollow dot at the entry and a filled one at the
+  // exit. An older trade without its prices keeps the box between its entry and exit closes.
   const tradeMarks = marks.filter(m => m.kind === 'span' && m.trade && m.t !== undefined && m.t2 !== undefined)
   if (tradeMarks.length > 0) {
     out.push('<g clip-path="url(#pp)" pointer-events="none">')
+    const fillOp = isLight ? '.12' : '.16'
     for (const m of tradeMarks) {
+      const info = m.info
+      if (info) {
+        const x1 = xAt(m.t as number)
+        const x2 = Math.max(x1 + 1, xAt(m.t2 as number))
+        if (x2 < -PITCH || x1 > plotRight + PITCH) continue
+        const col = isFlat(info.ret) ? th.text : info.ret > 0 ? up : down
+        const yE = Y(info.entry)
+        const yX = Y(info.exit)
+        const [takeAt, stopAt] = levelsOf(info)
+        const box = (y: number, fill: string) =>
+          out.push(`<rect x="${f1(x1)}" y="${f1(Math.min(yE, y))}" width="${f1(x2 - x1)}" height="${f1(Math.max(1, Math.abs(yE - y)))}" fill="${fill}" fill-opacity="${fillOp}"/>`)
+        const level = (y: number, stroke: string, w: number) => out.push(`<line x1="${f1(x1)}" x2="${f1(x2)}" y1="${f1(y)}" y2="${f1(y)}" stroke="${stroke}" stroke-width="${w}"/>`)
+        if (x2 - x1 >= 24) {
+          if (takeAt !== null) box(Y(takeAt), up)
+          if (stopAt !== null) box(Y(stopAt), down)
+          if (takeAt === null && stopAt === null) box(yX, col)
+        }
+        if (takeAt !== null) level(Y(takeAt), up, 1.5)
+        if (stopAt !== null) level(Y(stopAt), down, 1.5)
+        level(yE, th.bright, 1)
+        out.push(`<line x1="${f1(x1)}" y1="${f1(yE)}" x2="${f1(x2)}" y2="${f1(yX)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="4 3"/>`)
+        out.push(`<circle cx="${f1(x1)}" cy="${f1(yE)}" r="3" fill="${th.panel}" stroke="${th.bright}" stroke-width="1.3"/><circle cx="${f1(x2)}" cy="${f1(yX)}" r="3" fill="${col}"/>`)
+        continue
+      }
       // Placed among all the candles: a trade that starts left of the chart still runs from its own entry close, and
       // the pane's edge cuts it. One wholly off the chart is left out.
       const j1 = candleIndexAt(input.candles, m.t as number, stepMs)
       const j2 = candleIndexAt(input.candles, m.t2 as number, stepMs)
+      const end = input.candles[input.candles.length - 1]
+      if (j1 >= 0 && j2 < 0 && end && (m.t2 as number) >= end.t + Math.max(1, stepMs)) {
+        // Its exit is right of the chart (looking back), so its close is not among these candles: it keeps the band,
+        // cut at the chart's edge, as a trade the chart's edge cuts does.
+        const at = spanAt(m.t as number, m.t2 as number)
+        if (!at) continue
+        const bx1 = X(at[0]) - PITCH / 2
+        const bx2 = X(at[1]) + PITCH / 2
+        out.push(`<rect x="${f1(bx1)}" y="${pTop}" width="${f1(Math.max(1, bx2 - bx1))}" height="${f1(pBot - pTop)}" fill="${m.ink ?? inks[2]}" fill-opacity="${isLight ? '.07' : '.09'}"/>`)
+        continue
+      }
       if (j1 < 0 || j2 < 0 || j2 - off < 0) continue
       const x1 = X(j1 - off)
       const x2 = X(j2 - off)
       const y1 = Y((input.candles[j1] as Candle).c)
       const y2 = Y((input.candles[j2] as Candle).c)
       const col = m.trade === 'won' ? up : down
-      out.push(`<rect x="${f1(x1)}" y="${f1(Math.min(y1, y2))}" width="${f1(Math.max(1, x2 - x1))}" height="${f1(Math.max(1, Math.abs(y2 - y1)))}" fill="${col}" fill-opacity="${isLight ? '.12' : '.16'}"/>`)
+      out.push(`<rect x="${f1(x1)}" y="${f1(Math.min(y1, y2))}" width="${f1(Math.max(1, x2 - x1))}" height="${f1(Math.max(1, Math.abs(y2 - y1)))}" fill="${col}" fill-opacity="${fillOp}"/>`)
       out.push(`<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${col}" stroke-width="1.2" stroke-dasharray="3 2"/>`)
       out.push(`<circle cx="${f1(x1)}" cy="${f1(y1)}" r="2.6" fill="${th.panel}" stroke="${col}" stroke-width="1.3"/><circle cx="${f1(x2)}" cy="${f1(y2)}" r="2.6" fill="${col}"/>`)
     }
     out.push('</g>')
   }
+  // The member's open position, in the same look; never in practice. Plans (a drawing only) in that look too.
+  const ti = textInks(input.theme ?? 'dark', pal)
+  const frame: PositionFrame = {
+    Y, xAt, markEnd, pTop, pBot, panel: th.panel, bright: th.bright, up, down, good: ti.good, bad: ti.bad, isLight,
+    candleAt: t => {
+      const i = candleIndexAt(candles, t, stepMs)
+      const c = candles[i]
+      return i < 0 || !c ? null : { x: X(i), c }
+    },
+  }
+  const posLook = input.position && !input.reveal ? positionLook(input.position, frame) : null
+  // Plans after it, each stepping around the tags drawn before it; with the position on the chart too, a plan's entry
+  // says "Plan entry", so the two entries never read alike.
+  const placed: TagBox[] = [...(posLook?.boxes ?? [])]
+  const planLooks = plans.map(m => {
+    const o = planOutcome(m, input.candles)
+    const tags = planTags(m)
+    const exit = (o.kind === 'stop' || o.kind === 'take') && o.t !== undefined ? { t: o.t, price: (o.kind === 'stop' ? m.stop : m.take) ?? m.price, isTake: o.kind === 'take' } : undefined
+    const look = positionLook(
+      { side: planSide(m), entry: m.price, stops: m.stop === undefined ? [] : [m.stop], takes: m.take === undefined ? [] : [m.take], liquidation: null, from: m.t ?? null },
+      frame,
+      { ...tags, entry: posLook ? tags.entry.replace(/^Entry/, 'Plan entry') : tags.entry, ...(exit ? { exit } : {}) },
+      placed,
+    )
+    placed.push(...look.boxes)
+    return look
+  })
+  for (const look of [...planLooks, ...(posLook ? [posLook] : [])]) if (look.under.length > 0) out.push('<g clip-path="url(#pp)" pointer-events="none">', ...look.under, '</g>')
 
   // Levels across the chart with their price on the scale, and notes above their candle.
   out.push('<g clip-path="url(#pp)">')
+  const pinTexts: { t: number; x0: number; x1: number; y0: number; y1: number; svg: string; isTrade: boolean }[] = []
   // Mark labels sit on the left edge; one that would cover the legend or another label moves to the right end.
   const taken: { x: number; y0: number; y1: number }[] = []
   const labelX = (top: number, h: number, w: number): number => {
@@ -832,7 +1348,10 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
         const isLeft = isBeside && x + 7 + w > plotRight
         const tx = isBeside ? (isLeft ? x - 7 : x + 7) : Math.min(plotRight - w / 2 - 2, Math.max(w / 2 + 2, x))
         const anchor = isBeside ? (isLeft ? 'end' : 'start') : 'middle'
-        out.push(`<text class="t" x="${f1(tx)}" y="${f1(isBeside ? py + 3.5 : ly)}" fill="${pc}" font-size="${FS_S}" text-anchor="${anchor}" stroke="${th.panel}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${esc(m.label)}</text>`)
+        const ty = isBeside ? py + 3.5 : ly
+        const x0 = anchor === 'middle' ? tx - w / 2 : anchor === 'end' ? tx - w : tx
+        const isTrade = tradeMarks.some(s => s.info && s.ink === m.ink && (s.t as number) <= (m.t as number) && (m.t as number) <= (s.t2 as number))
+        pinTexts.push({ t: m.t, x0, x1: x0 + w, y0: ty - 10, y1: ty + 3, isTrade, svg: `<text class="t" x="${f1(tx)}" y="${f1(ty)}" fill="${pc}" font-size="${FS_S}" text-anchor="${anchor}" stroke="${th.panel}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${esc(m.label)}</text>` })
       }
     } else if (m.kind === 'note' && m.t !== undefined) {
       // The candle that holds the note's time, so a note made on a shorter interval stays on its longer candle.
@@ -856,11 +1375,20 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
       out.push(`<rect x="${f1(lx)}" y="${f1(top)}" width="${f1(w)}" height="19" rx="3" fill="${th.bright}"/><text x="${f1(lx + 5)}" y="${f1(top + 14)}" fill="${th.panel}">${esc(m.label)}</text>`)
     }
   }
+  // Lab trades' pin labels that would run into one another (close trades in a narrow chart): the newest keeps its
+  // label; every pin keeps its arrow, and the hover still has each trade's result. Other pins keep every label.
+  const keptPins = pinTexts.filter(p => !p.isTrade)
+  for (const p of pinTexts.filter(q => q.isTrade).sort((a, b) => b.t - a.t)) if (keptPins.every(k => p.x1 + 2 < k.x0 || p.x0 > k.x1 + 2 || p.y1 + 1 < k.y0 || p.y0 > k.y1 + 1)) keptPins.push(p)
+  const isKept = new Set(keptPins)
+  out.push(...pinTexts.filter(p => isKept.has(p)).map(p => p.svg))
   out.push('</g>')
   out.push(...tags)
+  for (const look of [...planLooks, ...(posLook ? [posLook] : [])]) if (look.over.length > 0) out.push('<g pointer-events="none">', ...look.over, '</g>')
 
-  // Last price: a dotted line and its tag on the scale, the interval under it.
-  if (last) {
+  // Last price: a dotted line and its tag on the scale, the interval under it. Looking back there is none: a muted
+  // PAST tag sits at the top of the scale instead.
+  if (input.past) out.push(`<rect x="${plotRight + 4}" y="6" width="${SCALE - 9}" height="22" rx="4" fill="${th.grid}"/><text class="t m" x="${f1(plotRight + 4 + (SCALE - 9) / 2)}" y="21" font-size="12" font-weight="600">PAST</text>`)
+  else if (last) {
     const y = Y(last.c)
     const col = last.c >= last.o ? up : down
     const txt = hex(last.c >= last.o ? pal.upText : pal.downText)
@@ -943,7 +1471,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
         : `<rect x="${r.x}" y="${r.y - 10}" width="10" height="10" rx="2" fill="${col}"/>`
     out.push(`${swatch}<text class="t" x="${r.x + 14}" y="${r.y}">${esc(r.name)}</text>`)
   }
-  for (const r of namedRows) out.push(`<rect x="${f1(r.x)}" y="${r.y - 10}" width="10" height="10" rx="2" fill="${esc(r.ink || th.bright)}"/><text class="t" x="${f1(r.x + 14)}" y="${r.y}">${esc(r.name)}</text>`)
+  for (const r of namedRows) out.push(`${r.isBare ? '' : `<rect x="${f1(r.x)}" y="${r.y - 10}" width="10" height="10" rx="2" fill="${esc(r.ink || th.bright)}"/>`}<text class="t" x="${f1(r.x + 14)}" y="${r.y}">${esc(r.name)}</text>`)
   const headX = 6
   const head = hasHeadRow ? `${nameOf(coin)} · ${interval}` : ''
   if (head) out.push(`<text class="b" x="${headX}" y="${rowsY(0)}" font-weight="600">${esc(head)}</text>`)
@@ -996,11 +1524,47 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     )
   }
 
+  // A candle inside a trade adds the trade to its readout, at the foot of the price pane over the crosshair, the
+  // result in its colour, in the small size (12). From 560 px the whole trade: in one line where it fits, else its
+  // way in and out on a second line; narrower the short form alone.
+  const CH12 = 6.9
+  const isDaily = stepMs >= 86_400_000
+  const infoTrades = tradeMarks.filter(m => m.info)
+  const tradesAt = (i: number): string => {
+    const c = candles[i]
+    if (!c || infoTrades.length === 0) return ''
+    const rows = infoTrades
+      .filter(m => (m.t as number) <= c.t && c.t <= (m.t2 as number))
+      .slice(-2)
+      .flatMap(m => {
+        const info = m.info as TradeInfo
+        const long = tradeLine(info, m.t as number, m.t2 as number, isDaily)
+        const short = tradeLine(info, m.t as number, m.t2 as number, isDaily, true)
+        const lines = VW < 560 ? [short] : long.length * CH12 + 16 <= plotRight - 8 ? [long] : [short, tradePrices(info, m.t as number, m.t2 as number, isDaily)]
+        return lines.map(text => ({ text, info }))
+      })
+    // The rows share one left edge, under the widest, so a trade's two lines read as one block.
+    const widest = Math.min(plotRight - 8, Math.max(0, ...rows.map(r => r.text.length * CH12 + 16)))
+    const left = Math.max(4, Math.min(plotRight - 4 - widest, X(i) - widest / 2))
+    return rows
+      .map(({ text, info }, k) => {
+        const w = Math.min(plotRight - 8, text.length * CH12 + 16)
+        const x = left
+        const y = pBot - 8 - (rows.length - 1 - k) * 24
+        const res = resultWords(info.ret)
+        const at = text.indexOf(res)
+        const cls = isFlat(info.ret) ? 't' : info.ret > 0 ? 'ut' : 'dt'
+        const body = at < 0 ? esc(text) : `${esc(text.slice(0, at))}<tspan class="${cls}" font-weight="600">${esc(res)}</tspan>${esc(text.slice(at + res.length))}`
+        return `<rect class="k" x="${f1(x)}" y="${f1(y - 15)}" width="${f1(w)}" height="21" rx="4"/><text class="b" x="${f1(x + 8)}" y="${f1(y)}" font-size="12">${body}</text>`
+      })
+      .join('')
+  }
+
   // Hover: one group per candle, siblings, then the default legend, which a hovered group hides.
   const cursorI = candles.length - 1 - Math.max(0, Math.min(input.cursor, candles.length - 1))
   if (detail !== 'no-hover') {
     candles.forEach((_, i) => {
-      out.push(`<g class="c"><rect class="hit" x="${f1(X(i) - PITCH / 2)}" y="${pTop}" width="${PITCH}" height="${bottom - pTop}"/><g class="h">${crossAt(i)}${legendAt(i, detail === 'full')}</g></g>`)
+      out.push(`<g class="c"><rect class="hit" x="${f1(X(i) - PITCH / 2)}" y="${pTop}" width="${PITCH}" height="${bottom - pTop}"/><g class="h">${crossAt(i)}${tradesAt(i)}${legendAt(i, detail === 'full')}</g></g>`)
     })
   }
   out.push(`<g class="def">${input.cursor > 0 ? crossAt(cursorI) : ''}${legendAt(cursorI, true)}</g>`)

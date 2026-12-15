@@ -224,7 +224,8 @@ export function scanText(scan: Scan, interval: string, rows: readonly { coin: st
   const odd = rows.filter(r => r.hit === 'error' || r.hit === null)
   const nums = (r: { hit: ScanHit | 'error' }) => (r.hit && r.hit !== 'error' ? hitNumbers(r.hit) : '')
   const label = scan.name ? (scan.and ? scan.name : `${scan.name} (${scan.text})`) : scan.text
-  const lines = [`Scan: ${label} on ${interval}, latest candle, ${rows.length} coin${rows.length === 1 ? '' : 's'}.`]
+  // The scan reads the candle still forming, as a screener does; condition alerts wait for its close.
+  const lines = [`Scan: ${label} on ${interval}, latest candle (forming candle), ${rows.length} coin${rows.length === 1 ? '' : 's'}.`]
   lines.push(yes.length > 0 ? `Matches: ${yes.map(r => `${nameOf(r.coin)} (${nums(r)})`).join(', ')}.` : 'No matches right now.')
   if (no.length > 0) lines.push(`Not now: ${no.map(r => `${nameOf(r.coin)} (${nums(r)})`).join(', ')}.`)
   if (odd.length > 0) lines.push(`No answer for: ${odd.map(r => `${nameOf(r.coin)} (${r.hit === 'error' ? 'no candles' : 'not enough candles'})`).join(', ')}.`)

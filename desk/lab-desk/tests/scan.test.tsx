@@ -75,7 +75,7 @@ test('/lab-scan checks the chart coin and the watchlist and names the matches', 
   await $.command.run(typed('lab-watch', 'ETH SOL'))
   const before = w.requests.length
   const text = (await $.command.run(typed('lab-scan', 'rsi < 30'))).text ?? ''
-  expect(text).toMatch(/^Scan: ta\.rsi\(close, 14\) < 30 on 1h, latest candle, 3 coins\./)
+  expect(text).toMatch(/^Scan: ta\.rsi\(close, 14\) < 30 on 1h, latest candle \(forming candle\), 3 coins\./)
   expect(text).toMatch(/\nMatches: SOL \([\d.]+ vs 30\.00\)\./)
   expect(text).toMatch(/\nNot now: BTC \([\d.]+ vs 30\.00\), ETH /)
   expect(text).toMatch(/\nNext: \/lab-chart SOL 1h opens it/)

@@ -228,7 +228,9 @@ test('#4 SPX given to a chart-tool alert (a price or a condition) or a second lo
   type Schema = { properties?: Record<string, Field & { items?: { properties?: Record<string, Field> } }> }
   const schema = (name: string) => (regs.find(r => r.name === name)?.inputSchema ?? {}) as Schema
   const said = 'SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"'
-  expect(schema('chart').properties?.alerts?.items?.properties?.coin?.description).toContain(said)
+  // Said once among the tools always in the prompt: on the chart's own coin, not again on its alerts' coin.
+  expect(schema('chart').properties?.coin?.description).toContain(said)
+  expect(schema('chart').properties?.alerts?.items?.properties?.coin?.description).not.toContain(said)
   expect(schema('chart_second_look').properties?.coin?.description).toContain(said)
   expect(schema('chart_workshop').properties?.coin?.description).toContain(said)
   await settle($)

@@ -152,6 +152,8 @@ export type WorldOptions = {
   delay?: (body: string) => Promise<void> | undefined
   /** The candles candleSnapshot answers for a coin; candlesFixture() when absent. */
   candles?: (coin: string) => Record<string, unknown>[]
+  /** A failing status candleSnapshot answers for a coin and interval (429: busy), or undefined to answer the candles. */
+  candleStatus?: (coin: string, interval: string) => number | undefined
   /** The rows fundingHistory answers for a coin from a time, or null to answer 429 (busy); [] when absent. */
   funding?: (coin: string, startTime: number) => Record<string, unknown>[] | null
   /** What a GET of the TradingView feed answers (url with its cursor), or undefined for 404. */
@@ -172,6 +174,10 @@ export type WorldOptions = {
   xyzBody?: () => string | undefined
   /** More main-dex coins, e.g. SPX (a crypto coin) next to the S&P 500 market. */
   mainExtra?: { name: string; markPx: string; prevDayPx: string }[]
+  /** What clearinghouseState answers for a wallet on a dex (null: the main dex), or null for 503; '[]' when absent. */
+  position?: (user: string, dex: string | null) => unknown
+  /** What frontendOpenOrders answers for a wallet on a dex, or null for 503; '[]' when absent. */
+  orders?: (user: string, dex: string | null) => unknown
 }
 
 /** The engine beneath the plugin: the info API, panes, commands, MCP, status. */
@@ -231,10 +237,17 @@ export function engine(on: On, opts: WorldOptions = {}): World {
       const got = opts.get?.(e.url)
       return { value: got ? { status: got.status, ok: got.status < 300, headers, text: got.text } : { status: 404, ok: false, headers, text: 'Not found' } }
     }
-    const req = JSON.parse(body) as { type: string; dex?: string; req?: { coin?: string }; coin?: string; startTime?: number; endTime?: number; user?: string }
+    const req = JSON.parse(body) as { type: string; dex?: string; req?: { coin?: string; interval?: string }; coin?: string; startTime?: number; endTime?: number; user?: string }
+    const failed = req.type === 'candleSnapshot' ? opts.candleStatus?.(req.req?.coin ?? '', req.req?.interval ?? '') : undefined
+    if (failed !== undefined) return { value: { status: failed, ok: false, headers, text: 'null' } }
     if (req.type === 'metaAndAssetCtxs' && req.dex === 'xyz') {
       if (opts.isXyzDown) return { value: { status: 503, ok: false, headers, text: 'down' } }
       return { value: { status: 200, ok: true, headers, text: opts.xyzBody?.() ?? xyzText() } }
+    }
+    for (const [type, answer] of [['clearinghouseState', opts.position], ['frontendOpenOrders', opts.orders]] as const) {
+      if (req.type !== type || !answer) continue
+      const got = answer(req.user ?? '', req.dex ?? null)
+      return { value: got === null ? { status: 503, ok: false, headers, text: 'down' } : { status: 200, ok: true, headers, text: JSON.stringify(got) } }
     }
     if (req.type === 'userFillsByTime') return { value: { status: 200, ok: true, headers, text: JSON.stringify(opts.fills?.(req.user ?? '', req.startTime ?? 0, req.endTime ?? 0) ?? []) } }
     if (req.type === 'fundingHistory' && opts.funding) {

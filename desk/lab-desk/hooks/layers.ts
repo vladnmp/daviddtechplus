@@ -2,7 +2,7 @@
 // shaded time spans, under a name, per coin. Lines become studies, so the legend, the CSV, the terminal chart and
 // the picture draw them like indicators; pins and spans become marks for the drawing only (never stored as marks).
 
-import type { Candle, Layer, LayerPin, LayerSpan, Mark } from '../types'
+import type { Candle, Layer, LayerPin, LayerSpan, Mark, TradeInfo } from '../types'
 import type { Study } from './indicators'
 import type { Ghost } from './draw'
 
@@ -95,6 +95,16 @@ export function candleAt(candles: readonly Candle[], t: number): Candle | null {
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
+/** A Lab trade's details as stored with its span, or null when any part is missing or off (an older layer has none). */
+export function tradeInfoOf(v: unknown): TradeInfo | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+  if (!num(o.no) || !num(o.of) || (o.side !== 'long' && o.side !== 'short') || !num(o.entry) || !num(o.exit) || !num(o.ret) || typeof o.how !== 'string') return null
+  if ((o.stop !== undefined && !num(o.stop)) || (o.take !== undefined && !num(o.take))) return null
+  return { no: o.no, of: o.of, side: o.side, entry: o.entry, exit: o.exit, ret: o.ret, how: clean(o.how, 40), ...(num(o.stop) ? { stop: o.stop } : {}), ...(num(o.take) ? { take: o.take } : {}) }
+}
+
 export type LayerChange = { next: Layer[]; notes: string[] }
 
 /**
@@ -162,7 +172,9 @@ export function addLayers(all: readonly Layer[], coin: string, raw: unknown, can
         const a = timeOf(q.from ?? q.time ?? q.t)
         const b = timeOf(q.to ?? q.time2 ?? q.t2)
         if (a === null || b === null) continue
-        spans.push({ t: Math.min(a, b), t2: Math.max(a, b), ...(clean(q.label, NAME_MAX) ? { label: clean(q.label, NAME_MAX) } : {}), ...(q.trade === 'won' || q.trade === 'lost' ? { trade: q.trade } : {}) })
+        const isTrade = q.trade === 'won' || q.trade === 'lost'
+        const info = isTrade ? tradeInfoOf(q.info) : null
+        spans.push({ t: Math.min(a, b), t2: Math.max(a, b), ...(clean(q.label, NAME_MAX) ? { label: clean(q.label, NAME_MAX) } : {}), ...(isTrade ? { trade: q.trade as 'won' | 'lost' } : {}), ...(info ? { info } : {}) })
       }
       if ((o.spans as unknown[]).length > MAX_SPANS) notes.push(`"${name}": ${MAX_SPANS} spans at most; the rest were left out.`)
     }
@@ -259,6 +271,13 @@ export function layerMarks(layers: readonly Layer[], coin: string, candles: read
   const last = candles[candles.length - 1] as Candle
   for (const l of layers.filter(x => x.coin === coin)) {
     for (const s of l.spans ?? []) {
+      // A trade with its prices is placed by time and price, so one that runs off the chart's edge is drawn up to it.
+      // In bar replay one whose exit candle is still hidden keeps its result to itself: it falls to the plain band.
+      const info = s.trade !== undefined ? tradeInfoOf(s.info) : null
+      if (info && s.t2 >= first.t && s.t <= last.t && s.t2 <= last.t) {
+        out.push({ coin, kind: 'span', price: 0, t: s.t, t2: s.t2, label: s.label ?? '', ...(l.ink ? { ink: l.ink } : {}), trade: s.trade, info })
+        continue
+      }
       const a = candleAt(candles, Math.max(s.t, first.t))
       const b = candleAt(candles, Math.min(s.t2, last.t))
       if (!a || !b || s.t > last.t || s.t2 < first.t) continue
@@ -297,8 +316,14 @@ export function layersLine(layers: readonly Layer[], coin: string, studies: read
     if (l.pins?.length) bits.push(`${l.pins.length} pin${l.pins.length === 1 ? '' : 's'}`)
     const trades = (l.spans ?? []).filter(s => s.trade)
     const plain = (l.spans?.length ?? 0) - trades.length
-    // No count or tally: in a replay some of these trades end after the candles shown.
-    if (trades.length > 0) bits.push('trades as lines from entry to exit close')
+    // No count or tally: in a replay some of these trades end after the candles shown. Drawn as the test picture draws
+    // them: the entry, the stop and take profit when the rule had them, and the exit; older ones without their prices
+    // keep a box between their entry and exit closes.
+    if (trades.length > 0) {
+      const infos = trades.map(s => tradeInfoOf(s.info))
+      const levels = [...(infos.some(i => i?.stop !== undefined) ? ['stop'] : []), ...(infos.some(i => i?.take !== undefined) ? ['take profit'] : [])]
+      bits.push(infos.every(i => i === null) ? 'trades as boxes from entry to exit close' : `trades as zones: entry, ${[...levels, 'exit'].join(', ')}`)
+    }
     if (plain > 0) bits.push(`${plain} span${plain === 1 ? '' : 's'}`)
     return `${l.name} (${bits.join(', ')})`
   })

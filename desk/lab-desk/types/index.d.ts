@@ -86,19 +86,28 @@ export type ForecastView = {
 
 /**
  * Something drawn on the chart by the person or Claude: a price level, a zone between two prices, a note on a
- * candle, a trend line through two candles (extended right), or a Fibonacci retracement from one price to another.
+ * candle, a trend line through two candles (extended right), a Fibonacci retracement from one price to another, or a
+ * plan: an entry with a stop and a take profit from one candle on.
  */
 export type Mark = {
   coin: string
-  kind: 'level' | 'zone' | 'note' | 'trend' | 'fib' | 'pin' | 'span'
-  /** The level, the zone's low edge, the note's price, the trend line's first point, the fib's start (level 1). */
+  kind: 'level' | 'zone' | 'note' | 'trend' | 'fib' | 'plan' | 'pin' | 'span'
+  /** The level, the zone's low edge, the note's price, the trend line's first point, the fib's start (level 1), the plan's entry. */
   price: number
+  /** A plan (TradingView's position tool, a drawing only): its stop and take profit; long when the stop is under the entry. */
+  stop?: number
+  take?: number
   /** The zone's high edge, the trend line's second point, the fib's end (level 0). */
   price2?: number
-  /** Note: the candle's open time (ms); trend line: its first point's candle. */
+  /** Note: the candle's open time (ms); trend line: its first point's candle; plan: the candle it starts on. */
   t?: number
   /** Trend line: its second point's candle (ms). */
   t2?: number
+  /**
+   * A plan drawn without a time: the moment it was drawn (ms). How it went counts only the candles that open at or
+   * after it, on any interval; `t` still says where it is drawn from.
+   */
+  at?: number
   label: string
   /** Pins and spans (from layers only, never stored as marks): their layer's color. */
   ink?: string
@@ -106,14 +115,23 @@ export type Mark = {
   dir?: 'up' | 'down' | 'dot'
   /** A span that is one Lab trade, whole on the chart: drawn as a line from its entry close to its exit close. */
   trade?: 'won' | 'lost'
+  /** A span that is one Lab trade with its prices: drawn as the test picture draws a trade, by time and price. */
+  info?: TradeInfo
 }
+
+/**
+ * One Lab trade on the chart: its number among the test's trades on the part it never saw (`of` of them), its side,
+ * entry and exit prices, result (a fraction after costs), how it closed in words, and the stop and take profit
+ * (fractions from the entry) when the rule had them.
+ */
+export type TradeInfo = { no: number; of: number; side: 'long' | 'short'; entry: number; exit: number; ret: number; how: string; stop?: number; take?: number }
 
 /** A pin on a candle in a layer: `t` is any time inside the candle (ms). */
 /** `until`: a Lab trade's exit candle (ms); its label (the result) shows only once that candle is on the chart. */
 export type LayerPin = { t: number; dir: 'up' | 'down' | 'dot'; price?: number; label?: string; until?: number }
 
 /** A shaded time span in a layer, from `t` to `t2` (ms). */
-export type LayerSpan = { t: number; t2: number; label?: string; trade?: 'won' | 'lost' }
+export type LayerSpan = { t: number; t2: number; label?: string; trade?: 'won' | 'lost'; info?: TradeInfo }
 
 /**
  * Claude's own result painted on a coin's chart under a name: a line (time, value points), pins on candles and
@@ -145,11 +163,19 @@ export type PriceAlert = {
   note: string
   /** When it was set (ms). */
   at: number
-  /** A condition alert instead of a price: the scan text ("ta.rsi(close, 14) < 30") checked on the latest candle. */
+  /** A condition alert instead of a price: the scan text ("ta.rsi(close, 14) < 30"), judged at each candle close. */
   when?: string
   /** A condition alert's interval. */
   interval?: string
+  /** A condition alert judged on the candle still forming (it can change before the close); absent, on closed candles. */
+  forming?: true
 }
+
+/** The chart scrolled back: which chart, and the open time (ms) of the last candle in view. */
+export type PastView = { coin: string; interval: string; end: number }
+
+/** A trade picked on a chart: its key (entry time, exit time and number, as tradeKey makes it). */
+export type PickedTrade = { coin: string; interval: string; key: string }
 
 /** The practice game: Higher or Lower guesses since practice started, and the last one. */
 export type PracticeScore = {
@@ -193,6 +219,12 @@ declare module 'claude-code' {
       practice: Shaped<PracticeScore | null>
       /** The first-run guide in the pane: the step shown, 1-based; 0 is done or hidden. */
       guide: number
+      /** Looking back: the chart and the open time (ms) of the last candle in view; null (or another chart's) is live. */
+      past: Shaped<PastView | null>
+      /** The desktop chart's own zoom step, an index into the pane's candle widths; -1 fits the pane's width. */
+      deskZoom: number
+      /** The trade picked in the Trades menu or stepped to with , and . (its number), on its chart and layer; null is none. */
+      picked: Shaped<PickedTrade | null>
     }
   }
 }

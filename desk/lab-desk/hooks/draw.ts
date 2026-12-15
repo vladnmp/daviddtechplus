@@ -54,6 +54,11 @@ export function textRows(text: string, columns: number): number {
   return Math.max(1, Math.ceil(text.length / Math.max(1, columns)))
 }
 
+/** The first of a line's forms, longest first, that fits in `columns`; else the last, the shortest. */
+export function fitLine(columns: number, forms: readonly string[]): string {
+  return forms.find(f => f.length <= columns) ?? forms[forms.length - 1] ?? ''
+}
+
 export function chartSize(bodyColumns: number, bodyRows: number, linesAround: number): { columns: number; rows: number } | null {
   const columns = Math.min(512, Math.floor(bodyColumns))
   const rows = Math.min(256, Math.max(0, Math.floor(bodyRows) - linesAround), 40)
@@ -546,7 +551,8 @@ export function readout(candles: readonly Candle[], cursor: number, interval: st
   const withPct = `${prices} ${fmtPct(change)}`
   const base = withPct.length <= columns ? withPct : prices
   const withTime = `${base} · ${fmtTime(c.t, interval)}`
-  return withTime.length <= columns ? withTime : base
+  // Narrower still: the prices alone, without the "3 back · " before them.
+  return withTime.length <= columns ? withTime : base.length <= columns ? base : prices.replace(/^\d+ back · /, '')
 }
 
 /** The line view's short readout: "65,137 +0.21% · Tue 16 Nov 14:00", with "3 back · " first when the cursor is back. */

@@ -6,13 +6,13 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { Candle } from '../types'
-import { parseCandles } from '../hooks/data'
+import { fmtPrice, parseCandles } from '../hooks/data'
 import { packCapped, unpackCandles } from '../hooks/deep'
 import { strategyPine } from '../hooks/export'
 import { honestTest, parseTest, runTest, specKey, specWords, stopFill } from '../hooks/honest'
 import type { TestSpec } from '../hooks/honest'
 import { TEST_TOOL_NAME, parseTestWords } from '../hooks/register'
-import { lastTrades, outcomeOf, pctText, testerSvg, tradeWords } from '../hooks/tester'
+import { closedWords, lastTrades, outcomeOf, pctText, resultPct, resultWords, spreadTags, testerSvg } from '../hooks/tester'
 import { NOW, candlesFixture, engine, typed } from './fixtures'
 
 const H = 3_600_000
@@ -118,7 +118,8 @@ test('the picture: the answer first, plain words in every outcome, real minus si
   const s = spec({ enter: 'close > open', hold: 3, stop: 1, take: 2 })
   const r = honestTest(s, { enter: 'close > open' }, raw, [], 1, { venue: 'Hyperliquid' })
   const svg = testerSvg({ result: r, candles: raw, name: 'BTC', interval: '1h', at: NOW })
-  expect(svg).toContain('Running total on the part it never saw')
+  expect(svg).toContain('Running total')
+  expect(svg).toContain('Never seen from here')
   expect(svg).toContain('Just holding BTC, same stretch')
   expect(svg).toContain('stop 1%, take profit 2%')
   expect(svg).toMatch(/The last (3 trades|2 trades|trade)/)
@@ -133,11 +134,57 @@ test('the picture: the answer first, plain words in every outcome, real minus si
   expect(few).toContain('12 trades on the part it never saw; 30 are needed.')
   expect(pctText(-0.246)).toBe('−24.6%')
   expect(pctText(12.405)).toBe('+1,240.5%')
-  expect(tradeWords({ i: 0, j: 1, t: 0, t2: 1, ret: -0.041, gross: -0.04, funding: 0, px: 96, why: 'stop' })).toBe('Lost 4.1% at the stop')
-  expect(tradeWords({ i: 0, j: 1, t: 0, t2: 1, ret: 0.099, gross: 0.1, funding: 0, px: 110, why: 'take' })).toBe('Won 9.9% at the take profit')
-  // Trades that run long: fewer shown, never an empty chart.
-  const long = [{ i: 10, j: 400, t: 0, t2: 1, ret: 0.1, gross: 0.1, funding: 0 }, { i: 410, j: 900, t: 0, t2: 1, ret: 0.1, gross: 0.1, funding: 0 }]
-  expect(lastTrades(long, 1000).shown.length).toBe(1)
+  // A trade's result and how it closed: a tiny result keeps two decimals, never 0.0%.
+  expect(resultWords(-0.041)).toBe('Lost 4.1%')
+  expect(resultWords(0.099)).toBe('Won 9.9%')
+  expect(resultWords(-0.0004)).toBe('Lost 0.04%')
+  expect(resultWords(0.00001)).toBe('Flat 0.00%')
+  expect(resultPct(-0.0004)).toBe('−0.04%')
+  expect(resultPct(-0.243, true)).toBe('−24%')
+  const ex = { i: 0, j: 1, t: 0, t2: 1, ret: -0.041, gross: -0.04, funding: 0 }
+  expect(closedWords({ ...ex, px: 96, why: 'stop' }, s)).toBe('closed at the stop')
+  expect(closedWords({ ...ex, px: 110, why: 'take' }, s)).toBe('closed at the take profit')
+  expect(closedWords(ex, s)).toBe('closed after 3 candles')
+  expect(closedWords({ ...ex, open: true }, s)).toBe('still open')
+  expect(closedWords(ex, spec({ enter: 'rsi < 30', exit: 'rsi > 50', hold: 20 }), () => true)).toBe('closed by the rule')
+  expect(closedWords(ex, spec({ enter: 'rsi < 30', exit: 'rsi > 50', hold: 20 }), () => false)).toBe('closed after 20 candles')
+  // The last 3 trades, newest first, each up close however long it ran.
+  const long = [1, 2, 3, 4].map(k => ({ i: k * 10, j: k * 10 + 400, t: k, t2: k + 1, ret: 0.1, gross: 0.1, funding: 0 }))
+  expect(lastTrades(long).map(t => t.t)).toEqual([4, 3, 2])
+  // Price tags at least the gap apart, the entry where it is, all inside the panel.
+  const tags = spreadTags([{ y: 50, isAnchor: true }, { y: 55 }, { y: 45 }, { y: 140 }], 20, 10, 100)
+  expect(tags.map(t => t.y)).toEqual([30, 50, 70, 100])
+  expect(spreadTags([{ y: 95, isAnchor: true }, { y: 99 }], 20, 10, 100).map(t => t.y)).toEqual([80, 100])
+})
+
+test('the picture: fits any width, each trade drawn like a position, the stop and take profit as zones', () => {
+  const raw = parseCandles(candlesFixture(3000))
+  const s = spec({ enter: 'close > open', hold: 3, stop: 1, take: 2 })
+  const r = honestTest(s, { enter: 'close > open' }, raw, [], 1, { venue: 'Hyperliquid' })
+  const svg = testerSvg({ result: r, candles: raw, name: 'BTC', interval: '1h', at: NOW })
+  // 720 wide on its own, narrower in a narrow window: never cut at the right.
+  const h = /viewBox="0 0 720 (\d+)"/.exec(svg)?.[1]
+  expect(Number(h)).toBeGreaterThan(700)
+  expect(svg).toContain(`width="720" height="${h}" style="max-width:100%;height:auto"`)
+  // The last trade's levels, priced from its entry and the rule's %.
+  const last = r.unseen.trades.at(-1)
+  expect(last).toBeDefined()
+  const entry = (raw[last?.i ?? 0] as Candle).c
+  expect(svg).toContain(`Entry ${fmtPrice(entry)}`)
+  expect(svg).toMatch(/>Take profit [\d,.]+</)
+  expect(svg).toMatch(/>Stop [\d,.]+</)
+  // The four facts under the trades.
+  for (const w of ['Trades', 'Trades won', 'Average trade', 'Deepest drop']) expect(svg).toContain(`>${w}<`)
+  // Without a stop or take profit: no zones named, the exit priced instead.
+  const plain = honestTest(spec({ enter: 'close > open', hold: 3 }), { enter: 'close > open' }, raw, [], 1, { venue: 'Hyperliquid' })
+  const bare = testerSvg({ result: plain, candles: raw, name: 'BTC', interval: '1h', at: NOW, theme: 'light' })
+  expect(bare).not.toContain('Take profit')
+  expect(bare).not.toMatch(/>Stop /)
+  expect(bare).toMatch(/>Exit [\d,.]+</)
+  expect(BANNED.test(bare)).toBe(false)
+  // No trades on the part it never saw: said in words, no empty panels.
+  const none = testerSvg({ result: { ...plain, unseen: { ...plain.unseen, trades: [], n: 0, total: 0, avg: 0, winShare: 0, maxDrawdown: 0 } }, candles: raw, name: 'BTC', interval: '1h', at: NOW })
+  expect(none).toContain('No trades on the part it never saw')
 })
 
 test('/lab-test with a stop and a take profit: the exits counted, the picture saved and named', async ($, on) => {
@@ -152,7 +199,7 @@ test('/lab-test with a stop and a take profit: the exits counted, the picture sa
   const pic = /^Picture: (lab-charts\/btc_1h_test_\d{4}-\d\d-\d\d_\d{4}\.svg) /m.exec(text)?.[1] ?? ''
   expect(pic).not.toBe('')
   // The engine hands the path on in the platform's own way (a backslash on Windows): matched by its name.
-  expect([...files.entries()].find(([k]) => k.replace(/\\/g, '/').endsWith(pic))?.[1] ?? [...files.keys()].join(', ')).toContain('Running total on the part it never saw')
+  expect([...files.entries()].find(([k]) => k.replace(/\\/g, '/').endsWith(pic))?.[1] ?? [...files.keys()].join(', ')).toContain('Never seen from here')
   // The try is kept with its stop and take profit: the same rule through the tool, as Claude sends it, is the same try;
   // another stop is another.
   const tries = (s: string) => /judged on its own, the first try on BTC 1h/.test(s) ? 1 : Number(/judged with all (\d+) tries on BTC 1h/.exec(s)?.[1] ?? NaN)

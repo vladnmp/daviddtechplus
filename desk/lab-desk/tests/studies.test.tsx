@@ -147,7 +147,7 @@ test('preset chips under the chart add a set, light up, and take it off again', 
   await pane.unmount()
 })
 
-test('the desktop chart is drawn as wide as its pane, candles sized to it; no zoom buttons anywhere', async ($, on) => {
+test('the desktop chart is drawn as wide as its pane, candles sized to it; zoom only in its chart bar', async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -157,7 +157,8 @@ test('the desktop chart is drawn as wide as its pane, candles sized to it; no zo
   await term.unmount()
   for (const cols of [100, 200, 50]) {
     const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: cols } })
-    expect(await pane.find({ type: 'Button', key: 'zoom-in' })).toBeUndefined()
+    // The chart bar has − and +; the picture starts at the pane's own fit.
+    expect(await pane.find({ type: 'Button', key: 'zoom-in' })).toBeDefined()
     const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
     const w = Math.round(cols * 7.7)
     expect(svg).toContain(`viewBox="0 0 ${w} `)

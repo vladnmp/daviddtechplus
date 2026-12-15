@@ -1,8 +1,9 @@
-// Levels, zones, notes, trend lines and Fibonacci retracements on the chart: what /lab-mark and Claude's chart
+// Levels, zones, notes, trend lines, Fibonacci retracements and plans on the chart: what /lab-mark and Claude's chart
 // tool draw. Pure: no `$`.
 
 import type { Candle, Mark } from '../types'
 import { fmtPrice } from './data'
+import { stopFill } from './honest'
 
 /** At most this many marks per coin; the oldest go first. */
 export const MAX_MARKS = 12
@@ -97,9 +98,10 @@ export function autoFib(coin: string, candles: readonly Candle[]): Mark | null {
  * (or "fib" alone over the recent swing), "trend lows" / "trend highs" the line through the last two swings.
  * Anything else gives an error that shows the forms.
  */
-export function parseMark(coin: string, text: string, candles: readonly Candle[] = []): Mark | { error: string } {
+export function parseMark(coin: string, text: string, candles: readonly Candle[] = [], drawnAt?: number): Mark | { error: string } {
   const words = text.trim().split(/\s+/).filter(w => w !== '')
   const head = (words[0] ?? '').toLowerCase()
+  if (head === 'plan' || head === 'position') return parsePlan(coin, words.slice(1).join(' '), candles, drawnAt)
   if (head === 'fib' || head === 'fibo' || head === 'fibonacci') {
     const from = priceOf(words[1] ?? '')
     const to = priceOf(words[2] ?? '')
@@ -113,10 +115,162 @@ export function parseMark(coin: string, text: string, candles: readonly Candle[]
   }
   const a = priceOf(words[0] ?? '')
   if (a === null)
-    return { error: 'Give a price first: /lab-mark 65000 resistance, two prices for a zone: /lab-mark 58000 60000 demand, or /lab-mark fib, /lab-mark trend lows.' }
+    return { error: 'Give a price first: /lab-mark 65000 resistance, two prices for a zone: /lab-mark 58000 60000 demand, or /lab-mark fib, /lab-mark trend lows, /lab-mark plan 47120 stop 45235 take 49005.' }
   const b = priceOf(words[1] ?? '')
   if (b !== null) return { coin, kind: 'zone', price: Math.min(a, b), price2: Math.max(a, b), label: cleanLabel(words.slice(2).join(' ')) }
   return { coin, kind: 'level', price: a, label: cleanLabel(words.slice(1).join(' ')) }
+}
+
+/** The form a plan is typed in, shown when one does not read. */
+export const PLAN_FORM = '/lab-mark plan 47120 stop 45235 take 49005 (long: the stop under the entry; short: over it)'
+
+/**
+ * "47120 stop 45235 take 49005" (also "long from 47120 sl 45235 tp 49005", "take profit", "stop loss"): a plan from
+ * the last candle shown, drawn at `drawnAt` (the moment now; see Mark.at). Long or short is read from where the stop
+ * sits; a side word that says otherwise, a take profit on the stop's side or a missing price is refused with the form.
+ */
+export function parsePlan(coin: string, text: string, candles: readonly Candle[], drawnAt?: number): Mark | { error: string } {
+  const t = ` ${text.toLowerCase()} `.replace(/\btake[\s-]*profit\b|\btp\b/g, ' take ').replace(/\bstop[\s-]*loss\b|\bsl\b/g, ' stop ')
+  // A price as typed: 47120, 47,120, 47.5k; a comma or full stop after it ends the sentence, not the number.
+  const N = String.raw`(\d+(?:,\d{3})*(?:\.\d+)?[km]?)`
+  const num = (re: RegExp) => {
+    const m = re.exec(t)
+    return m ? priceOf(m[1] ?? '') : null
+  }
+  const stop = num(new RegExp(String.raw`\bstop\s+(?:at\s+)?` + N))
+  const take = num(new RegExp(String.raw`\btake\s+(?:at\s+)?` + N))
+  // The entry leads ("47120 stop ...", "long from 47120 ..."), or follows "from" or "entry" later on.
+  const entry = num(new RegExp(String.raw`^\s*(?:(?:long|short)\s+)?(?:(?:from|at|entry|in)\s+)?` + N)) ?? num(new RegExp(String.raw`\b(?:from|entry)\s+` + N))
+  const said = /\blong\b/.test(t) ? 'long' : /\bshort\b/.test(t) ? 'short' : null
+  const last = candles[candles.length - 1]
+  if (entry === null || stop === null || take === null) return { error: `A plan needs an entry, a stop and a take profit: ${PLAN_FORM}.` }
+  const bad = planError(entry, stop, take)
+  if (bad) return { error: `${bad}: ${PLAN_FORM}.` }
+  if (said !== null && said !== planSide({ price: entry, stop })) return { error: `A ${said} plan's stop sits ${said === 'long' ? 'under' : 'over'} the entry: ${PLAN_FORM}.` }
+  if (!last) return { error: 'The chart has no candles yet; try again when it has loaded.' }
+  return { coin, kind: 'plan', price: entry, stop, take, t: last.t, label: 'plan', ...drawnOf(drawnAt) }
+}
+
+/** The moment a plan was drawn, as the mark keeps it: only a real time. */
+function drawnOf(drawnAt: number | undefined): { at?: number } {
+  return drawnAt !== undefined && Number.isFinite(drawnAt) ? { at: drawnAt } : {}
+}
+
+/** Why three prices make no plan, or null: the stop and the take profit sit on either side of the entry. */
+function planError(entry: number, stop: number, take: number): string | null {
+  if (stop === entry || take === entry) return 'The stop and the take profit each sit away from the entry'
+  if ((stop < entry) === (take < entry)) return 'The stop and the take profit sit on opposite sides of the entry'
+  return null
+}
+
+/** A plan's side: long when its stop sits under the entry. */
+export function planSide(m: { price: number; stop?: number }): 'long' | 'short' {
+  return (m.stop ?? 0) < m.price ? 'long' : 'short'
+}
+
+/** How far a price sits from the entry: "4.0%" from 1% on, "0.35%" under it. */
+function farPct(price: number, entry: number): string {
+  const a = (Math.abs(price - entry) * 100) / entry
+  return `${a.toFixed(a < 1 ? 2 : 1)}%`
+}
+
+/**
+ * A plan's words on the chart, as the open position's: "Take profit 49,005 · +4.0%", "Entry 47,120",
+ * "Stop 45,235 · −4.0%" (the move the person's way, so the take profit is always + and the stop −).
+ */
+export function planTags(m: Mark): { entry: string; stop: string; take: string } {
+  const e = m.price
+  return {
+    entry: `Entry ${fmtMark(e)}`,
+    stop: m.stop === undefined ? '' : `Stop ${fmtMark(m.stop)} · −${farPct(m.stop, e)}`,
+    take: m.take === undefined ? '' : `Take profit ${fmtMark(m.take)} · +${farPct(m.take, e)}`,
+  }
+}
+
+/**
+ * How a plan went: entry not reached ('wait'), neither yet ('open'), or which was reached first and on which candle.
+ * `isNew`: a plan drawn now that no candle has opened since, so nothing counts yet.
+ */
+export type PlanOutcome = { kind: 'wait' | 'open' | 'stop' | 'take'; t?: number; isBoth?: boolean; isNew?: boolean }
+
+/**
+ * How a plan went on the candles given, as the test fills a stop and a take profit: 'wait' while no candle from its
+ * start has reached the entry; then, from the candle after the one that reached it, the first candle through the stop
+ * or the take profit ('stop', 'take'), with `isBoth` when one candle went through both (stopFill's rule decides it:
+ * through a level at the open, that one; else the side nearer the candle's open); 'open' when neither yet. A start
+ * before the first candle shown counts from the first one. A plan drawn now (`at`) counts from the first candle that
+ * opens at or after that moment, so nothing from before it was drawn counts, on any interval. Only the candles given
+ * are read, so bar replay never leaks.
+ */
+export function planOutcome(m: Mark, candles: readonly Candle[]): PlanOutcome {
+  if (m.stop === undefined || m.take === undefined || candles.length === 0) return { kind: 'wait' }
+  const side = planSide(m)
+  const e = m.price
+  let from = 0
+  if (m.at !== undefined) {
+    const at = m.at
+    from = candles.findIndex(c => c.t >= at)
+    if (from < 0) return { kind: 'wait', isNew: true }
+  } else if (m.t !== undefined) for (let i = 0; i < candles.length; i++) if ((candles[i] as Candle).t <= m.t) from = i
+  let opened = -1
+  for (let i = from; i < candles.length && opened < 0; i++) {
+    const c = candles[i] as Candle
+    const prev = i > from ? (candles[i - 1] as Candle).c : null
+    // Inside the candle, or gapped through between the last close and this open.
+    if ((c.l <= e && e <= c.h) || (prev !== null && (prev - e) * (c.o - e) <= 0)) opened = i
+  }
+  if (opened < 0) return { kind: 'wait' }
+  for (let i = opened + 1; i < candles.length; i++) {
+    const c = candles[i] as Candle
+    const hit = stopFill(side, c, m.stop, m.take)
+    if (!hit) continue
+    const isBoth = stopFill(side, c, m.stop, undefined) !== null && stopFill(side, c, undefined, m.take) !== null
+    return { kind: hit.why, t: c.t, ...(isBoth ? { isBoth: true } : {}) }
+  }
+  return { kind: 'open' }
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A candle's time as the chart's trades say it: "13 Dec 21:00" (UTC), the day alone on daily candles. */
+function candleTime(t: number, candles: readonly Candle[]): string {
+  const a = candles[0]
+  const b = candles[1]
+  const d = new Date(t)
+  const day = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()] ?? ''}`
+  return !!a && !!b && b.t - a.t >= 86_400_000 ? day : `${day} ${d.toISOString().slice(11, 16)}`
+}
+
+/**
+ * The plan's outcome in words: "Price reached the stop first (13 Dec 21:00)", "... the take profit first ...",
+ * "Neither reached yet", "Entry not reached yet", "Counts from the next candle" (drawn now, no candle since), "Both
+ * inside one candle (13 Dec 21:00): counted as the stop, the side nearer that candle's open".
+ */
+export function planOutcomeText(o: PlanOutcome, candles: readonly Candle[]): string {
+  if (o.kind === 'wait') return o.isNew ? 'Counts from the next candle' : 'Entry not reached yet'
+  if (o.kind === 'open' || o.t === undefined) return 'Neither reached yet'
+  const which = o.kind === 'stop' ? 'the stop' : 'the take profit'
+  const at = candleTime(o.t, candles)
+  return o.isBoth ? `Both inside one candle (${at}): counted as ${which}, the side nearer that candle's open` : `Price reached ${which} first (${at})`
+}
+
+/**
+ * The reply to a plan drawn: "Plan drawn on BTC: long from 47,120. Stop 45,235, 4.0% below. Take profit 49,005, 4.0%
+ * above: 1.0 times as far as the stop. A drawing only; the desk places no orders." The ratio is said here only, never
+ * painted. The outcome is added when there is one to tell (a start in the past, or an entry not reached yet); a plan
+ * drawn now with no candle opened since has nothing to tell yet.
+ */
+export function planWords(m: Mark, name: string, candles: readonly Candle[]): string {
+  const stop = m.stop ?? m.price
+  const take = m.take ?? m.price
+  const where = (p: number) => (p < m.price ? 'below' : 'above')
+  const ratio = Math.abs(take - m.price) / Math.abs(stop - m.price)
+  const o = planOutcome(m, candles)
+  const told = o.kind === 'open' || o.isNew ? '' : ` ${planOutcomeText(o, candles)}.`
+  return (
+    `Plan drawn on ${name}: ${planSide(m)} from ${fmtMark(m.price)}. Stop ${fmtMark(stop)}, ${farPct(stop, m.price)} ${where(stop)}. ` +
+    `Take profit ${fmtMark(take)}, ${farPct(take, m.price)} ${where(take)}: ${ratio.toFixed(1)} times as far as the stop.${told} A drawing only; the desk places no orders.`
+  )
 }
 
 /** A time given as ms or ISO text (UTC when no zone is written), or NaN. */
@@ -142,11 +296,12 @@ function lastEnd(candles: readonly Candle[]): number {
 }
 
 /**
- * What Claude's chart tool sends: { kind?, price, to?, label?, time?, time2?, swing? } → a mark, or null when it
- * does not fit. kind "fib" takes price → to (or the recent swing without them); kind "trend" takes two points
+ * What Claude's chart tool sends: { kind?, price, to?, label?, time?, time2?, swing?, stop?, take? } → a mark, or null
+ * when it does not fit. kind "plan" takes price (the entry), stop and take, from time (else the last candle, drawn at
+ * `drawnAt`: see Mark.at). kind "fib" takes price → to (or the recent swing without them); kind "trend" takes two points
  * (time, price) and (time2, to), or swing "lows" / "highs" for the line through the last two swings.
  */
-export function markFrom(coin: string, raw: unknown, candles: readonly Candle[]): Mark | null {
+export function markFrom(coin: string, raw: unknown, candles: readonly Candle[], drawnAt?: number): Mark | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : typeof v === 'string' ? priceOf(v) : null)
@@ -157,6 +312,15 @@ export function markFrom(coin: string, raw: unknown, candles: readonly Candle[])
     if (price !== null && to !== null && price !== to) return { coin, kind: 'fib', price, price2: to, label: label || 'fib' }
     const auto = autoFib(coin, candles)
     return auto ? { ...auto, label: label || auto.label } : null
+  }
+  if (o.kind === 'plan' || (o.stop !== undefined && o.take !== undefined)) {
+    // From the candle that holds its time, else the last one shown (and the moment drawn); long or short by where the stop sits.
+    const stop = num(o.stop)
+    const take = num(o.take)
+    const isNow = o.time === undefined
+    const k = isNow ? candles[candles.length - 1] : candleAt(o.time, candles)
+    if (price === null || stop === null || take === null || !k || planError(price, stop, take) !== null) return null
+    return { coin, kind: 'plan', price, stop, take, t: k.t, label: label || 'plan', ...(isNow ? drawnOf(drawnAt) : {}) }
   }
   if (o.kind === 'trend') {
     if (o.swing === 'lows' || o.swing === 'highs') {
@@ -192,8 +356,12 @@ export function markFrom(coin: string, raw: unknown, candles: readonly Candle[])
   return { coin, kind: 'level', price, label }
 }
 
-/** The same mark drawn again: it replaces the old one rather than adding a copy. */
-export const sameMark = (a: Mark, b: Mark) => a.coin === b.coin && a.kind === b.kind && a.price === b.price && a.price2 === b.price2 && a.t === b.t && a.t2 === b.t2
+/**
+ * The same mark drawn again: it replaces the old one rather than adding a copy. A plan is the same only with the same
+ * stop and take profit too, so a second plan from one entry is a mark of its own.
+ */
+export const sameMark = (a: Mark, b: Mark) =>
+  a.coin === b.coin && a.kind === b.kind && a.price === b.price && a.price2 === b.price2 && a.t === b.t && a.t2 === b.t2 && (a.kind !== 'plan' || (a.stop === b.stop && a.take === b.take))
 
 /** The list with these marks added, keeping MAX_MARKS per coin (the oldest of that coin go first). */
 export function addMarks(all: readonly Mark[], add: readonly Mark[]): Mark[] {
@@ -215,10 +383,18 @@ const when = (t: number | undefined) => new Date(t ?? 0).toISOString().slice(0, 
 /**
  * "level 65,000 resistance", "zone 58,000–60,000 demand", "note 2026-11-24 08:00 breakout",
  * "trend line 1,650 (2026-11-24 08:00) → 1,700 (2026-11-25 00:00) lows, now 1,712" (with `now`),
- * "fib 1,600 → 1,800: 0.382 1,723.6 · 0.5 1,700 · 0.618 1,676.4".
+ * "fib 1,600 → 1,800: 0.382 1,723.6 · 0.5 1,700 · 0.618 1,676.4", "plan (a drawing only) long from 47,120, stop
+ * 45,235, take profit 49,005, from 2026-12-13 21:00" (with `candles`: and how it went on them).
  */
-export function markText(m: Mark, now?: number): string {
+export function markText(m: Mark, now?: number, candles?: readonly Candle[]): string {
   const tail = m.label ? ` ${m.label}` : ''
+  if (m.kind === 'plan') {
+    // A plan drawn now counts from the moment drawn; one given a time, from its candle.
+    const start = m.at ?? m.t
+    const from = start === undefined ? '' : `, from ${new Date(start).toISOString().slice(0, 16).replace('T', ' ')}`
+    const how = candles && candles.length > 0 ? `: ${planOutcomeText(planOutcome(m, candles), candles)}` : ''
+    return `plan (a drawing only) ${planSide(m)} from ${fmtMark(m.price)}, stop ${fmtMark(m.stop ?? m.price)}, take profit ${fmtMark(m.take ?? m.price)}${from}${how}`
+  }
   if (m.kind === 'trend') {
     const at = now === undefined ? null : trendAt(m, now)
     return `trend line ${fmtMark(m.price)} (${when(m.t)}) → ${fmtMark(m.price2 ?? m.price)} (${when(m.t2)})${tail}${at === null ? '' : `, now ${fmtPrice(at)}`}`

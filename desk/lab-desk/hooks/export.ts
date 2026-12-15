@@ -171,6 +171,14 @@ function marksPine(marks: readonly Mark[]): string[] {
       out.push(`var line trend_${k} = line.new(${m.t}, ${num(m.price)}, ${m.t2}, ${num(m.price2)}, xloc = xloc.bar_time, extend = extend.right, color = color.gray, width = 2)`)
       return
     }
+    if (m.kind === 'plan') {
+      // A plan is a drawing only: its three prices as lines from the candle it starts on, carried right.
+      if (m.t === undefined || m.stop === undefined || m.take === undefined) return
+      out.push(`// Plan (a drawing only) from ${new Date(m.t).toISOString().slice(0, 16).replace('T', ' ')} UTC: ${m.stop < m.price ? 'long' : 'short'}, entry ${num(m.price)}, stop ${num(m.stop)}, take profit ${num(m.take)}`)
+      for (const [name, p, ink, w] of [['entry', m.price, 'color.gray', 1], ['stop', m.stop, DOWN, 2], ['take', m.take, UP, 2]] as const)
+        out.push(`var line plan_${k}_${name} = line.new(${m.t}, ${num(p)}, ${m.t + 1}, ${num(p)}, xloc = xloc.bar_time, extend = extend.right, color = ${ink}, width = ${w})`)
+      return
+    }
     if (m.kind === 'level') out.push(`hline(${num(m.price)}, "${text(m.label) || 'level'}", color = color.gray, linestyle = hline.style_dashed)`)
     else if (m.kind === 'zone') {
       out.push(`zone_${k}_lo = hline(${num(m.price)}, "${text(m.label) || 'zone'} low", color = color.new(color.gray, 50))`)

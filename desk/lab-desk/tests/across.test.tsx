@@ -86,12 +86,21 @@ function fundingPages(busyAfter: number | null) {
 test('a funding read cut short by a busy Hyperliquid is said, never passed off as all of it', async ($, on) => {
   // 1100 hourly candles: 3 funding pages; Hyperliquid answers the first and then is busy.
   engine(on, { candles: () => candlesFixture(1100), funding: fundingPages(1) })
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
   mock.store(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const one = (await $.command.run(typed('lab-test', 'rsi < 50 exit rsi > 55'))).text ?? ''
-  expect(one).toMatch(/Hyperliquid was busy, so the latest hours count none; ask again in a minute/)
-  const across = (await $.command.run(typed('lab-test', 'rsi < 50 exit rsi > 55 across ETH SOL'))).text ?? ''
+  // The busy page is asked once more after a 500 ms wait on the clock: it moves while the test runs.
+  let done = false
+  const asked = $.command.run(typed('lab-test', 'rsi < 50 exit rsi > 55')).then(r => ((done = true), r.text ?? ''))
+  for (let k = 0; k < 50 && !done; k++) await clock.advance(100)
+  const one = await asked
+  // 1.5.2: a single coin's test is held, as across coins holds it: no verdict on part of the funding.
+  expect(one).toMatch(/^Test: Hyperliquid was busy partway through BTC's funding, so nothing is judged yet and no try is counted; what came is kept\.$/m)
+  expect(one).not.toMatch(/^Luck check/m)
+  done = false
+  const asked2 = $.command.run(typed('lab-test', 'rsi < 50 exit rsi > 55 across ETH SOL')).then(r => ((done = true), r.text ?? ''))
+  for (let k = 0; k < 50 && !done; k++) await clock.advance(100)
+  const across = await asked2
   expect(across).toMatch(/^· ETH: Hyperliquid was busy and its funding could not all be read; ask again in a minute\.$/m)
 })
 

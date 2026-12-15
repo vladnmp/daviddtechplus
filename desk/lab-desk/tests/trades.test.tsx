@@ -48,7 +48,7 @@ test('trade spans draw as lines, cut trades and plain spans keep the band', () =
   // The flag is kept with the layer and survives the saved round trip.
   expect(next[0]?.spans?.map(s => s.trade ?? null)).toEqual(['won', 'lost', 'won', null, null])
   expect(layersFromStore(JSON.parse(JSON.stringify(next)))[0]?.spans?.filter(s => s.trade).length).toBe(3)
-  expect(layersLine(next, 'ETH', [])).toBe('Layers: test (trades as lines from entry to exit close, 2 spans).')
+  expect(layersLine(next, 'ETH', [])).toBe('Layers: test (trades as boxes from entry to exit close, 2 spans).')
   const marks = layerMarks(next, 'ETH', candles)
   expect(marks.map(m => m.trade ?? 'band')).toEqual(['won', 'lost', 'band', 'band', 'band'])
   for (const palette of ['classic', 'colorblind'] as const) {
@@ -84,9 +84,14 @@ test('a test pins its trades as lines, and the desktop chart pulses only while l
   const r = await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > open', hold: 2 })
   expect(String(r.result)).toMatch(/pinned|on the chart/i)
   const saved = [...store.values()].flatMap(v => (Array.isArray(v) ? v : [])).filter(l => l && typeof l === 'object' && (l as { name?: string }).name === 'test')
-  const spans = (saved[0] as { spans?: { trade?: string }[] } | undefined)?.spans ?? []
+  const spans = (saved[0] as { spans?: { trade?: string; info?: { no: number; of: number; entry: number; exit: number; how: string } }[] } | undefined)?.spans ?? []
   expect(spans.length).toBeGreaterThan(0)
   expect(spans.every(s => s.trade === 'won' || s.trade === 'lost')).toBe(true)
+  // Each kept trade carries its prices, its number among them all and how it closed, so the chart draws it as the picture does.
+  const last = spans.at(-1)?.info
+  expect(last?.no).toBe(last?.of)
+  expect(Number.isFinite(last?.entry) && Number.isFinite(last?.exit)).toBe(true)
+  expect(last?.how).toMatch(/^(closed by the rule|closed after \d+ candles?|still open|closed at the (stop|take profit))$/)
   // Each pin knows its trade's exit, so a replay can hide the result.
   const pins = (saved[0] as { pins?: { t: number; until?: number }[] } | undefined)?.pins ?? []
   expect(pins.length).toBeGreaterThan(0)
@@ -101,7 +106,7 @@ test('a test pins its trades as lines, and the desktop chart pulses only while l
   expect(props.height).toBe(Number(vb?.[2]))
   expect(Number(vb?.[1])).toBe(770)
   expect(svg).toContain('width="100%" height="100%"')
-  expect(svg).toContain('stroke-dasharray="3 2"')
+  expect(svg).toContain('stroke-width="1.5" stroke-dasharray="4 3"')
   expect(svg).toContain('class="lp"')
   // Practice (bar replay): still, no pulse; back to live, it pulses again.
   await pane.press({ key: 'replay' })

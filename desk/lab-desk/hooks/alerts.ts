@@ -1,9 +1,10 @@
 // Price alerts: "/lab-alert BTC above 65000". The desk checks them against the live market every 30 s while any
 // are set and tells the person once (toast and notification), then drops the alert. A level reached while the desk
-// was not checking (Claude Code closed, practice) is found on candles and told once the same way. Pure: no `$`.
+// was not checking (Claude Code closed, practice) is found on candles and told once the same way. Condition alerts
+// ("/lab-alert SOL rsi < 30") are judged at each candle close, or on the forming candle when asked. Pure: no `$`.
 
 import type { Candle, Market, PriceAlert } from '../types'
-import { resolveCoin } from './data'
+import { INTERVALS, resolveCoin } from './data'
 import { ALIASES, MARKETS_AWAITED, awaitedNames, cmdOf, findMarket, marketAwaited, marketKeyOf, marketWords, nameOf, norm } from './markets'
 import { fmtMark, priceOf } from './marks'
 import { expandNamed, hitNumbers, parseScan, plainOps } from './scan'
@@ -21,11 +22,24 @@ const SCAN_WORDS = /^(bb|macd|stoch|stochrsi|adx|obv|supertrend|keltner|donchian
 /** Words that start a condition, not a coin name. */
 const CONDITION_WORDS = /^(ta\.|math\.|(rsi|ema|sma|hma|wma|rma|vwma|cci|roc|mom|atr|close|open|high|low|price|volume|hl2|hlc3|ohlc4)\b)/i
 
+/** "forming" as a word of its own: "/lab-alert rsi < 30 forming" judges the candle still forming. */
+const FORMING_WORD = /(?:^|\s)forming(?=\s|$)/gi
+
+/** What a condition alert on the forming candle says after its condition, in the list and when it comes true. */
+export const FORMING_LABEL = ' · on the forming candle'
+
 /**
- * "SOL rsi < 30", "ema 20 crosses above ema 50 on 4h" (the chart's coin): a condition alert, read like /lab-scan.
- * Null when the text is a plain price alert ("BTC > 65000", "SOL 200").
+ * "SOL rsi < 30", "ema 20 crosses above ema 50 on 4h" (the chart's coin): a condition alert, read like /lab-scan and
+ * judged at each candle close; with the word "forming", on the candle still forming. Null when the text is a plain
+ * price alert ("BTC > 65000", "SOL 200").
  */
 export function parseWhenAlert(text: string, market: Market | null, chartCoin: string | null, chartInterval: string | null, now: number): PriceAlert | { error: string } | null {
+  const isForming = new RegExp(FORMING_WORD.source, 'i').test(text)
+  const a = parseCondition(isForming ? text.replace(FORMING_WORD, ' ') : text, market, chartCoin, chartInterval, now)
+  return isForming && a !== null && !('error' in a) ? { ...a, forming: true } : a
+}
+
+function parseCondition(text: string, market: Market | null, chartCoin: string | null, chartInterval: string | null, now: number): PriceAlert | { error: string } | null {
   const words = marketWords(text.trim())
   const first = words[0] ?? ''
   const found = first !== '' && !CONDITION_WORDS.test(first) ? (resolveCoin(market, first) ?? (SCAN_WORDS.test(first) ? null : findMarket(market, first))) : null
@@ -91,9 +105,33 @@ export function whenScanText(a: PriceAlert): string {
   return `${a.when ?? ''} on ${a.interval ?? '1h'}`
 }
 
-/** What the person sees when a condition alert comes true. */
-export function whenHitText(a: PriceAlert, hit: NonNullable<ScanHit>): string {
-  return `${nameOf(a.coin)}: ${a.when} on ${a.interval} is true now (${hitNumbers(hit)}).`
+/** The candles closed by `now`: a last candle whose close is still ahead (the one forming) is left out. */
+export function closedOnly(candles: readonly Candle[], lenMs: number, now: number): Candle[] {
+  const last = candles[candles.length - 1]
+  return last && last.t + lenMs > now ? candles.slice(0, -1) : candles.slice()
+}
+
+/** When the next candle closes after `now`, from the last closed candle (its own times, so a week's candles line up too). */
+export function nextCloseAt(closed: readonly Candle[], lenMs: number, now: number): number {
+  const last = closed[closed.length - 1]
+  let t = last ? last.t + 2 * lenMs : (Math.floor(now / lenMs) + 1) * lenMs
+  while (t <= now) t += lenMs
+  return t
+}
+
+/** A close time in words, UTC: "15:00", with the day on daily and weekly candles ("15 Dec 00:00"). */
+export function closeWords(t: number, interval: string): string {
+  return (INTERVALS[interval] ?? 0) >= 86_400_000 ? `${dayOf(t)} ${clockOf(t)}` : clockOf(t)
+}
+
+/**
+ * What the person sees when a condition alert comes true: on closed candles, the close it was true at (`closeAt`, the
+ * moment the judged candle closed); on the forming candle, "true now" and its label. Then where to look.
+ */
+export function whenHitText(a: PriceAlert, hit: NonNullable<ScanHit>, closeAt = 0): string {
+  const iv = a.interval ?? '1h'
+  const said = a.forming ? `is true now (${hitNumbers(hit)})${FORMING_LABEL}` : `was true at the ${closeWords(closeAt, iv)} close (${hitNumbers(hit)})`
+  return `${nameOf(a.coin)}: ${a.when} on ${iv} ${said}. Next: /lab-chart ${cmdOf(a.coin)} ${iv}.`
 }
 
 /** At most this many alerts at once, all coins together. */
@@ -162,7 +200,7 @@ export function hitAlerts(alerts: readonly PriceAlert[], market: Market): { hit:
 
 /** "BTC above 65,000" plus its note. */
 export function alertText(a: PriceAlert): string {
-  if (a.when) return `${nameOf(a.coin)} when ${a.when} on ${a.interval ?? '1h'}`
+  if (a.when) return `${nameOf(a.coin)} when ${a.when} on ${a.interval ?? '1h'}${a.forming ? FORMING_LABEL : ''}`
   return `${nameOf(a.coin)} ${a.dir} ${fmtMark(a.price)}${a.note ? ` (${a.note})` : ''}`
 }
 

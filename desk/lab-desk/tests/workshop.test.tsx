@@ -393,13 +393,15 @@ test('a planted pattern passes: held on the home coin and on the other coins at 
   expect(await call({ action: 'card', name: 'push', rule: PLANT, coin: 'BTC', interval: '1h', deep: false })).toMatch(/^Workshop idea card: push\./)
   const text = await call({ action: 'run', name: 'push' })
   expect(text).toMatch(/^Passed the history checks: your rule beat luck on BTC across every counted try, held on the unseen part, and held on 3 of 3 other coins at 2x the fee \(ETH held, SOL held, HYPE held\)\. Still only history\.$/m)
-  expect(text).toMatch(/^Past cases: the open condition turned true \d+ times in the history read, the \d+ in view pinned on the chart \(layer "cases"\)\./m)
+  expect(text).toMatch(/^Past cases: the open condition turned true \d+ times in the history read, the \d+ pinned on the chart \(the newest ones[^)]*, layer "cases"\)\./m)
   expect(text).toMatch(/^Built: a TradingView marker with "opens" and "closes" alerts \(workshop\/push\/marker\.pine\)\. With the DaviddTech Aid connector added \(davidd\.link\/daviddtechaid\), the marker is checked by it too\.$/m)
   expect(text).toMatch(/^Next: paste workshop\/push\/marker\.pine into TradingView/m)
   expect(text.match(/^Next: /gm)?.length).toBe(1)
   expect(text).not.toMatch(BANNED_WORDS)
   expect(JSON.parse(fileOf(files, 'workshop/push/result.json')).verdict).toBe('passed')
   expect(fileOf(files, 'workshop/push/card.svg')).toContain('Passed the history checks')
+  // The card to post shrinks to a narrow viewer, as the saved chart does.
+  expect(fileOf(files, 'workshop/push/card.svg')).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" [^>]*style="max-width:100%;height:auto"/)
 })
 
 test('the Workshop waits in bar replay, says so when Hyperliquid is down, and /lab-workshop fills the prompt for the card', async ($, on) => {

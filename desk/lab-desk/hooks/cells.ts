@@ -8,8 +8,9 @@ import { DEFAULT, LABEL, PALETTES, candleIndexAt, candleStep, chartCells, layout
 import type { Mark } from '../types'
 import type { Study } from './indicators'
 import { compareStudy, fmtStudy, tail } from './indicators'
-import { fibPrices, fmtMark, trendAt } from './marks'
+import { fibPrices, fmtMark, planOutcome, planSide, planTags, trendAt } from './marks'
 import { INKS, INK_SLOTS } from './svg'
+import type { PositionLook } from './position'
 
 type Cell = [number, number, number]
 
@@ -27,7 +28,8 @@ const RIGHT = [0x08, 0x10, 0x20, 0x80] as const
 
 const inkNum = (h: string) => parseInt(h.slice(1), 16)
 
-export type DeskCellsInput = ChartInput & { studies?: readonly Study[]; marks?: readonly Mark[] }
+/** `position`: the member's open position (live chart only, never in practice): four labelled rows, no zones. */
+export type DeskCellsInput = ChartInput & { studies?: readonly Study[]; marks?: readonly Mark[]; position?: PositionLook | null }
 
 /** How the rows split: legend, candles, lower panes. */
 export function rowPlan(rows: number, studies: readonly Study[], hasCompare = false): { legend: number; price: number; lowers: Study[] } {
@@ -42,7 +44,7 @@ export function rowPlan(rows: number, studies: readonly Study[], hasCompare = fa
 export function deskCells(input: DeskCellsInput, columns: number, rows: number): Cell[] {
   const studies = input.studies ?? []
   const marks = input.marks ?? []
-  if (studies.length === 0 && marks.length === 0 && !input.compare) return chartCells(input, columns, rows)
+  if (studies.length === 0 && marks.length === 0 && !input.compare && !input.position) return chartCells(input, columns, rows)
   const pal = input.palette ?? PALETTES.classic
   const inks = (pal === PALETTES.colorblind ? INKS.colorblind : INKS.classic).map(inkNum)
   // The Compare line needs the legend row like a price indicator.
@@ -138,7 +140,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
   const stepMs = candleStep(input.candles)
   const shownAt = (t: number | undefined) => (t === undefined ? -1 : candleIndexAt(L.shown, t, stepMs))
   for (const m of marks) {
-    if (m.kind === 'span') continue
+    if (m.kind === 'span' || m.kind === 'plan') continue
     if (m.kind === 'pin') {
       // A layer pin: ▲ under its candle, ▼ over it, • at its price, in the layer's color. With no row left under the
       // lowest candle (or over the highest) the arrow takes the other side, so it still shows.
@@ -200,6 +202,96 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
         if (a === b) label(y, text, x + 2)
       }
     }
+  }
+
+  // The open position: a row per price from the candle it opened on (the left edge when that is off the chart or not
+  // known), its words at the left of the row in its colour: the entry in the plain ink, the stop and liquidation in
+  // the down colour, the take profit in the up. Two prices on one row share it ("Entry 47,120 · Your stop 46,900"); a
+  // price off the scale keeps its words on the top or bottom row with an arrow, without a line. A plan (a drawing
+  // only) the same way from the candle it starts on, in its own words: "Take profit 49,005 · +4.0%", "Entry 47,120",
+  // "Stop 45,235 · −4.0%"; its rows end on the candle that reached its stop or take profit, and one just drawn (too near
+  // the right for a row) runs across the chart.
+  const drawLook = (p: PositionLook, words?: { entry: string; stop: string; take: string }, endT?: number) => {
+    // A plan that ended before the first candle shown is off the chart.
+    const first = L.shown[0]
+    if (endT !== undefined && first && endT < first.t) return
+    const rowsOf = new Map<number, { parts: { s: string; color: number }[]; cp: number; color: number; isLine: boolean }>()
+    const add = (price: number, s: string, color: number, cp: number) => {
+      const r = rowOf(price)
+      const isOff = r < 0 || r >= plan.price
+      const y = r < 0 ? 0 : r >= plan.price ? plan.price - 1 : r
+      const text = isOff ? `${r < 0 ? '↑' : '↓'} ${s}` : s
+      const row = rowsOf.get(y)
+      if (row) {
+        row.parts.push({ s: text, color })
+        row.isLine ||= !isOff
+      } else rowsOf.set(y, { parts: [{ s: text, color }], cp, color, isLine: !isOff })
+    }
+    add(p.entry, words ? words.entry : `Entry ${fmtPrice(p.entry)}`, DEFAULT, 0x2500)
+    for (const s of p.stops) add(s, words ? words.stop : `Your stop ${fmtPrice(s)}`, pal.down, 0x2500)
+    for (const t of p.takes) add(t, words ? words.take : `Your take profit ${fmtPrice(t)}`, pal.up, 0x2500)
+    if (p.liquidation !== null) add(p.liquidation, `Liquidation ${fmtPrice(p.liquidation)}`, pal.down, 0x254c)
+    const openAt = p.from === null ? -1 : shownAt(p.from)
+    const endAt = endT === undefined ? -1 : shownAt(endT)
+    const xEnd = endAt < 0 ? L.plot : Math.min(L.plot, start + endAt + 1)
+    const x0 = openAt < 0 || (words && endAt < 0 && L.plot - (start + openAt) < 3) ? 0 : start + openAt
+    const putC = (x: number, y: number, cp: number, color: number) => {
+      if (put(x, y, cp)) {
+        const cur = main[y * columns + x]
+        if (cur) main[y * columns + x] = [cp, color, cur[2]]
+      }
+    }
+    // The words in the run of free cells nearest the left of the open.
+    const runFor = (y: number, text: string) => {
+      let at = -1
+      for (let x = 0; x + text.length <= L.plot; x++) {
+        let ok = true
+        for (let k = 0; k < text.length && ok; k++) ok = isFree(x + k, y)
+        if (ok && (at < 0 || Math.abs(x - (x0 - text.length)) < Math.abs(at - (x0 - text.length)))) at = x
+      }
+      return at
+    }
+    // Right beside another's words, a dim dot between them ("Take profit 49,005 · Your take profit 49,060").
+    type Row = typeof rowsOf extends Map<number, infer R> ? R : never
+    const textOf = (row: Row, pre = false, post = false) => ` ${pre ? '· ' : ''}${row.parts.map(q => q.s).join(' · ')}${post ? ' ·' : ''} `
+    // A plan's words all in short words (the prices alone) when any row of them finds no room whole, as on rows the
+    // open position already labels.
+    if (words && [...rowsOf].some(([y, row]) => runFor(y, textOf(row)) < 0)) for (const row of rowsOf.values()) for (const q of row.parts) q.s = q.s.replace(/ · .*$/, '')
+    for (const [y, row] of rowsOf) {
+      const isWord = (x: number) => x >= 0 && x < L.plot && /[\p{L}\p{N}%]/u.test(String.fromCodePoint(main[y * columns + x]?.[0] ?? 0x20))
+      let text = textOf(row)
+      let best = runFor(y, text)
+      let [pre, post] = [false, false]
+      if (best >= 0 && words && (isWord(best - 1) || isWord(best + text.length))) {
+        const [l, r] = [isWord(best - 1), isWord(best + text.length)]
+        const t2 = textOf(row, l, r)
+        const b2 = runFor(y, t2)
+        if (b2 >= 0 && (!l || isWord(b2 - 1)) && (!r || isWord(b2 + t2.length))) [text, best, pre, post] = [t2, b2, l, r]
+      }
+      if (best >= 0) {
+        let k = best + 1
+        putC(best, y, 0x20, DEFAULT)
+        if (pre) for (const ch of '· ') putC(k++, y, ch.charCodeAt(0), LABEL)
+        row.parts.forEach((q, j) => {
+          if (j > 0) for (const ch of ' · ') putC(k++, y, ch.charCodeAt(0), LABEL)
+          for (const ch of q.s) putC(k++, y, ch.charCodeAt(0), q.color)
+        })
+        if (post) for (const ch of ' ·') putC(k++, y, ch.charCodeAt(0), LABEL)
+        putC(k, y, 0x20, DEFAULT)
+      }
+      // The line keeps a blank cell beside any words on its row, its own or another's.
+      if (row.isLine) for (let x = x0; x < xEnd; x++) if ((best < 0 || x < best || x >= best + text.length) && !isWord(x - 1) && !isWord(x + 1)) putC(x, y, row.cp, row.color)
+    }
+  }
+  // The open position first: a plan's words take the room it leaves.
+  if (input.position) drawLook(input.position)
+  for (const m of marks) {
+    if (m.kind !== 'plan') continue
+    // With the open position on the chart too, the plan's entry says "Plan entry", so the two entries never read alike.
+    const tags = planTags(m)
+    const words = input.position ? { ...tags, entry: tags.entry.replace(/^Entry/, 'Plan entry') } : tags
+    const o = planOutcome(m, input.candles)
+    drawLook({ side: planSide(m), entry: m.price, stops: m.stop === undefined ? [] : [m.stop], takes: m.take === undefined ? [] : [m.take], liquidation: null, from: m.t ?? null }, words, o.kind === 'stop' || o.kind === 'take' ? o.t : undefined)
   }
 
   const out: Cell[] = []

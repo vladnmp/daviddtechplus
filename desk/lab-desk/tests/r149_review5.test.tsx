@@ -197,9 +197,12 @@ test('#6 SPX given to the chart, test, history and swarm tools (and typed like a
   // The S&P 500 itself, and other coins: no note.
   expect(await call($, TEST_TOOL_NAME, { coin: 'S&P 500', enter: 'rsi < 35', hold: 12, interval: '1h', mark: false })).not.toContain('SPX here')
   expect(await call($, TEST_TOOL_NAME, { coin: 'ETH', enter: 'rsi < 35', hold: 12, interval: '1h', mark: false })).not.toContain('SPX here')
-  // The tools' coin fields say it too, so Claude asks for the S&P 500 by its name.
-  for (const name of ['chart', 'chart_test', 'chart_history', 'chart_swarm'])
-    expect(JSON.stringify(regs.find(r => r.name === name)?.inputSchema ?? {})).toContain('SPX is a crypto coin, not the index: the S&P 500 is \\"S&P 500\\"')
+  // The tools' coin fields say it too, so Claude asks for the S&P 500 by its name: once among the tools always in the
+  // prompt (the chart's own coin), and in each tool that loads by name.
+  const spx = 'SPX is a crypto coin, not the index: the S&P 500 is \\"S&P 500\\"'
+  const front = ['chart', 'chart_read', 'chart_test', 'chart_history'].map(name => JSON.stringify(regs.find(r => r.name === name)?.inputSchema ?? {})).join('')
+  expect(front.split(spx).length).toBe(2)
+  for (const name of ['chart', 'chart_swarm']) expect(JSON.stringify(regs.find(r => r.name === name)?.inputSchema ?? {})).toContain(spx)
   await settle($)
 })
 

@@ -141,15 +141,17 @@ test('after Test an idea the pane names its trades once, and the saved chart say
   expect(String(r.result)).toMatch(/pinned|on the chart/i)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
-  expect(count(svg, 'Past test trades')).toBe(1)
-  expect(svg).toMatch(/fill="#8bc34a"\/><text class="t" x="[\d.]+" y="\d+">Past test trades<\/text>/)
+  // The name says how many of the test's trades the chart shows: "Past test trades · 2 of 14 in view".
+  const named = (s: string) => s.split('>Past test trades').length - 1
+  expect(named(svg)).toBe(1)
+  expect(svg).toMatch(/fill="#8bc34a"\/><text class="t" x="[\d.]+" y="\d+">Past test trades · \d+ of \d+ in view<\/text>/)
   expect(hoverOf(svg)).not.toContain('Past test trades')
   await pane.unmount()
   expect((await $.command.run(typed('lab-chart', 'save'))).text).toMatch(/^Saved lab-charts\//)
   const saved = [...files.entries()].find(([k]) => /\d\.svg$/.test(k) && !k.includes('_test_'))?.[1] ?? ''
-  expect(count(saved, 'Past test trades')).toBe(1)
+  expect(named(saved)).toBe(1)
   const card = [...files.entries()].find(([k]) => k.endsWith('_card.svg'))?.[1] ?? ''
-  expect(count(card, 'Past test trades')).toBe(1)
+  expect(named(card)).toBe(1)
 })
 
 test('a line layer keeps its one legend entry; a layer off the candles shown adds nothing; any other name as given', async ($, on) => {

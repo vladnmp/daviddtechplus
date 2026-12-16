@@ -117,6 +117,16 @@ export type Mark = {
   trade?: 'won' | 'lost'
   /** A span that is one Lab trade with its prices: drawn as the test picture draws a trade, by time and price. */
   info?: TradeInfo
+  /**
+   * Pins and spans from a layer made on a longer interval than the chart's: the open time (ms) of the candle the mark
+   * is drawn on, when that is another candle than `t` names (see anchorIndex in hooks/draw.ts). `t` and `t2` stay the
+   * stored times: a trade's key, its rows and its words read those; drawing reads `drawT ?? t` and `drawT2 ?? t2`.
+   * Absent on the layer's own interval, on a longer one, and when the layer does not say which interval made it.
+   */
+  drawT?: number
+  drawT2?: number
+  /** A note only: the candle length (ms) of the chart it was put on, so a shorter chart finds the candle it points at. */
+  step?: number
 }
 
 /**
@@ -124,11 +134,24 @@ export type Mark = {
  * entry and exit prices, result (a fraction after costs), how it closed in words, and the stop and take profit
  * (fractions from the entry) when the rule had them.
  */
-export type TradeInfo = { no: number; of: number; side: 'long' | 'short'; entry: number; exit: number; ret: number; how: string; stop?: number; take?: number }
+export type TradeInfo = {
+  no: number
+  of: number
+  side: 'long' | 'short'
+  entry: number
+  exit: number
+  ret: number
+  how: string
+  stop?: number
+  take?: number
+  /** Closed inside its exit candle at the stop or the take profit (the test's own Trade.why); absent, at a candle's close. */
+  why?: 'stop' | 'take'
+}
 
 /** A pin on a candle in a layer: `t` is any time inside the candle (ms). */
 /** `until`: a Lab trade's exit candle (ms); its label (the result) shows only once that candle is on the chart. */
-export type LayerPin = { t: number; dir: 'up' | 'down' | 'dot'; price?: number; label?: string; until?: number }
+/** `isResult`: the arrow itself tells the result (a past case, up or down): while the result is hidden it is a plain dot. */
+export type LayerPin = { t: number; dir: 'up' | 'down' | 'dot'; price?: number; label?: string; until?: number; isResult?: true }
 
 /** A shaded time span in a layer, from `t` to `t2` (ms). */
 export type LayerSpan = { t: number; t2: number; label?: string; trade?: 'won' | 'lost'; info?: TradeInfo }
@@ -152,6 +175,15 @@ export type Layer = {
   ahead?: { t: number; paths: number[][]; median: number[] }
   /** When it was painted (ms). */
   at: number
+  /** The candle length (ms) of the chart it was made on, one of Hyperliquid's intervals; absent on a layer kept by 1.5.3. */
+  step?: number
+  /**
+   * 'close': its pin and span times are candle opens of things that happened at that candle's close (a test's or the
+   * Swarm's entries and exits, past cases, look-alikes). Absent: its times are moments, drawn on the candle holding them.
+   */
+  anchor?: 'close'
+  /** Its line came from `values`, one per candle of the chart it was made on, each known at that candle's close. */
+  byCandle?: true
 }
 
 /** A price alert: the desk tells the person once when `coin` trades at or past `price`. */
@@ -176,6 +208,29 @@ export type PastView = { coin: string; interval: string; end: number }
 
 /** A trade picked on a chart: its key (entry time, exit time and number, as tradeKey makes it). */
 export type PickedTrade = { coin: string; interval: string; key: string }
+
+// ---- 1.5.4 contract (A0) -------------------------------------------------------------------------------------------
+// Names the 1.5.4 streams share. Later streams append inside this block only, through the integrator.
+
+/**
+ * Looking back past the candles the chart holds (stream C, hooks/reach.ts): what the session's cache of closed candles
+ * holds for one chart. `from` is the open time (ms) of its oldest candle; `isAll`: nothing older can be read.
+ */
+export type ReachStatus = { coin: string; interval: string; isLoading: boolean; from: number; count: number; isAll: boolean }
+
+/**
+ * One test's full list of unseen trades (stream C, hooks/testlist.ts), kept in memory by coin and layer name and as a
+ * CSV: `path` is the file's absolute path, `interval` the test's own, `n` its trades and `won` those that won.
+ */
+export type TestListEntry = { coin: string; layer: string; interval: string; path: string; n: number; won: number; at: number }
+
+/**
+ * The trade in focus on a chart picture: DeskInput (hooks/svg.ts, stream B) and DeskCellsInput (hooks/cells.ts, stream D)
+ * take these two names. `pickedKey` is the picked trade's key as tradeKey makes it (stored times, the same on every
+ * interval); `framePitch` the candle width (px, one of the pane's own zoom steps) a picked long trade is framed at.
+ */
+export type TradeFocus = { pickedKey?: string | null; framePitch?: number }
+// ---- end of the 1.5.4 contract -------------------------------------------------------------------------------------
 
 /** The practice game: Higher or Lower guesses since practice started, and the last one. */
 export type PracticeScore = {
@@ -225,6 +280,18 @@ declare module 'claude-code' {
       deskZoom: number
       /** The trade picked in the Trades menu or stepped to with , and . (its number), on its chart and layer; null is none. */
       picked: Shaped<PickedTrade | null>
+      // ---- 1.5.4 contract (A0): later streams append inside this block only, through the integrator ----
+      /** Stream C: the reach cache's state for the chart looked back on; null before any press that fills it. */
+      reach: Shaped<ReachStatus | null>
+      /** Stream C: the test lists kept as files, one per coin and layer; null before any test. */
+      testlists: Shaped<TestListEntry[] | null>
+      /** Stream C and D: the Trades menu's page, 0 is the newest 30 rows. */
+      tradePage: number
+      /** Stream D: the candle width (px) a picked long trade is framed at; 0 keeps the member's own zoom. */
+      framePitch: number
+      /** Stream E: the chart rides along with every question (/lab-chart context on|off); a mirror of the store's flag. */
+      context: boolean
+      // ---- end of the 1.5.4 contract ----
     }
   }
 }

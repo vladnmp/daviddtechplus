@@ -2,7 +2,7 @@
 // tool draw. Pure: no `$`.
 
 import type { Candle, Mark } from '../types'
-import { fmtPrice } from './data'
+import { INTERVALS, fmtPrice } from './data'
 import { stopFill } from './honest'
 
 /** At most this many marks per coin; the oldest go first. */
@@ -354,6 +354,30 @@ export function markFrom(coin: string, raw: unknown, candles: readonly Candle[],
   if (price === null) return null
   if (to !== null && to !== price) return { coin, kind: 'zone', price: Math.min(price, to), price2: Math.max(price, to), label }
   return { coin, kind: 'level', price, label }
+}
+
+/**
+ * Where a note is drawn: the open time (ms) of its candle among these candles, whose length is `chartStep`. A note keeps
+ * the candle it was put on (`t`) and, from Claude's chart tool, that chart's candle length (`step`). On a shorter chart
+ * it sits on the candle inside that longer one whose low to high holds the note's price (the first, when more do), so
+ * it points at the price it pointed at; when none holds it (a price given outside the candle), on the one with the
+ * highest high. On the same or a longer chart, or with no known `step`, it is `t`, as 1.5.3 drew it; also when no
+ * candle holds the price and the longer candle starts before the first candle given (the one it points at may be
+ * earlier). Only the candles given are read, so bar replay hides what it hides. Stored times never change: the note's
+ * words and lists still say `t`.
+ */
+export function noteAt(m: Mark, candles: readonly Candle[], chartStep: number): number | undefined {
+  const t = m.t
+  const step = m.step
+  if (t === undefined || m.kind !== 'note' || typeof step !== 'number' || !Object.values(INTERVALS).includes(step) || !(chartStep > 0) || step <= chartStep) return t
+  let top: Candle | undefined
+  for (const c of candles) {
+    if (c.t < t) continue
+    if (c.t >= t + step) break
+    if (c.l <= m.price && m.price <= c.h) return c.t
+    if (!top || c.h > top.h) top = c
+  }
+  return top && (candles[0] as Candle).t <= t ? top.t : t
 }
 
 /**

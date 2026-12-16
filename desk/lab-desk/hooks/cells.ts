@@ -8,7 +8,7 @@ import { DEFAULT, LABEL, PALETTES, candleIndexAt, candleStep, chartCells, layout
 import type { Mark } from '../types'
 import type { Study } from './indicators'
 import { compareStudy, fmtStudy, tail } from './indicators'
-import { fibPrices, fmtMark, planOutcome, planSide, planTags, trendAt } from './marks'
+import { fibPrices, fmtMark, noteAt, planOutcome, planSide, planTags, trendAt } from './marks'
 import { INKS, INK_SLOTS } from './svg'
 import type { PositionLook } from './position'
 
@@ -29,7 +29,7 @@ const RIGHT = [0x08, 0x10, 0x20, 0x80] as const
 const inkNum = (h: string) => parseInt(h.slice(1), 16)
 
 /** `position`: the member's open position (live chart only, never in practice): four labelled rows, no zones. */
-export type DeskCellsInput = ChartInput & { studies?: readonly Study[]; marks?: readonly Mark[]; position?: PositionLook | null }
+export type DeskCellsInput = ChartInput & { studies?: readonly Study[]; marks?: readonly Mark[]; position?: PositionLook | null; /** Set by pastInput: the chart ends before the newest candle. */ past?: boolean }
 
 /** How the rows split: legend, candles, lower panes. */
 export function rowPlan(rows: number, studies: readonly Study[], hasCompare = false): { legend: number; price: number; lowers: Study[] } {
@@ -144,7 +144,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
     if (m.kind === 'pin') {
       // A layer pin: ▲ under its candle, ▼ over it, • at its price, in the layer's color. With no row left under the
       // lowest candle (or over the highest) the arrow takes the other side, so it still shows.
-      const i = shownAt(m.t)
+      const i = shownAt(m.drawT ?? m.t)
       const c = L.shown[i]
       if (!c) continue
       const under = rowOf(c.l) + 1
@@ -186,17 +186,31 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       rowLine(rowOf(m.price2 ?? m.price), 0x2504, m.label ? ` ${m.label} ` : '')
       rowLine(rowOf(m.price), 0x2504, '')
     } else if (m.t !== undefined) {
-      const i = shownAt(m.t)
+      // A note put on a longer chart sits on the candle inside it that holds its price (noteAt, among all the candles).
+      const i = shownAt(m.drawT ?? noteAt(m, input.candles, stepMs))
       const c = L.shown[i]
       if (!c) continue
       // ▼ over the candle with the label over it; when the top leaves no row for the label (the highest candles), ▲
       // under the candle with the label under it. A label with no free row sits beside its arrow.
       const over = rowOf(c.h) - 1
       const under = rowOf(c.l) + 1
-      const isOver = over - 1 >= 0 || under + 1 >= plan.price
-      const y = isOver ? over : under
+      let isOver = over - 1 >= 0 || under + 1 >= plan.price
+      let y = isOver ? over : under
       const x = start + i
-      if (put(x, y, isOver ? 0x25bc : 0x25b2)) {
+      let isPut = put(x, y, isOver ? 0x25bc : 0x25b2)
+      // A member's note is never dropped. Where an indicator's line holds its cell, the note takes it (a mark wins over
+      // an average); where anything else does, it goes to the nearest free row on that side, then on the other side.
+      const at = x >= 0 && x < L.plot && y >= 0 && y < plan.price ? main[y * columns + x] : undefined
+      if (!isPut && at && at[0] >= 0x2800 && at[0] <= 0x28ff) {
+        main[y * columns + x] = [isOver ? 0x25bc : 0x25b2, MARK, at[2]]
+        isPut = true
+      }
+      for (const [side, y2] of isPut ? [] : ([[isOver, isOver ? over - 1 : under + 1], [isOver, isOver ? over - 2 : under + 2], [!isOver, isOver ? under : over], [!isOver, isOver ? under + 1 : over - 1]] as const)) {
+        if (!put(x, y2, side ? 0x25bc : 0x25b2)) continue
+        ;[isOver, y, isPut] = [side, y2, true]
+        break
+      }
+      if (isPut) {
         const text = m.label.slice(0, 16)
         const [a, b] = label(isOver ? y - 1 : y + 1, text, x - Math.floor(text.length / 2))
         if (a === b) label(y, text, x + 2)
@@ -291,7 +305,14 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
     const tags = planTags(m)
     const words = input.position ? { ...tags, entry: tags.entry.replace(/^Entry/, 'Plan entry') } : tags
     const o = planOutcome(m, input.candles)
-    drawLook({ side: planSide(m), entry: m.price, stops: m.stop === undefined ? [] : [m.stop], takes: m.take === undefined ? [] : [m.take], liquidation: null, from: m.t ?? null }, words, o.kind === 'stop' || o.kind === 'take' ? o.t : undefined)
+    // A plan drawn now starts on the candle it was drawn in, on any interval, as on the desktop: on the newest candle
+    // when its own is not held yet, and nothing pulled onto a chart that looks back.
+    const newest = input.past ? undefined : input.candles.at(-1)?.t
+    const from = m.at !== undefined ? Math.max(m.t ?? 0, Math.min(m.at - 1, newest ?? m.at - 1)) : (m.t ?? null)
+    // One that starts after the last candle shown (the chart looks back before it) is off the chart, as on the desktop.
+    const end = L.shown[L.shown.length - 1]
+    if (from !== null && end && from >= end.t + Math.max(1, stepMs)) continue
+    drawLook({ side: planSide(m), entry: m.price, stops: m.stop === undefined ? [] : [m.stop], takes: m.take === undefined ? [] : [m.take], liquidation: null, from }, words, o.kind === 'stop' || o.kind === 'take' ? o.t : undefined)
   }
 
   const out: Cell[] = []

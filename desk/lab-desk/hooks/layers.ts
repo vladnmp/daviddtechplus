@@ -4,7 +4,9 @@
 
 import type { Candle, Layer, LayerPin, LayerSpan, Mark, TradeInfo } from '../types'
 import type { Study } from './indicators'
-import type { Ghost } from './draw'
+import { INTERVALS } from './data'
+import { anchorIndex, anchorTime, candleStep } from './draw'
+import type { AnchorKind, Ghost } from './draw'
 
 export const MAX_LAYERS = 8
 export const MAX_POINTS = 2000
@@ -59,6 +61,74 @@ export function timeOf(v: unknown): number | null {
 export const MAX_AHEAD_PATHS = 20
 export const MAX_AHEAD = 200
 
+// A month is left out: its candles are 28 to 31 days long, so no one length places a monthly layer on a shorter chart.
+// A layer made on 1M does not know its step: it is placed as 1.5.3 did, and practice keeps its results back (quietLegacy).
+const KNOWN_STEPS: ReadonlySet<number> = new Set(Object.entries(INTERVALS).filter(([k]) => k !== '1M').map(([, v]) => v))
+/**
+ * The desk's own chart intervals: the only lengths read out of a layer kept by 1.5.3. A test run on another of
+ * Hyperliquid's (2h, say) stays unknown, since a stretched trade on a shorter one would read the same.
+ */
+const TEST_STEPS: ReadonlySet<number> = new Set(['1m', '5m', '15m', '1h', '4h', '1d', '1w'].map(k => INTERVALS[k] as number))
+/** A candle length that is one of Hyperliquid's intervals (but a month's, see above). */
+const isKnownStep = (v: unknown): v is number => typeof v === 'number' && KNOWN_STEPS.has(v)
+/** A candle length as its interval is written ("1h", "15m"); '' for any other length. */
+export const intervalWord = (step: number): string => Object.keys(INTERVALS).find(k => INTERVALS[k] === step) ?? ''
+
+/**
+ * The interval a layer was made on, as a candle length, and whether its times are candle opens of things that happened
+ * at the close. A layer made by 1.5.4 says so itself. One kept by 1.5.3 does not; a test's or the Swarm's layer still
+ * tells it exactly when a trade "closed after N candles": that trade ran N candles from its entry to its exit, so one
+ * candle is (t2 - t) / N. The shortest such length counts (a missing candle only stretches a trade), and only when the
+ * rest of the layer agrees, so one trade stretched by a gap (a 1d trade held one candle from Friday to Monday, a 1m one
+ * over missing minutes) is not read as a longer interval: the length is one of the desk's chart intervals, every time
+ * the layer keeps sits on that interval's grid, and the trade that tells it ran two candles or more, or a second trade
+ * tells the same. Nothing is guessed from the other times. Null: not known, placed as 1.5.3 did.
+ */
+export function madeOn(l: Layer): { step: number; anchor?: 'close' } | null {
+  if (isKnownStep(l.step)) return { step: l.step, ...(l.anchor === 'close' ? { anchor: 'close' as const } : {}) }
+  if (l.name !== 'test' && l.name !== 'swarm') return null
+  let step = Infinity
+  // How many trades tell this length, and the most candles one of them ran.
+  let told = 0
+  let most = 0
+  for (const s of l.spans ?? []) {
+    const n = Number(/^closed after (\d+) candles?$/.exec(tradeInfoOf(s.info)?.how ?? '')?.[1])
+    if (!(n > 0) || s.t2 <= s.t) continue
+    const len = (s.t2 - s.t) / n
+    if (len < step) [step, told, most] = [len, 0, 0]
+    if (len === step) [told, most] = [told + 1, Math.max(most, n)]
+  }
+  if (!TEST_STEPS.has(step) || (told < 2 && most < 2)) return null
+  const times = [...(l.pins ?? []).flatMap(p => [p.t, ...(p.until !== undefined ? [p.until] : [])]), ...(l.spans ?? []).flatMap(s => [s.t, s.t2])]
+  const t0 = times[0] ?? 0
+  return times.every(t => (t - t0) % step === 0) ? { step, anchor: 'close' } : null
+}
+
+/** A trade kept by 1.5.3 says how it closed in words only: at the stop or the take profit means inside its exit candle. */
+const whyOf = (info: TradeInfo): 'stop' | 'take' | undefined => info.why ?? (info.how === 'closed at the stop' ? 'stop' : info.how === 'closed at the take profit' ? 'take' : undefined)
+
+/**
+ * For practice (bar replay) only: a layer that does not know its interval keeps its results to itself. Its times may
+ * be candle opens of a longer interval than the chart's, so "is its exit candle on the chart" cannot be told; its pins
+ * lose their labels (an arrow that is the result becomes a dot) and its trades fall to plain bands. Past cases and
+ * look-alikes kept by 1.5.3 carry no word of when their result was known: there every labelled pin is a result (the
+ * label is what came next, an arrow's way up or down too). A layer that knows its interval passes as it is: layerMarks
+ * holds its results back by the candle that closes them.
+ */
+export function quietLegacy(layers: readonly Layer[]): Layer[] {
+  return layers.map(l => {
+    if (madeOn(l) !== null) return l
+    const isCases = l.name === 'cases' || l.name === 'like now'
+    const pins = l.pins?.map((p): LayerPin => {
+      if (isCases && p.label !== undefined) return { t: p.t, dir: 'dot', ...(p.price !== undefined ? { price: p.price } : {}) }
+      return p.until === undefined ? p : { t: p.t, dir: p.isResult ? 'dot' : p.dir, ...(p.price !== undefined ? { price: p.price } : {}) }
+    })
+    const spans = l.spans?.map((s): LayerSpan => (s.trade === undefined ? s : { t: s.t, t2: s.t2, ...(s.label !== undefined ? { label: s.label } : {}) }))
+    const isSame = (pins ?? []).every((p, i) => p === l.pins?.[i]) && (spans ?? []).every((s, i) => s === l.spans?.[i])
+    return isSame ? l : { ...l, ...(pins ? { pins } : {}), ...(spans ? { spans } : {}) }
+  })
+}
+
 /**
  * The newest paths-ahead on this coin whose candle is the last one shown or the one before it (the forming candle
  * after it): drawn to the right of the chart. Older ones are not drawn; the chart has moved on.
@@ -67,6 +137,10 @@ export function layerGhost(all: readonly Layer[], coin: string, candles: readonl
   for (let k = all.length - 1; k >= 0; k--) {
     const l = all[k] as Layer
     if (l.coin !== coin || !l.ahead) continue
+    // Each step ahead is one candle of the interval it was made on: on any other interval the paths are not drawn.
+    const made = madeOn(l)
+    const chartStep = candleStep(candles)
+    if (made && chartStep > 0 && made.step !== chartStep) continue
     let i = candles.length - 1
     while (i >= 0 && i >= candles.length - 2 && (candles[i] as Candle).t !== l.ahead.t) i--
     if (i < 0 || i < candles.length - 2) continue
@@ -102,7 +176,7 @@ export function tradeInfoOf(v: unknown): TradeInfo | null {
   const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
   if (!num(o.no) || !num(o.of) || (o.side !== 'long' && o.side !== 'short') || !num(o.entry) || !num(o.exit) || !num(o.ret) || typeof o.how !== 'string') return null
   if ((o.stop !== undefined && !num(o.stop)) || (o.take !== undefined && !num(o.take))) return null
-  return { no: o.no, of: o.of, side: o.side, entry: o.entry, exit: o.exit, ret: o.ret, how: clean(o.how, 40), ...(num(o.stop) ? { stop: o.stop } : {}), ...(num(o.take) ? { take: o.take } : {}) }
+  return { no: o.no, of: o.of, side: o.side, entry: o.entry, exit: o.exit, ret: o.ret, how: clean(o.how, 40), ...(num(o.stop) ? { stop: o.stop } : {}), ...(num(o.take) ? { take: o.take } : {}), ...(o.why === 'stop' || o.why === 'take' ? { why: o.why } : {}) }
 }
 
 export type LayerChange = { next: Layer[]; notes: string[] }
@@ -127,6 +201,7 @@ export function addLayers(all: readonly Layer[], coin: string, raw: unknown, can
     // Points: by time, or values lined up with the last candles shown.
     let points: [number, number][] = []
     let badTimes = 0
+    let byCandle = false
     if (Array.isArray(o.points)) {
       for (const p of o.points as unknown[]) {
         const q = (p ?? {}) as Record<string, unknown>
@@ -144,6 +219,7 @@ export function addLayers(all: readonly Layer[], coin: string, raw: unknown, can
         const n = v === null ? NaN : Number(v)
         if (c && Number.isFinite(n)) points.push([c.t, n])
       })
+      byCandle = points.length > 0
       if (from < 0) notes.push(`"${name}": ${-from} value(s) before the first candle shown were left out.`)
     }
     points.sort((a, b) => a[0] - b[0])
@@ -161,7 +237,7 @@ export function addLayers(all: readonly Layer[], coin: string, raw: unknown, can
         const dir = q.dir === 'down' || q.dir === 'dot' ? q.dir : 'up'
         const price = Number(q.price)
         const until = q.until === undefined ? null : timeOf(q.until)
-        pins.push({ t, dir, ...(Number.isFinite(price) && q.price !== null && q.price !== undefined ? { price } : {}), ...(clean(q.label, NAME_MAX) ? { label: clean(q.label, NAME_MAX) } : {}), ...(until !== null ? { until } : {}) })
+        pins.push({ t, dir, ...(Number.isFinite(price) && q.price !== null && q.price !== undefined ? { price } : {}), ...(clean(q.label, NAME_MAX) ? { label: clean(q.label, NAME_MAX) } : {}), ...(until !== null ? { until } : {}), ...(q.isResult === true ? { isResult: true as const } : {}) })
       }
       if ((o.pins as unknown[]).length > MAX_PINS) notes.push(`"${name}": ${MAX_PINS} pins at most; the rest were left out.`)
     }
@@ -197,7 +273,9 @@ export function addLayers(all: readonly Layer[], coin: string, raw: unknown, can
     const used = new Set(next.filter(l => l.coin === coin && l !== was).map(l => l.ink))
     const ink = color ?? was?.ink ?? LAYER_INKS.find(x => !used.has(x)) ?? LAYER_INKS[mine.length % LAYER_INKS.length] ?? '#ff9800'
     const pane = o.pane === 'lower' || o.pane === 'own' ? 'lower' : o.pane === 'price' ? 'price' : paneFor(points, candles)
-    const layer: Layer = { coin, name, pane, ink, at: now, ...(points.length > 0 ? { points } : {}), ...(pins.length > 0 ? { pins } : {}), ...(spans.length > 0 ? { spans } : {}), ...(ahead ? { ahead } : {}) }
+    // The interval it was made on and what its times stand for: the Lab's own tools say so (see madeOn); Claude's tool sets them after.
+    const made = { ...(isKnownStep(o.step) ? { step: o.step } : {}), ...(o.anchor === 'close' ? { anchor: 'close' as const } : {}), ...(byCandle ? { byCandle: true as const } : {}) }
+    const layer: Layer = { coin, name, pane, ink, at: now, ...(points.length > 0 ? { points } : {}), ...(pins.length > 0 ? { pins } : {}), ...(spans.length > 0 ? { spans } : {}), ...(ahead ? { ahead } : {}), ...made }
     next = was ? next.map(l => (l === was ? layer : l)) : [...next, layer]
   }
   if (next.length > MAX_ALL_LAYERS) next = next.slice(-MAX_ALL_LAYERS)
@@ -226,10 +304,14 @@ export function removeLayers(all: readonly Layer[], coin: string, names: readonl
   return { next, notes: [gone.length > 0 ? `Layers removed on ${coin}: ${gone.map(l => l.name).join(', ')}.` : `No layer named ${names.join(', ')} on ${coin}.`] }
 }
 
-/** Points per candle: the last point inside each candle, held across gaps no wider than the points' own spacing. */
-export function alignPoints(points: readonly [number, number][], candles: readonly Candle[]): (number | null)[] {
+/**
+ * Points per candle: the last point inside each candle, held across gaps no wider than the points' own spacing. With
+ * `shift` (ms) every point counts that much later: a value by candle of a longer interval, known at that candle's close.
+ */
+export function alignPoints(given: readonly [number, number][], candles: readonly Candle[], shift = 0): (number | null)[] {
   const out: (number | null)[] = candles.map(() => null)
-  if (points.length === 0 || candles.length === 0) return out
+  if (given.length === 0 || candles.length === 0) return out
+  const points = shift > 0 ? given.map(([t, v]): [number, number] => [t + shift, v]) : given
   const gaps = points.slice(1).map((p, k) => p[0] - (points[k] as [number, number])[0]).filter(g => g > 0).sort((a, b) => a - b)
   const spacing = gaps.length > 0 ? (gaps[Math.floor(gaps.length / 2)] as number) : 0
   const step = candles.length > 1 ? (candles[1] as Candle).t - (candles[0] as Candle).t : 3_600_000
@@ -248,6 +330,13 @@ export function alignPoints(points: readonly [number, number][], candles: readon
 /** The coin's line layers as studies over these candles (only what falls on them: replay hides the rest). */
 export function layerStudies(layers: readonly Layer[], coin: string, candles: readonly Candle[]): Study[] {
   if (candles.length === 0) return []
+  const chartStep = candleStep(candles)
+  // A line of values by candle made on a longer interval: each value shows from the candle that closes with its own
+  // (a 1h value on 15m from the hh:45 candle), never before it was known. The same or a longer chart: as it was.
+  const shiftOf = (l: Layer): number => {
+    const step = l.byCandle ? (madeOn(l)?.step ?? 0) : 0
+    return chartStep > 0 && step > chartStep ? step - chartStep : 0
+  }
   return layers
     .filter(l => l.coin === coin && (l.points?.length ?? 0) > 0)
     .map(
@@ -256,48 +345,88 @@ export function layerStudies(layers: readonly Layer[], coin: string, candles: re
         label: l.name,
         kind: 'plot',
         pane: l.pane,
-        series: [{ name: l.name, values: alignPoints(l.points ?? [], candles), style: 'line' }],
+        series: [{ name: l.name, values: alignPoints(l.points ?? [], candles, shiftOf(l)), style: 'line' }],
         ...(l.ink ? { ink: l.ink } : {}),
       }),
     )
     .filter(s => s.series[0]?.values.some(v => v !== null))
 }
 
-/** The coin's pins and spans as marks on these candles: pins snapped to their candle; spans cut to the chart. */
+/**
+ * The coin's pins and spans as marks on these candles: pins snapped to their candle; spans cut to the chart.
+ *
+ * Times on the chart (the rule is anchorIndex's, in draw.ts). A mark keeps the stored times in `t` and `t2`. For a layer
+ * whose times are candle opens of things at the close (madeOn says 'close'), on a chart of shorter candles, the mark
+ * also gets `drawT` (and `drawT2`): the candle it is drawn on, set only where that is another candle. So on the
+ * layer's own interval, on a longer one, and for a layer that does not know its interval, the marks are those of 1.5.3.
+ *
+ * A result (a pin's label, a trade with its prices) shows only once the whole candle that closed it is on the chart:
+ * its open + its own length <= the last candle's open + the chart's candle length. On the layer's own interval that is
+ * "its exit candle is on the chart", as before; on a shorter chart (practice on 15m with a 1h test) it waits for the
+ * closing quarter; on a longer one the newest trades inside the last candle keep their results.
+ */
 export function layerMarks(layers: readonly Layer[], coin: string, candles: readonly Candle[]): Mark[] {
   const out: Mark[] = []
   if (candles.length === 0) return out
   const first = candles[0] as Candle
   const last = candles[candles.length - 1] as Candle
+  const chartStep = candleStep(candles)
   for (const l of layers.filter(x => x.coin === coin)) {
+    const made = chartStep > 0 ? madeOn(l) : null
+    // The layer's own candle length when its times are opens of things at the close; 0: moments, or not known.
+    const src = made?.anchor === 'close' ? made.step : 0
+    // Set on a chart of shorter candles only: there the marks move to the candle that closes with theirs.
+    const far = src > chartStep ? src : 0
+    const drawOf = (t: number, kind: AnchorKind, price?: number): number => (far > 0 ? anchorTime(candles, t, far, kind, price, chartStep) : t)
+    /** The candle opening at `t` has closed on these candles. */
+    const isOut = (t: number): boolean => (src > 0 ? t + src <= last.t + chartStep : t <= last.t)
+    /** `t` is past the last candle. */
+    const isLate = (t: number): boolean => (src > 0 ? t >= last.t + chartStep : t > last.t)
     for (const s of l.spans ?? []) {
       // A trade with its prices is placed by time and price, so one that runs off the chart's edge is drawn up to it.
       // In bar replay one whose exit candle is still hidden keeps its result to itself: it falls to the plain band.
       const info = s.trade !== undefined ? tradeInfoOf(s.info) : null
-      if (info && s.t2 >= first.t && s.t <= last.t && s.t2 <= last.t) {
-        out.push({ coin, kind: 'span', price: 0, t: s.t, t2: s.t2, label: s.label ?? '', ...(l.ink ? { ink: l.ink } : {}), trade: s.trade, info })
+      const isShown = isOut(s.t2)
+      // A trade is entered at its entry candle's close; a plain span (a look-alike's stretch) starts with its first candle.
+      const d1 = s.trade !== undefined ? drawOf(s.t, 'close') : s.t
+      // A stop or take profit is reached inside the exit candle: on the shorter candle that holds its price, once the
+      // result may show (before that the band runs to the last candle and says nothing of where).
+      const d2 = drawOf(s.t2, isShown && info && whyOf(info) ? 'inside' : 'close', info?.exit)
+      if (info && d2 >= first.t && !isLate(d1) && isShown) {
+        out.push({ coin, kind: 'span', price: 0, t: s.t, t2: s.t2, label: s.label ?? '', ...(l.ink ? { ink: l.ink } : {}), trade: s.trade, info, ...(d1 !== s.t ? { drawT: d1 } : {}), ...(d2 !== s.t2 ? { drawT2: d2 } : {}) })
         continue
       }
-      const a = candleAt(candles, Math.max(s.t, first.t))
-      const b = candleAt(candles, Math.min(s.t2, last.t))
-      if (!a || !b || s.t > last.t || s.t2 < first.t) continue
+      const a = candleAt(candles, Math.max(d1, first.t))
+      const b = candleAt(candles, Math.min(d2, last.t))
+      if (!a || !b || isLate(d1) || d2 < first.t) continue
       // A trade cut by the chart's edge keeps the band: its line would start or end at the wrong close.
-      const whole = s.trade !== undefined && s.t >= first.t && s.t2 <= last.t
-      out.push({ coin, kind: 'span', price: 0, t: a.t, t2: b.t, label: s.label ?? '', ...(l.ink ? { ink: l.ink } : {}), ...(whole ? { trade: s.trade } : {}) })
+      const whole = s.trade !== undefined && d1 >= first.t && isShown
+      // The stored times' own candles, as 1.5.3 gave them, with the candles drawn on where those differ.
+      const t = far > 0 ? (candleAt(candles, Math.max(s.t, first.t)) ?? a).t : a.t
+      const t2 = far > 0 ? (candleAt(candles, Math.min(s.t2, last.t)) ?? b).t : b.t
+      out.push({ coin, kind: 'span', price: 0, t, t2, label: s.label ?? '', ...(l.ink ? { ink: l.ink } : {}), ...(whole ? { trade: s.trade } : {}), ...(a.t !== t ? { drawT: a.t } : {}), ...(b.t !== t2 ? { drawT2: b.t } : {}) })
     }
     for (const p of l.pins ?? []) {
-      const c = candleAt(candles, p.t)
+      const own = candleAt(candles, p.t)
+      // On a chart of shorter candles the pin waits for the candle that closes with its own: not drawn before the rule fired.
+      const c = far > 0 ? (candles[anchorIndex(candles, p.t, far, 'close', undefined, chartStep)] ?? null) : own
       if (!c) continue
-      // A trade that ends after the last candle shown (a replay) keeps its result to itself.
-      const label = p.until !== undefined && p.until > last.t ? '' : (p.label ?? '')
-      out.push({ coin, kind: 'pin', price: p.price ?? (p.dir === 'up' ? c.l : p.dir === 'down' ? c.h : c.c), t: c.t, dir: p.dir, label, ...(l.ink ? { ink: l.ink } : {}) })
+      // A trade that ends after the last candle shown (a replay) keeps its result to itself; an arrow that is the result
+      // itself (a past case, up or down) is a plain dot until then.
+      const isHidden = p.until !== undefined && !isOut(p.until)
+      const dir = isHidden && p.isResult ? 'dot' : p.dir
+      const t = far > 0 ? (own?.t ?? p.t) : c.t
+      out.push({ coin, kind: 'pin', price: p.price ?? (dir === 'up' ? c.l : dir === 'down' ? c.h : c.c), t, dir, label: isHidden ? '' : (p.label ?? ''), ...(l.ink ? { ink: l.ink } : {}), ...(c.t !== t ? { drawT: c.t } : {}) })
     }
   }
   return out
 }
 
-/** One line per coin for Claude: what each layer holds and where it draws. */
-export function layersLine(layers: readonly Layer[], coin: string, studies: readonly Study[]): string {
+/**
+ * One line per coin for Claude: what each layer holds and where it draws. With the chart's candle length, a layer whose
+ * place depends on its own interval says both when they differ: "made on 1h, shown on 15m".
+ */
+export function layersLine(layers: readonly Layer[], coin: string, studies: readonly Study[], chartStep = 0): string {
   const mine = layers.filter(l => l.coin === coin)
   if (mine.length === 0) return ''
   const shown = new Set(studies.map(s => s.id))
@@ -325,15 +454,30 @@ export function layersLine(layers: readonly Layer[], coin: string, studies: read
       bits.push(infos.every(i => i === null) ? 'trades as boxes from entry to exit close' : `trades as zones: entry, ${[...levels, 'exit'].join(', ')}`)
     }
     if (plain > 0) bits.push(`${plain} span${plain === 1 ? '' : 's'}`)
+    const made = madeOn(l)
+    if (made && chartStep > 0 && made.step !== chartStep && (made.anchor === 'close' || l.byCandle) && intervalWord(made.step) && intervalWord(chartStep)) bits.push(`made on ${intervalWord(made.step)}, shown on ${intervalWord(chartStep)}`)
     return `${l.name} (${bits.join(', ')})`
   })
   return `Layers: ${parts.join(' · ')}.`
 }
 
-/** Saved layers read back: whatever does not fit the shape is dropped. */
+/**
+ * Saved layers read back: whatever does not fit the shape is dropped. A layer kept by 1.5.3 passes as it is; a candle
+ * length that is not one of Hyperliquid's intervals, or an anchor that is not 'close', is left off (the layer stays).
+ */
 export function layersFromStore(saved: unknown): Layer[] {
   if (!Array.isArray(saved)) return []
-  return (saved as unknown[]).filter((x): x is Layer => {
+  const sound = (x: unknown): unknown => {
+    const o = x as (Partial<Layer> & Record<string, unknown>) | null
+    if (!o || typeof o !== 'object') return x
+    const isBadStep = o.step !== undefined && !isKnownStep(o.step)
+    const isBadAnchor = o.anchor !== undefined && o.anchor !== 'close'
+    const isBadBy = o.byCandle !== undefined && o.byCandle !== true
+    if (!isBadStep && !isBadAnchor && !isBadBy) return x
+    const { step, anchor, byCandle, ...rest } = o
+    return { ...rest, ...(isBadStep ? {} : step !== undefined ? { step } : {}), ...(isBadAnchor ? {} : anchor !== undefined ? { anchor } : {}), ...(isBadBy ? {} : byCandle !== undefined ? { byCandle } : {}) }
+  }
+  return (saved as unknown[]).map(sound).filter((x): x is Layer => {
     const o = x as Partial<Layer> | null
     return (
       !!o &&

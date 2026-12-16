@@ -3,8 +3,8 @@
 // frame runs no script), the last price, and the DaviddTech+ range. Pure: no `$`.
 
 import type { Candle, Fan, Mark, TradeInfo } from '../types'
-import { fmtPct, fmtPrice, fmtTime } from './data'
-import { fmtMark } from './marks'
+import { INTERVALS, fmtPct, fmtPrice, fmtTime } from './data'
+import { fmtMark, noteAt } from './marks'
 import type { Ghost, Palette } from './draw'
 import { PALETTES, candleIndexAt, candleStep, fmtTick, ghostRange, niceTicks } from './draw'
 export { fmtTick, niceTicks } from './draw'
@@ -12,6 +12,7 @@ import { fanAt, fanRange } from './forecast'
 import type { Study } from './indicators'
 import { compareStudy, fmtCompact, fmtStudy, plainName, tail } from './indicators'
 import { fibPrices, planOutcome, planOutcomeText, planSide, planTags } from './marks'
+import { intervalWord } from './layers'
 import { nameOf } from './markets'
 import type { PositionLook } from './position'
 import { resultWords, inks as textInks, spreadTags, textWidth } from './tester'
@@ -54,8 +55,12 @@ export type DeskInput = {
   /**
    * Claude's pins and spans by plain name ("Past test trades"), in the colour they are drawn in: the legend names each
    * after the lines, without values, when one of its own marks (else a pin or span of that colour) is on the candles shown.
+   * `step`: the candle length the layer was made on, when known: its pins on longer candles than that merge, one arrow a
+   * candle ("x3"), and its trades' hover line names it ("Trade 14 on 1h"). `lab`: a Lab layer placed by its
+   * candle closes, a test's or the Swarm's trades or past cases and look-alikes: the legend says its interval when the
+   * chart's differs (" · 1h"), and `older` when all its marks are before the candles held.
    */
-  named?: readonly { name: string; ink: string; marks?: readonly Mark[]; of?: number }[]
+  named?: readonly { name: string; ink: string; marks?: readonly Mark[]; of?: number; step?: number; lab?: 'trades' | 'cases'; older?: boolean }[]
   /** Looking back: the chart ends this many candles before the newest (0, the live chart). */
   back?: number
   /** Set by pastInput: the chart ends before the newest candle, so it says PAST and draws no last price. */
@@ -143,14 +148,32 @@ export function deskFarthest(whole: DeskInput): number {
   return back
 }
 
+/** Candles left of a long trade's entry when the chart frames it by its entry. */
+export const FRAME_EDGE = 3
+
+/**
+ * The index of the candle at the right edge of `n` candles that put candle `mid` in their middle; with `span` (the
+ * times a trade is drawn from and to) and a trade too long for them, its entry FRAME_EDGE candles in from the left.
+ */
+export function frameRight(candles: readonly Candle[], mid: number, n: number, span?: readonly [number, number]): number {
+  if (span) {
+    const i1 = Math.max(0, candles.findLastIndex(k => k.t <= span[0]))
+    const i2 = Math.max(i1, candles.findLastIndex(k => k.t <= span[1]))
+    if (i2 - i1 + 1 > n - 2 * FRAME_EDGE) return i1 - FRAME_EDGE + n - 1
+  }
+  return mid + Math.floor(n / 2)
+}
+
 /**
  * The look back that puts the candle at time `t` in the middle of the candles drawn (0: it shows in the live chart),
- * capped at the farthest look back.
+ * capped at the farthest look back. `span`, the times a trade is drawn from and to: one too long for the candles
+ * drawn (it would leave under `FRAME_EDGE` candles each side) is framed by its entry instead, that many candles in from the
+ * left edge, so the way in always shows.
  */
-export function deskCentre(whole: DeskInput, t: number): number {
+export function deskCentre(whole: DeskInput, t: number, span?: readonly [number, number]): number {
   const len = whole.candles.length
   const i = Math.max(0, whole.candles.findLastIndex(k => k.t <= t))
-  const backFor = (n: number) => Math.max(0, len - 1 - Math.min(len - 1, i + Math.floor(n / 2)))
+  const backFor = (n: number) => Math.max(0, len - 1 - Math.min(len - 1, frameRight(whole.candles, i, n, span)))
   let back = backFor(roomAt(whole, 0))
   for (let k = 0; k < 3; k++) {
     const next = backFor(Math.min(len - back, roomAt(whole, back)))
@@ -411,29 +434,40 @@ function positionLook(
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** The desk's chart intervals, shortest first. */
+const CHART_INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w']
 const dayOf = (t: number) => `${new Date(t).getUTCDate()} ${MONTHS[new Date(t).getUTCMonth()] ?? ''}`
 const clockOf = (t: number) => new Date(t).toISOString().slice(11, 16)
 
 /**
  * A trade on the chart in one line, for the hovered candle's readout: "Trade 14 · in 12 Dec 09:00 at 47,120 · out 21:00
  * at 47,101 · Lost 0.04% · closed by the rule"; `short`: "Trade 14 · Lost 0.04% · closed by the rule". Times in UTC,
- * days alone on daily candles.
+ * days alone on daily candles. `made`, the interval the trade was made on when the chart's is another: the times are
+ * that interval's candles, so it says so, once for the way in and the way out: "Trade 14 on 1h · in 12 Dec 09:00 at
+ * 47,120 · out 21:00 at 47,101 · Lost 0.04% · closed by the rule"; `short`, which has no other time: "Trade 14 · 1h
+ * candle of 12 Dec 09:00 · Lost 0.04% · closed by the rule"; `short` 'head', the first of two lines with tradePrices
+ * under it: "Trade 14 on 1h · Lost 0.04% · closed by the rule".
  */
-export function tradeLine(info: TradeInfo, t: number, t2: number, isDaily: boolean, short = false): string {
+export function tradeLine(info: TradeInfo, t: number, t2: number, isDaily: boolean, short: boolean | 'head' = false, made = ''): string {
   const head = `Trade ${info.no}`
   const tail = `${resultWords(info.ret)} · ${info.how}`
-  return short ? `${head} · ${tail}` : `${head} · ${tradePrices(info, t, t2, isDaily)} · ${tail}`
+  const on = made ? ` on ${made}` : ''
+  if (short === 'head') return `${head}${on} · ${tail}`
+  if (short) return made ? `${head} · ${made} candle of ${isDaily ? dayOf(t) : `${dayOf(t)} ${clockOf(t)}`} · ${tail}` : `${head} · ${tail}`
+  return `${head}${on} · ${tradePrices(info, t, t2, isDaily)} · ${tail}`
 }
 
 /**
  * A trade's way in and out: "in 12 Dec 09:00 at 47,120 · out 21:00 at 47,101" (the day again only when it changed); a
  * trade still open says where it was when the test ran, as the test picture's Now: "in 12 Dec 09:00 at 47,120 · now at 47,101".
+ * Both times are candles of the trade's own interval; the line over it says which when the chart's is another (tradeLine).
  */
 export function tradePrices(info: TradeInfo, t: number, t2: number, isDaily: boolean): string {
   const at = (x: number) => (isDaily ? dayOf(x) : `${dayOf(x)} ${clockOf(x)}`)
-  if (info.how === 'still open') return `in ${at(t)} at ${fmtPrice(info.entry)} · now at ${fmtPrice(info.exit)}`
+  const into = `in ${at(t)} at ${fmtPrice(info.entry)}`
+  if (info.how === 'still open') return `${into} · now at ${fmtPrice(info.exit)}`
   const out = isDaily || dayOf(t) !== dayOf(t2) || new Date(t).getUTCFullYear() !== new Date(t2).getUTCFullYear() ? at(t2) : clockOf(t2)
-  return `in ${at(t)} at ${fmtPrice(info.entry)} · out ${out} at ${fmtPrice(info.exit)}`
+  return `${into} · out ${out} at ${fmtPrice(info.exit)}`
 }
 
 /** How a trade closed in a word or two, for a list row: rule, stop, take profit, after 24 candles, still open. */
@@ -744,6 +778,16 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   // colour of what was reached first; wrapped to the chart's width rather than cut.
   const plans = (input.marks ?? []).filter(m => m.kind === 'plan')
   const planEntries = plans.map(m => {
+    // Started before the candles held (it counts from the moment drawn, else from its candle): how it went cannot be
+    // told from these, and another interval holds another stretch, so it names one whose candles reach back to it.
+    const start = m.at ?? m.t
+    const held = input.candles[0]
+    const end = input.candles[input.candles.length - 1]
+    if (start !== undefined && held && end && start < held.t) {
+      const chartMs = candleStep(input.candles)
+      const see = chartMs > 0 ? CHART_INTERVALS.find(k => (INTERVALS[k] ?? 0) > chartMs && (INTERVALS[k] ?? 0) * input.candles.length >= end.t + chartMs - start) : undefined
+      return { name: `Plan from ${fmtMark(m.price)} · started before these candles${see ? `; see it on ${see}` : ''}`, ink: th.bright, always: true, wrap: true }
+    }
     const o = planOutcome(m, input.candles)
     const ink = o.kind === 'stop' ? hex(pal.down) : o.kind === 'take' ? hex(pal.up) : th.bright
     return { name: `Plan${plans.length > 1 ? ` from ${fmtMark(m.price)}` : ''}, a drawing only · ${planOutcomeText(o, input.candles)}`, ink, always: true, wrap: true }
@@ -752,19 +796,23 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     const first = candles[0]
     const end = candles[candles.length - 1]
     const step = Math.max(1, candleStep(input.candles))
+    // Where each is drawn (the candle its own interval puts it on), not its stored time.
     const isDrawn = (m: Mark) =>
-      !!first && !!end && m.t !== undefined && (m.kind === 'pin' ? candleIndexAt(candles, m.t, step) >= 0 : m.kind === 'span' && m.t2 !== undefined && m.t2 >= first.t && m.t < end.t + step)
+      !!first && !!end && m.t !== undefined && (m.kind === 'pin' ? candleIndexAt(candles, m.drawT ?? m.t, step) >= 0 : m.kind === 'span' && m.t2 !== undefined && (m.drawT2 ?? m.t2) >= first.t && (m.drawT ?? m.t) < end.t + step)
     // A layer's own marks when given (two layers may share a colour), each still among those drawn (a crowded chart
     // drops some); else any pin or span of its colour.
     const drawn = (input.marks ?? []).filter(isDrawn)
     const keyOf = (m: Mark) => `${m.kind} ${m.t} ${m.ink ?? ''}`
     const keys = new Set(drawn.map(keyOf))
+    /** A trade's span in view that starts left of it: its pin is off the chart, so the span alone says it is in view. */
+    const startsLeft = (m: Mark) => m.kind === 'span' && !!m.trade && !!first && (m.drawT ?? m.t ?? 0) < first.t && keys.has(keyOf(m))
+    const chartMs = candleStep(input.candles)
     const lastRow = studyRows[studyRows.length - 1]
     const isStacked = studyRows.length > 1 && studyRows.every(r => r.x === 6)
     let row = lastRow && !isStacked ? legendRows - 1 : legendRows
     let x = lastRow && !isStacked ? lastRow.x + lastRow.nameW + valueW(lastRow.s) + 18 : 6
     let usedRow = -1
-    const entries: { name: string; ink: string; marks?: readonly Mark[]; of?: number; always?: boolean; wrap?: boolean }[] = [...sparse, ...(input.named ?? []), ...planEntries]
+    const entries: { name: string; ink: string; marks?: readonly Mark[]; of?: number; step?: number; lab?: 'trades' | 'cases'; older?: boolean; always?: boolean; wrap?: boolean }[] = [...sparse, ...(input.named ?? []), ...planEntries]
     for (const e of entries) {
       if (e.wrap) {
         // On a row of its own, its words wrapped at spaces; the rows after the first line up under its words.
@@ -786,10 +834,15 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
         x = 6
         continue
       }
-      if (!e.always && !(e.marks ? e.marks.some(m => keys.has(keyOf(m))) : drawn.some(m => (m.ink ?? '') === e.ink))) continue
-      // A test's trades say how many of them the chart shows: "Past test trades · 2 of 14 in view".
-      const seen = e.of !== undefined && e.marks ? e.marks.filter(m => m.kind === 'pin' && keys.has(keyOf(m))).length : 0
-      const full = e.of !== undefined && e.of > 0 ? `${e.name} · ${seen} of ${e.of} in view` : e.name
+      if (!e.always && !e.older && !(e.marks ? e.marks.some(m => keys.has(keyOf(m))) : drawn.some(m => (m.ink ?? '') === e.ink))) continue
+      // A test's trades say how many of them the chart shows: "Past test trades · 2 of 14 in view". A trade is in view
+      // when its pin is (its entry), or its span runs into the chart from the left.
+      const seen = e.of !== undefined && e.marks ? e.marks.filter(m => (m.kind === 'pin' && keys.has(keyOf(m))) || startsLeft(m)).length : 0
+      // A Lab layer made on another interval than the chart's says which, every layer the same way (" · 1h"); one
+      // whose marks are all before the candles held says so instead of a count.
+      const word = e.lab && e.step !== undefined && chartMs > 0 && e.step !== chartMs ? intervalWord(e.step) : ''
+      const made = word ? ` · ${word}` : ''
+      const full = e.older ? `${e.name}${made} · older than these candles` : e.of !== undefined && e.of > 0 ? `${e.name}${made} · ${seen} of ${e.of} in view` : `${e.name}${made}`
       // A name wider than the chart is cut to fit, so it never reaches the price scale; the count goes first.
       const room = Math.max(1, Math.floor((plotRight - 28) / CH))
       const name = full.length <= room ? full : e.name.slice(0, room)
@@ -861,9 +914,11 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     }
     const t0 = candles[0]?.t ?? 0
     const t1 = candles[candles.length - 1]?.t ?? 0
+    const s1 = Math.max(1, candleStep(input.candles))
     for (const m of input.marks ?? []) {
-      // A trade's take profit and stop near the candles, when the trade is in view: its zones show whole.
-      if (m.kind === 'span' && m.info && m.t !== undefined && m.t2 !== undefined && m.t2 >= t0 && m.t <= t1) {
+      // A trade's take profit and stop near the candles, when the trade is in view (where it is drawn): its zones show
+      // whole. A trade made on shorter candles may start inside the last candle shown.
+      if (m.kind === 'span' && m.info && m.t !== undefined && m.t2 !== undefined && (m.drawT2 ?? m.t2) >= t0 && (m.drawT ?? m.t) < t1 + s1) {
         for (const p of levelsOf(m.info)) if (p !== null && p >= lo0 - reach && p <= hi0 + reach) {
           lo = Math.min(lo, p)
           hi = Math.max(hi, p)
@@ -931,6 +986,11 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     const b = t2 >= end.t + Math.max(1, stepMs) ? candles.length - 1 : candleIndexAt(candles, t2, stepMs)
     return a < 0 || b < a ? null : [a, b]
   }
+  /** A time's candle among all the candles, to compare: before the first one, -Infinity; after the last one, Infinity. */
+  const posOf = (t: number): number => {
+    const j = candleIndexAt(input.candles, t, stepMs)
+    return j >= 0 ? j : t < (input.candles[0]?.t ?? 0) ? -Infinity : Infinity
+  }
   // ADX-like panes: the main line in the bright text color, +DI / -DI in the candle colors.
   const hasDi = (s: Study) => s.series.some(se => se.tone === 'up' || se.tone === 'down')
   const mainInk = (s: Study) => (hasDi(s) ? th.bright : ink(s))
@@ -964,7 +1024,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     `<style>text{font-variant-numeric:tabular-nums}.g{stroke:${th.grid};stroke-width:1}.t{fill:${th.text}}.b{fill:${th.bright}}.k{fill:${th.panel};fill-opacity:.86}` +
       `.h{display:none;pointer-events:none}.c:hover .h{display:inline}.c:hover~.def{display:none}.def{pointer-events:none}svg:has(.c:hover) .ta{opacity:.2}` +
       `.x{fill:none;stroke:${th.cross};stroke-dasharray:3 3}.hit{fill:transparent}.u{fill:${up};stroke:${up}}.d{fill:${down};stroke:${down}}` +
-      `.xb{fill:${th.bright}}.xf{fill:${th.panel};font-weight:600}.m{text-anchor:middle}.ut{fill:${up}}.dt{fill:${down}}` +
+      `.xb{fill:${th.bright}}.h .xb{rx:3px}.xf{fill:${th.panel};font-weight:600}.m{text-anchor:middle}.ut{fill:${up}}.dt{fill:${down}}.q{font-size:12px}.q tspan{font-weight:600}` +
       `.ln{fill:none;stroke-width:1.5;stroke-linejoin:round}</style>`,
   )
   out.push(`<clipPath id="pp"><rect x="0" y="${pTop}" width="${plotRight}" height="${pH}"/></clipPath>`)
@@ -1024,7 +1084,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   // Layer spans: a soft band across the price pane from the first candle to the last, its label at the top. A span
   // that runs off the chart keeps the part on it.
   for (const m of marks) if (m.kind === 'span' && !m.trade && m.t !== undefined && m.t2 !== undefined) {
-    const at = spanAt(m.t, m.t2)
+    const at = spanAt(m.drawT ?? m.t, m.drawT2 ?? m.t2)
     if (!at) continue
     const [i1, i2] = at
     const x1 = X(i1) - PITCH / 2
@@ -1165,20 +1225,32 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   // off either edge is cut there: from 24 px wide the take profit and stop zones from the entry (with neither, the box
   // from the entry to the exit) under their lines, narrower the lines alone; then a dashed line from the entry to the
   // exit in the result's colour (muted when it rounds to nothing), a hollow dot at the entry and a filled one at the
-  // exit. An older trade without its prices keeps the box between its entry and exit closes.
+  // exit. A trade that went in and out inside one candle (made on shorter candles) is one upright stroke from its entry
+  // to its exit price with the exit's dot. An older trade without its prices keeps the box between its entry and exit closes.
   const tradeMarks = marks.filter(m => m.kind === 'span' && m.trade && m.t !== undefined && m.t2 !== undefined)
   if (tradeMarks.length > 0) {
     out.push('<g clip-path="url(#pp)" pointer-events="none">')
     const fillOp = isLight ? '.12' : '.16'
     for (const m of tradeMarks) {
       const info = m.info
+      // Where it is drawn: the candles the layer's own interval puts it on (drawT, drawT2), else its own times.
+      const dT = (m.drawT ?? m.t) as number
+      const dT2 = (m.drawT2 ?? m.t2) as number
       if (info) {
-        const x1 = xAt(m.t as number)
-        const x2 = Math.max(x1 + 1, xAt(m.t2 as number))
+        const x1 = xAt(dT)
+        const x2 = Math.max(x1 + 1, xAt(dT2))
         if (x2 < -PITCH || x1 > plotRight + PITCH) continue
+        // A dot belongs on a candle: one whose candle is left of the first shown is not drawn in the margin (the
+        // zones, the levels and the line still run in from the left).
+        const leftEdge = X(0) - PITCH / 2
         const col = isFlat(info.ret) ? th.text : info.ret > 0 ? up : down
         const yE = Y(info.entry)
         const yX = Y(info.exit)
+        if (Number.isFinite(posOf(dT)) && posOf(dT2) <= posOf(dT)) {
+          if (x1 < leftEdge) continue
+          out.push(`<line x1="${f1(x1)}" y1="${f1(yE)}" x2="${f1(x1)}" y2="${f1(yX)}" stroke="${col}" stroke-width="1.5"/><circle cx="${f1(x1)}" cy="${f1(yX)}" r="3" fill="${col}"/>`)
+          continue
+        }
         const [takeAt, stopAt] = levelsOf(info)
         const box = (y: number, fill: string) =>
           out.push(`<rect x="${f1(x1)}" y="${f1(Math.min(yE, y))}" width="${f1(x2 - x1)}" height="${f1(Math.max(1, Math.abs(yE - y)))}" fill="${fill}" fill-opacity="${fillOp}"/>`)
@@ -1192,18 +1264,18 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
         if (stopAt !== null) level(Y(stopAt), down, 1.5)
         level(yE, th.bright, 1)
         out.push(`<line x1="${f1(x1)}" y1="${f1(yE)}" x2="${f1(x2)}" y2="${f1(yX)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="4 3"/>`)
-        out.push(`<circle cx="${f1(x1)}" cy="${f1(yE)}" r="3" fill="${th.panel}" stroke="${th.bright}" stroke-width="1.3"/><circle cx="${f1(x2)}" cy="${f1(yX)}" r="3" fill="${col}"/>`)
+        out.push(`${x1 < leftEdge ? '' : `<circle cx="${f1(x1)}" cy="${f1(yE)}" r="3" fill="${th.panel}" stroke="${th.bright}" stroke-width="1.3"/>`}${x2 < leftEdge ? '' : `<circle cx="${f1(x2)}" cy="${f1(yX)}" r="3" fill="${col}"/>`}`)
         continue
       }
       // Placed among all the candles: a trade that starts left of the chart still runs from its own entry close, and
       // the pane's edge cuts it. One wholly off the chart is left out.
-      const j1 = candleIndexAt(input.candles, m.t as number, stepMs)
-      const j2 = candleIndexAt(input.candles, m.t2 as number, stepMs)
+      const j1 = candleIndexAt(input.candles, dT, stepMs)
+      const j2 = candleIndexAt(input.candles, dT2, stepMs)
       const end = input.candles[input.candles.length - 1]
-      if (j1 >= 0 && j2 < 0 && end && (m.t2 as number) >= end.t + Math.max(1, stepMs)) {
+      if (j1 >= 0 && j2 < 0 && end && dT2 >= end.t + Math.max(1, stepMs)) {
         // Its exit is right of the chart (looking back), so its close is not among these candles: it keeps the band,
         // cut at the chart's edge, as a trade the chart's edge cuts does.
-        const at = spanAt(m.t as number, m.t2 as number)
+        const at = spanAt(dT, dT2)
         if (!at) continue
         const bx1 = X(at[0]) - PITCH / 2
         const bx2 = X(at[1]) + PITCH / 2
@@ -1239,9 +1311,15 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   const planLooks = plans.map(m => {
     const o = planOutcome(m, input.candles)
     const tags = planTags(m)
+    // A plan drawn now starts on the candle it was drawn in, on any interval (not the open of the longer candle it was
+    // drawn on); one drawn at a time starts on that time's candle. Drawn after the newest candle held opened its
+    // next one (that candle is not here yet): on the newest candle, never off the chart. Looking back, the chart ends
+    // before the newest candle, so nothing is pulled onto it.
+    const newest = input.past ? undefined : input.candles.at(-1)?.t
+    const from = m.at !== undefined ? Math.max(m.t ?? 0, Math.min(m.at - 1, newest ?? m.at - 1)) : (m.t ?? null)
     const exit = (o.kind === 'stop' || o.kind === 'take') && o.t !== undefined ? { t: o.t, price: (o.kind === 'stop' ? m.stop : m.take) ?? m.price, isTake: o.kind === 'take' } : undefined
     const look = positionLook(
-      { side: planSide(m), entry: m.price, stops: m.stop === undefined ? [] : [m.stop], takes: m.take === undefined ? [] : [m.take], liquidation: null, from: m.t ?? null },
+      { side: planSide(m), entry: m.price, stops: m.stop === undefined ? [] : [m.stop], takes: m.take === undefined ? [] : [m.take], liquidation: null, from },
       frame,
       { ...tags, entry: posLook ? tags.entry.replace(/^Entry/, 'Plan entry') : tags.entry, ...(exit ? { exit } : {}) },
       placed,
@@ -1263,6 +1341,30 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     taken.push({ x, y0: top, y1: top + h })
     return x
   }
+  // Pins of a layer made on shorter candles than the chart's that land on one candle, pointing one way: one arrow
+  // labelled with how many ("x3"), so they never pile up. Merged in the drawing only: each is still one trade elsewhere.
+  const shorter = new Set((input.named ?? []).filter(e => e.step !== undefined && stepMs > 0 && e.step < stepMs).flatMap(e => (e.marks ?? []).filter(p => p.kind === 'pin').map(p => `${p.t} ${p.ink ?? ''}`)))
+  const merged = new Map<Mark, { n: number; isLabelled: boolean }>()
+  const mergedAway = new Set<Mark>()
+  if (shorter.size > 0) {
+    const heads = new Map<string, Mark>()
+    for (const m of marks) {
+      if (m.kind !== 'pin' || m.t === undefined || (m.dir !== 'up' && m.dir !== 'down') || !shorter.has(`${m.t} ${m.ink ?? ''}`)) continue
+      const i = candleIndexAt(candles, m.drawT ?? m.t, stepMs)
+      if (i < 0) continue
+      const key = `${m.ink ?? ''} ${i} ${m.dir}`
+      const head = heads.get(key)
+      const group = head ? merged.get(head) : undefined
+      if (!head || !group) {
+        heads.set(key, m)
+        merged.set(m, { n: 1, isLabelled: !!m.label })
+        continue
+      }
+      group.n++
+      if (m.label) group.isLabelled = true
+      mergedAway.add(m)
+    }
+  }
   for (const m of marks) {
     if (m.kind === 'level') {
       const y = Y(m.price)
@@ -1275,10 +1377,15 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
       if (y > pTop + 11 && y < pBot - 11)
         tags.push(`<rect x="${plotRight + 1}" y="${f1(y - 11)}" width="${SCALE - 3}" height="22" rx="3" fill="${th.bright}"/><text x="${plotRight + 7}" y="${f1(y + 4.5)}" font-weight="600" fill="${th.panel}">${esc(fmtMark(m.price))}</text>`)
     } else if (m.kind === 'trend' && m.t !== undefined && m.t2 !== undefined && m.price2 !== undefined && candles.length > 1) {
-      // A ray through two candles, extended right like TradingView's trend line; points placed by time.
+      // A ray through two candles, extended right like TradingView's trend line; points placed by time. Past a gap in
+      // the candles (a market closed) a point keeps to its own candle: its candle's place plus how far into it.
       const first = candles[0] as Candle
       const step = (candles[1] as Candle).t - first.t || 1
-      const xt = (t: number) => X(0) + ((t - first.t) / step) * PITCH
+      const xt = (t: number) => {
+        const j = candleIndexAt(input.candles, t, stepMs)
+        const c = input.candles[j]
+        return c && c.t !== first.t + (j - off) * step ? xAt(t) + ((t - c.t) / Math.max(1, stepMs)) * PITCH : X(0) + ((t - first.t) / step) * PITCH
+      }
       const x1 = xt(m.t)
       const x2 = xt(m.t2)
       if (x2 === x1) continue
@@ -1317,8 +1424,10 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
       }
     } else if (m.kind === 'pin' && m.t !== undefined) {
       // A layer pin: an arrow under the candle pointing up, over it pointing down, or a dot at its price.
-      const i = candleIndexAt(candles, m.t, stepMs)
-      if (i < 0) continue
+      const i = candleIndexAt(candles, m.drawT ?? m.t, stepMs)
+      if (i < 0 || mergedAway.has(m)) continue
+      const group = merged.get(m)
+      const label = group && group.n > 1 ? (group.isLabelled ? `x${group.n}` : '') : m.label
       const c = candles[i] as Candle
       const x = X(i)
       const pc = m.ink ?? th.bright
@@ -1342,20 +1451,31 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
       }
       // A label that would run into the legend above or the volume below sits beside its pin instead, on its left
       // near the price scale; it never crosses the scale or the left edge, and a thin halo keeps it clear of wicks.
-      if (m.label) {
-        const isBeside = ly - 9 < pTop || ly > pBot
-        const w = m.label.length * CH_S
-        const isLeft = isBeside && x + 7 + w > plotRight
-        const tx = isBeside ? (isLeft ? x - 7 : x + 7) : Math.min(plotRight - w / 2 - 2, Math.max(w / 2 + 2, x))
-        const anchor = isBeside ? (isLeft ? 'end' : 'start') : 'middle'
-        const ty = isBeside ? py + 3.5 : ly
-        const x0 = anchor === 'middle' ? tx - w / 2 : anchor === 'end' ? tx - w : tx
-        const isTrade = tradeMarks.some(s => s.info && s.ink === m.ink && (s.t as number) <= (m.t as number) && (m.t as number) <= (s.t2 as number))
-        pinTexts.push({ t: m.t, x0, x1: x0 + w, y0: ty - 10, y1: ty + 3, isTrade, svg: `<text class="t" x="${f1(tx)}" y="${f1(ty)}" fill="${pc}" font-size="${FS_S}" text-anchor="${anchor}" stroke="${th.panel}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${esc(m.label)}</text>` })
+      if (label) {
+        const w = label.length * CH_S
+        // Where it would sit: under or over its arrow, else beside it. One that would cover a tag of the open position
+        // or of a plan (the member's fill sits on the candle the position opened on) takes the first place clear of them:
+        // beside its pin on the right, then on the left.
+        const placeOf = (isBeside: boolean, left?: boolean) => {
+          const isLeft = isBeside && (left ?? x + 7 + w > plotRight)
+          const tx = isBeside ? (isLeft ? x - 7 : x + 7) : Math.min(plotRight - w / 2 - 2, Math.max(w / 2 + 2, x))
+          const anchor = isBeside ? (isLeft ? 'end' : 'start') : 'middle'
+          const ty = isBeside ? py + 3.5 : ly
+          const x0 = anchor === 'middle' ? tx - w / 2 : anchor === 'end' ? tx - w : tx
+          return { tx, anchor, ty, x0 }
+        }
+        const onTag = (p: { x0: number; ty: number }) => placed.some(b => p.x0 < b.x + b.w + 2 && p.x0 + w + 2 > b.x && p.ty - 10 < b.y + 8 && p.ty + 3 > b.y - 8)
+        const first = placeOf(ly - 9 < pTop || ly > pBot)
+        const clear = onTag(first) ? [placeOf(true, false), placeOf(true, true)].find(p => p.x0 >= 2 && p.x0 + w <= plotRight && !onTag(p)) : undefined
+        const { tx, anchor, ty, x0 } = clear ?? first
+        // A trade's pin: one of its layer's trades runs over the candle it is drawn on.
+        const isTrade = tradeMarks.some(s => s.info && s.ink === m.ink && posOf((s.drawT ?? s.t) as number) <= i + off && i + off <= posOf((s.drawT2 ?? s.t2) as number))
+        pinTexts.push({ t: m.t, x0, x1: x0 + w, y0: ty - 10, y1: ty + 3, isTrade, svg: `<text class="t" x="${f1(tx)}" y="${f1(ty)}" fill="${pc}" font-size="${FS_S}" text-anchor="${anchor}" stroke="${th.panel}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${esc(label)}</text>` })
       }
     } else if (m.kind === 'note' && m.t !== undefined) {
       // The candle that holds the note's time, so a note made on a shorter interval stays on its longer candle.
-      const i = candleIndexAt(candles, m.t, stepMs)
+      // One put on a longer chart sits on the candle inside it that holds its price (noteAt, among all the candles).
+      const i = candleIndexAt(candles, m.drawT ?? noteAt(m, input.candles, stepMs) ?? m.t, stepMs)
       if (i < 0) continue
       const c = candles[i] as Candle
       const x = X(i)
@@ -1510,7 +1630,9 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     return t
   }
   // The crosshair on a candle: down through it, across at its close, with its close on the scale and its time below.
-  const crossAt = (i: number): string => {
+  // In a hover group the tags' round corners come from the style (.h .xb), said once; the resting crosshair (the
+  // cursor's, outside any hover group) keeps the plain attribute, for viewers that read no CSS geometry.
+  const crossAt = (i: number, rx = ''): string => {
     const x = X(i)
     const c = candles[i] as Candle
     const y = Y(c.c)
@@ -1518,29 +1640,37 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     const w = t.length * CH + 14
     return (
       `<path class="x" d="M${f1(x)} ${pTop}V${bottom}M0 ${f1(y)}H${plotRight}"/>` +
-      `<rect class="xb" x="${plotRight + 1}" y="${f1(y - 11)}" width="${SCALE - 3}" height="22" rx="3"/><text class="xf" x="${plotRight + 7}" y="${f1(y + 4.5)}">${esc(fmtPrice(c.c))}</text>` +
-      `<rect class="xb" x="${f1(Math.max(0, Math.min(plotRight - w, x - w / 2)))}" y="${bottom + 2}" width="${f1(w)}" height="21" rx="3"/>` +
+      `<rect class="xb" x="${plotRight + 1}" y="${f1(y - 11)}" width="${SCALE - 3}" height="22"${rx}/><text class="xf" x="${plotRight + 7}" y="${f1(y + 4.5)}">${esc(fmtPrice(c.c))}</text>` +
+      `<rect class="xb" x="${f1(Math.max(0, Math.min(plotRight - w, x - w / 2)))}" y="${bottom + 2}" width="${f1(w)}" height="21"${rx}/>` +
       `<text class="xf m" x="${f1(Math.max(w / 2, Math.min(plotRight - w / 2, x)))}" y="${bottom + 17}">${esc(t)}</text>`
     )
   }
 
-  // A candle inside a trade adds the trade to its readout, at the foot of the price pane over the crosshair, the
-  // result in its colour, in the small size (12). From 560 px the whole trade: in one line where it fits, else its
-  // way in and out on a second line; narrower the short form alone.
+  // A candle inside a trade (where it is drawn) adds the trade to its readout, at the foot of the price pane over the
+  // crosshair, the result in its colour, in the small size (12; the size and the result's weight come from the class
+  // q, said once in the style, since the line is drawn again in every candle's hover). From 560 px the whole trade: in one line where it
+  // fits, else its way in and out on a second line; narrower the short form alone. A trade made on another interval
+  // than the chart's says so, its times that interval's candles ("Trade 14 on 1h", "1h candle of 12 Dec 09:00").
   const CH12 = 6.9
   const isDaily = stepMs >= 86_400_000
   const infoTrades = tradeMarks.filter(m => m.info)
+  const madeStep = new Map<string, number>()
+  for (const e of input.named ?? []) if (e.step !== undefined) for (const m of e.marks ?? []) if (m.kind === 'span') madeStep.set(`${m.t} ${m.t2} ${m.ink ?? ''}`, e.step)
   const tradesAt = (i: number): string => {
     const c = candles[i]
     if (!c || infoTrades.length === 0) return ''
     const rows = infoTrades
-      .filter(m => (m.t as number) <= c.t && c.t <= (m.t2 as number))
+      .filter(m => posOf((m.drawT ?? m.t) as number) <= i + off && i + off <= posOf((m.drawT2 ?? m.t2) as number))
       .slice(-2)
       .flatMap(m => {
         const info = m.info as TradeInfo
-        const long = tradeLine(info, m.t as number, m.t2 as number, isDaily)
-        const short = tradeLine(info, m.t as number, m.t2 as number, isDaily, true)
-        const lines = VW < 560 ? [short] : long.length * CH12 + 16 <= plotRight - 8 ? [long] : [short, tradePrices(info, m.t as number, m.t2 as number, isDaily)]
+        const own = madeStep.get(`${m.t} ${m.t2} ${m.ink ?? ''}`)
+        const made = own !== undefined && stepMs > 0 && own !== stepMs ? intervalWord(own) : ''
+        const isDay = made ? (own as number) >= 86_400_000 : isDaily
+        const long = tradeLine(info, m.t as number, m.t2 as number, isDay, false, made)
+        const short = tradeLine(info, m.t as number, m.t2 as number, isDay, true, made)
+        // On two lines the first says the interval, once for both times under it.
+        const lines = VW < 560 ? [short] : long.length * CH12 + 16 <= plotRight - 8 ? [long] : [tradeLine(info, m.t as number, m.t2 as number, isDay, 'head', made), tradePrices(info, m.t as number, m.t2 as number, isDay)]
         return lines.map(text => ({ text, info }))
       })
     // The rows share one left edge, under the widest, so a trade's two lines read as one block.
@@ -1554,20 +1684,22 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
         const res = resultWords(info.ret)
         const at = text.indexOf(res)
         const cls = isFlat(info.ret) ? 't' : info.ret > 0 ? 'ut' : 'dt'
-        const body = at < 0 ? esc(text) : `${esc(text.slice(0, at))}<tspan class="${cls}" font-weight="600">${esc(res)}</tspan>${esc(text.slice(at + res.length))}`
-        return `<rect class="k" x="${f1(x)}" y="${f1(y - 15)}" width="${f1(w)}" height="21" rx="4"/><text class="b" x="${f1(x + 8)}" y="${f1(y)}" font-size="12">${body}</text>`
+        const body = at < 0 ? esc(text) : `${esc(text.slice(0, at))}<tspan class="${cls}">${esc(res)}</tspan>${esc(text.slice(at + res.length))}`
+        return `<rect class="k" x="${f1(x)}" y="${f1(y - 15)}" width="${f1(w)}" height="21" rx="4"/><text class="b q" x="${f1(x + 8)}" y="${f1(y)}">${body}</text>`
       })
       .join('')
   }
 
-  // Hover: one group per candle, siblings, then the default legend, which a hovered group hides.
+  // Hover: one group per candle, siblings, then the default legend, which a hovered group hides. What every group
+  // says again is kept short (the crosshair tags' round corners and the trade line's size come from the style, inside
+  // hover groups only), so a chart with trades in view still fits as many candles.
   const cursorI = candles.length - 1 - Math.max(0, Math.min(input.cursor, candles.length - 1))
   if (detail !== 'no-hover') {
     candles.forEach((_, i) => {
       out.push(`<g class="c"><rect class="hit" x="${f1(X(i) - PITCH / 2)}" y="${pTop}" width="${PITCH}" height="${bottom - pTop}"/><g class="h">${crossAt(i)}${tradesAt(i)}${legendAt(i, detail === 'full')}</g></g>`)
     })
   }
-  out.push(`<g class="def">${input.cursor > 0 ? crossAt(cursorI) : ''}${legendAt(cursorI, true)}</g>`)
+  out.push(`<g class="def">${input.cursor > 0 ? crossAt(cursorI, ' rx="3"') : ''}${legendAt(cursorI, true)}</g>`)
   out.push('</svg>')
   return out.join('')
 }

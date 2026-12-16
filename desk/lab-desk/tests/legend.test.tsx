@@ -11,8 +11,8 @@ import { PALETTES } from '../hooks/draw'
 import { compute, specsOf } from '../hooks/indicators'
 import { addLayers, layerMarks } from '../hooks/layers'
 import { CHART_TOOL_NAME, TEST_TOOL_NAME } from '../hooks/register'
-import { autoPitch, deskSvg } from '../hooks/svg'
-import { NOW, PANE, candlesFixture, engine, typed } from './fixtures'
+import { autoPitch, deskSvg, viewCount } from '../hooks/svg'
+import { NOW, PANE, TF, candlesFixture, engine, timeframes, tradeItems, typed } from './fixtures'
 
 const HOUR = 3_600_000
 const candles = parseCandles(candlesFixture(600))
@@ -283,4 +283,102 @@ test('a short, crowded chart leaves out the names that would sit on the candles'
     }
   }
   expect(left > 0).toBe(true)
+})
+
+/** The legend entries in one colour, in order. */
+const entriesOf = (svg: string, ink = '#8bc34a') => [...svg.matchAll(new RegExp(`fill="${ink}"/><text class="t" x="[\\d.]+" y="\\d+">([^<]+)</text>`, 'g'))].map(m => m[1])
+
+/** A test made on 1h with these [entry, exit] candles of `cs`, and what the desk gives the chart for it on `on`. */
+function testOn(cs: readonly Candle[], legs: readonly (readonly [number, number])[], on: readonly Candle[]) {
+  const layers = addLayers([], 'BTC', { name: 'test', color: '#8bc34a', step: TF.h1, anchor: 'close', ...tradeItems(cs, legs) }, cs, NOW).next
+  const marks = layerMarks(layers, 'BTC', on)
+  return { marks, named: [{ name: 'Past test trades', ink: '#8bc34a', marks, of: legs.length, step: TF.h1, lab: 'trades' as const }] }
+}
+
+test('count by pin or span overlap: a trade that runs into the chart from the left is in view; one wholly left of it is not', () => {
+  // On a 770 px chart of n candles: one trade wholly left of it, one from left of it to 5 candles from its end (its pin
+  // off the chart, its span on it), one wholly on it.
+  const last = candles.length - 1
+  const n = viewCount(candles, 770, autoPitch(770))
+  expect(n < 400).toBe(true)
+  const x = testOn(candles, [[last - n - 100, last - n - 50], [last - n - 20, last - 5], [last - 10, last - 8]], candles)
+  const svg = deskSvg({ candles, cursor: 0, fan: null, marks: x.marks, named: x.named, bare: true, fluid: true, width: 770, pitch: autoPitch(770) }, '1h', 'BTC', null)
+  expect(entriesOf(svg)).toEqual(['Past test trades · 2 of 3 in view'])
+  // On 15m a 1h test's trades count where they are drawn, the quarter that closes their hour.
+  const { m15, h1 } = timeframes(96)
+  const q = testOn(h1, [[80, 84], [88, 90], [92, 94]], m15)
+  const on15 = deskSvg({ candles: m15, cursor: 0, fan: null, marks: q.marks, named: q.named, bare: true, fluid: true, width: 1100, pitch: autoPitch(1100) }, '15m', 'BTC', null)
+  expect(entriesOf(on15)).toEqual(['Past test trades · 1h · 3 of 3 in view'])
+})
+
+test('suffix only when intervals differ: "1h" on 15m, 4h and 1d, nothing on 1h; cases say it the same way; Claude\'s own pins never', () => {
+  const { m15, h1, h4, d1 } = timeframes(96)
+  const legs = [[86, 88], [90, 91], [92, 94]] as const
+  for (const [cs, iv, made] of [[h1, '1h', ''], [m15, '15m', ' · 1h'], [h4, '4h', ' · 1h'], [d1, '1d', ' · 1h']] as const) {
+    const x = testOn(h1, legs, cs)
+    const svg = deskSvg({ candles: cs, cursor: 0, fan: null, marks: x.marks, named: x.named, bare: true, fluid: true, width: 1100, pitch: autoPitch(1100) }, iv, 'BTC', null)
+    expect([iv, entriesOf(svg)]).toEqual([iv, [`Past test trades${made} · 3 of 3 in view`]])
+    expect(svg).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
+  }
+  // Past cases (no count): the interval alone. Claude's own pins made on 1h, shown on 15m: their name as given.
+  const cases = addLayers([], 'BTC', { name: 'cases', color: '#ff9800', step: TF.h1, anchor: 'close', pins: [{ time: (h1[90] as Candle).t, dir: 'up' }] }, h1, NOW).next
+  const mine = addLayers([], 'BTC', { name: 'my dots', color: '#ab47bc', step: TF.h1, pins: [{ time: (h1[91] as Candle).t, dir: 'up' }] }, h1, NOW).next
+  const cm = layerMarks(cases, 'BTC', m15)
+  const mm = layerMarks(mine, 'BTC', m15)
+  const named = [
+    { name: 'Past cases', ink: '#ff9800', marks: cm, step: TF.h1, lab: 'cases' as const },
+    { name: 'my dots', ink: '#ab47bc', marks: mm, step: TF.h1 },
+  ]
+  const svg = deskSvg({ candles: m15, cursor: 0, fan: null, marks: [...cm, ...mm], named, bare: true, fluid: true, width: 1100, pitch: autoPitch(1100) }, '15m', 'BTC', null)
+  expect(entriesOf(svg, '#ff9800')).toEqual(['Past cases · 1h'])
+  expect(entriesOf(svg, '#ab47bc')).toEqual(['my dots'])
+  const own = deskSvg({ candles: h1, cursor: 0, fan: null, marks: layerMarks(cases, 'BTC', h1), named: [{ name: 'Past cases', ink: '#ff9800', marks: layerMarks(cases, 'BTC', h1), step: TF.h1, lab: 'cases' as const }], bare: true, fluid: true, width: 1100, pitch: autoPitch(1100) }, '1h', 'BTC', null)
+  expect(entriesOf(own, '#ff9800')).toEqual(['Past cases'])
+})
+
+test('a Lab layer whose marks are all older than the candles held says so; Claude\'s own old pins still add nothing', () => {
+  const { m15, h1 } = timeframes(96)
+  const input = { candles: m15, cursor: 0, fan: null, marks: [], bare: true, fluid: true, width: 1100, pitch: autoPitch(1100) }
+  const older = { name: 'Past test trades', ink: '#8bc34a', marks: [], step: TF.h1, lab: 'trades' as const, older: true }
+  expect(entriesOf(deskSvg({ ...input, named: [older] }, '15m', 'BTC', null))).toEqual(['Past test trades · 1h · older than these candles'])
+  expect(entriesOf(deskSvg({ ...input, candles: h1, named: [older] }, '1h', 'BTC', null))).toEqual(['Past test trades · older than these candles'])
+  // An entry with no marks that is not the Lab's older layer is left out, byte for byte.
+  expect(deskSvg({ ...input, named: [{ name: 'ancient', ink: '#8bc34a', marks: [], step: TF.h1 }] }, '15m', 'BTC', null)).toBe(deskSvg(input, '15m', 'BTC', null))
+})
+
+test('end to end: after a 1h test the legend says "1h" on 15m and 4h, the hover names the 1h candle, and on 1m the trades are older', async ($, on) => {
+  const tf = timeframes(600)
+  // The last 12 hours fall every hour, so "close > open" enters no trade there: the newest trade ends 12 hours back.
+  const h1 = tf.h1.map((k, i) => (i >= tf.h1.length - 12 ? { ...k, o: Math.max(k.o, k.c), c: Math.min(k.o, k.c) } : k))
+  const m1 = Array.from({ length: 300 }, (_, i) => ({ t: NOW - (300 - i) * 60_000, o: 50_000, h: 50_010, l: 49_990, c: 50_000 + (i % 7), v: 1 }))
+  const rowsOf = (cs: readonly Candle[], iv: string, ms: number) => cs.map(c => ({ t: c.t, T: c.t + ms - 1, s: 'BTC', i: iv, o: c.o.toFixed(2), c: c.c.toFixed(2), h: c.h.toFixed(2), l: c.l.toFixed(2), v: c.v.toFixed(5), n: 100 }))
+  const rows: Record<string, Record<string, unknown>[]> = { '1m': rowsOf(m1, '1m', 60_000), '15m': rowsOf(tf.m15, '15m', TF.m15), '1h': rowsOf(h1, '1h', TF.h1), '4h': rowsOf(tf.h4, '4h', TF.h4) }
+  let asked = '1h'
+  engine(on, { candleStatus: (_coin, iv) => void (asked = iv), candles: () => rows[asked] ?? rows['1h'] ?? [] })
+  mock.clock(on, { now: NOW })
+  memStore(on)
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  expect(String((await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > open', hold: 1 })).result)).toMatch(/on the chart/i)
+  const legendOn = async (iv: string) => {
+    await $.command.run(typed('lab-chart', `BTC ${iv}`))
+    const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
+    await pane.unmount()
+    return svg
+  }
+  const own = await legendOn('1h')
+  expect(entriesOf(own).length).toBe(1)
+  expect(entriesOf(own)[0]).toMatch(/^Past test trades · \d+ of \d+ in view$/)
+  expect(own).not.toContain('candle of')
+  for (const iv of ['15m', '4h']) {
+    const svg = await legendOn(iv)
+    expect([iv, entriesOf(svg).length]).toEqual([iv, 1])
+    expect([iv, /^Past test trades · 1h · [1-9]\d* of \d+ in view$/.test(entriesOf(svg)[0] ?? '')]).toEqual([iv, true])
+    // On the pane's width the hover's line says it once, for the way in and the way out: "Trade 3 on 1h · ...".
+    expect([iv, /Trade \d+ (on 1h · |· 1h candle of \d+ [A-Z][a-z]{2} \d\d:00)/.test(svg)]).toEqual([iv, true])
+  }
+  const m1svg = await legendOn('1m')
+  expect(entriesOf(m1svg)).toEqual(['Past test trades · 1h · older than these candles'])
 })

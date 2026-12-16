@@ -55,10 +55,10 @@ import { EXPORT_SPLIT, exportFile, markerPine, pineScript, pythonScript, strateg
 import { FILE_HEADER, marketLabel, parseCandleFile } from './files'
 import type { ExportLang } from './export'
 import { MAX_ALERTS, MAX_WHEN, MISSED_FINE_MS, MISSED_GAP_MS, SAID_KEEP, alertText, closeWords, closedOnly, hitAlerts, hitText, missedText, nextCloseAt, parseAlert, parseWhenAlert, reachedSince, saidFrom, saidLine, whenHitText, whenScanText } from './alerts'
-import { W, autoPitch, deskAlt, deskCentre, deskCount, deskFarthest, deskPitch, deskSvg, pastInput, shareCard, spanWords, svgHeight, tradeRow, tradeStep, viewCount } from './svg'
+import { W, autoPitch, deskAlt, deskCentre, deskCount, deskFarthest, deskPitch, deskSvg, frameRight, pastInput, shareCard, spanWords, svgHeight, tradeRow, tradeStep, viewCount } from './svg'
 import { glanceOf } from './glance'
 import type { GlanceTile } from './glance'
-import { MAX_PINS, MAX_SPANS, addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, removeLayers, tradeInfoOf } from './layers'
+import { MAX_PINS, MAX_SPANS, addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, madeOn, quietLegacy, removeLayers, tradeInfoOf } from './layers'
 import { AHEAD_DEFAULT, AHEAD_MAX, LIKE_WINDOW, afterStudy, afterText, conditionWarmup, day, likeNow, likeText, parseCondition, pct } from './history'
 import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, SEEN_SHARE, acrossText, candlesNeeded, cutIndex, feeGiven, fundingNote, honestTest, intervalClash, moodLine, moodSplit, parseTest, runTest, seedOf, seenFits, specKey, specWarmup, specWords, stopWords, testText, withFunding } from './honest'
 import type { CoinRow, Funding, TestResult, TestSpec, Trade } from './honest'
@@ -1190,9 +1190,14 @@ const fileRefuses = (name: string, x: { usesFunding: boolean; oi: boolean }): st
 /** The sources line for an answer on a candle file. */
 const fileSources = (name: string, x: { vix: boolean; dvol: boolean }) => `Market data: your file ${name}${x.dvol ? ', Deribit (DVOL)' : ''}${x.vix ? ', FRED (VIX)' : ''}`
 
+/** The Lab's layers whose times are candle opens of things that happened at the close: a test's and the Swarm's trades, past cases, look-alikes. */
+const CLOSE_LAYERS: ReadonlySet<string> = new Set(['test', 'swarm', 'cases', 'like now'])
+
 /**
  * Puts a fixed-name layer of pins (and spans) on the chart for this coin and interval, opening it there unless bar
- * replay holds the chart; says how many fall on the candles shown.
+ * replay holds the chart; says how many fall on the candles shown. The layer keeps the candle length it was made on,
+ * and for the Lab's own results (CLOSE_LAYERS) that its times are candle opens of things at the close, so every other
+ * interval draws them on the right candle; the member's fills and TradingView alerts are moments and keep the length only.
  */
 async function pinLayer($: EngineInterface, coin: string, interval: string, name: string, item: Record<string, unknown>): Promise<number> {
   // A candle file's market has no chart on the desk.
@@ -1204,8 +1209,10 @@ async function pinLayer($: EngineInterface, coin: string, interval: string, name
   const candles = shown?.candles ?? []
   const all = ((await read($, layerList)) ?? []).filter(l => !(l.coin === coin && l.name === name))
   const r = addLayers(all, coin, { ...item, name }, candles, await $.clock.now())
-  await setLayers($, r.next)
-  return layerMarks(r.next.filter(l => l.name === name), coin, candles).filter(m => m.kind === 'pin').length
+  const step = INTERVALS[interval]
+  const next = r.next.map((l): Layer => (l.coin === coin && l.name === name && step ? { ...l, step, ...(CLOSE_LAYERS.has(name) ? { anchor: 'close' as const } : {}) } : l))
+  await setLayers($, next)
+  return layerMarks(next.filter(l => l.name === name), coin, candles).filter(m => m.kind === 'pin').length
 }
 
 /**
@@ -1264,7 +1271,8 @@ async function pinnedSaid($: EngineInterface, text: string): Promise<string> {
  * A rule's trades on the part it never saw as a chart layer: an arrow on each entry candle with its result (+1.2%,
  * −0.04%), said once its exit candle is on the chart, and the newest as trades with their prices, number among them
  * all, how each closed and the rule's stop and take profit, so the chart draws each as the test picture does. The
- * candles are the ones the test ran on (the trades' indexes point into them).
+ * candles are the ones the test ran on (the trades' indexes point into them). A trade closed at its stop or take profit
+ * says so (the test's own `why`): that exit is inside its candle, where the others are at a candle's close.
  */
 function tradeLayer(trades: readonly Trade[], candles: readonly Candle[], spec: TestSpec, color: string): Record<string, unknown> {
   const how = closedBy(spec, candles)
@@ -1277,7 +1285,7 @@ function tradeLayer(trades: readonly Trade[], candles: readonly Candle[], spec: 
     const info =
       entry === undefined || exit === undefined
         ? null
-        : { no: of - kept.length + k + 1, of, side: spec.side, entry, exit, ret: t.ret, how: how(t), ...(spec.stop !== undefined ? { stop: spec.stop } : {}), ...(spec.take !== undefined ? { take: spec.take } : {}) }
+        : { no: of - kept.length + k + 1, of, side: spec.side, entry, exit, ret: t.ret, how: how(t), ...(spec.stop !== undefined ? { stop: spec.stop } : {}), ...(spec.take !== undefined ? { take: spec.take } : {}), ...(t.why ? { why: t.why } : {}) }
     return { from: t.t, to: t.t2, trade: t.ret > 0 ? 'won' : 'lost', ...(info ? { info } : {}) }
   })
   return { pins, spans, color }
@@ -1366,7 +1374,12 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   let onChart = 0
   if (input.mark !== false && study.cases.length > 0) {
     // Under 10 cases there are no numbers, on the chart either: a plain dot on each case (an arrow would say up or down).
-    const pins = study.cases.slice(-200).map(x => (study.stats ? { time: x.t, dir: x.ret >= 0 ? 'up' : 'down', label: pct(x.ret, 1) } : { time: x.t, dir: 'dot' }))
+    // A case's arrow and label are what came after it: known once the candle `ahead` later has closed (`until`), and
+    // kept back in practice until that candle is on the chart.
+    const pins = study.cases.slice(-200).map(x => {
+      const until = (candles[x.i + ahead] as Candle | undefined)?.t
+      return study.stats ? { time: x.t, dir: x.ret >= 0 ? 'up' : 'down', label: pct(x.ret, 1), ...(until !== undefined ? { until, isResult: true } : {}) } : { time: x.t, dir: 'dot' }
+    })
     onChart = await pinLayer($, coin, interval, 'cases', { pins, color: '#ff9800' })
   }
   if (fileName) return `${afterText(cond, coin, interval, ahead, study, onChart)}\n${fundLine ? `${fundLine}\n` : ''}Next: ask Claude to test "${cond.said} hold ${ahead}" on ${fileName}: with fees, a seen and an unseen part, and the luck check.\n${fileSources(fileName, used)}`
@@ -1397,7 +1410,8 @@ async function runLike($: EngineInterface, input: { coin?: unknown; interval?: u
   const like = likeNow(candles, window, ahead)
   let onChart = 0
   if (input.mark !== false && like.matches.length > 0) {
-    const pins = like.matches.map(m => ({ time: m.t, dir: 'dot', price: (candles[m.i] as Candle).c, ...(like.stats ? { label: pct(m.path[ahead - 1] as number, 1) } : {}) }))
+    // A look-alike's label is what came after it, known once the candle `ahead` later has closed (`until`).
+    const pins = like.matches.map(m => ({ time: m.t, dir: 'dot', price: (candles[m.i] as Candle).c, ...(like.stats ? { label: pct(m.path[ahead - 1] as number, 1), until: (candles[m.i + ahead] as Candle | undefined)?.t ?? m.t + ahead * (INTERVALS[interval] ?? 0) } : {}) }))
     const spans = like.matches.map(m => ({ from: (candles[m.i - window + 1] as Candle).t, to: m.t }))
     // What came after each look-alike, drawn ahead of the last closed candle (unless the DaviddTech+ range shows).
     const paths = { t: (candles.at(-1) as Candle).t, paths: like.matches.map(m => m.path), median: like.median }
@@ -2887,7 +2901,7 @@ async function chartReport($: EngineInterface, note: string, rows: number): Prom
     await rangeLine($, view),
     compareLine(compareFor(await read($, compare), view), view),
     marksLine(await coinMarks($, view.coin), view.candles),
-    layersLine((await read($, layerList)) ?? [], view.coin, list),
+    layersLine((await read($, layerList)) ?? [], view.coin, list, INTERVALS[view.interval] ?? 0),
     ((await read($, alerts)) ?? []).length > 0 ? `Alerts waiting: ${((await read($, alerts)) ?? []).map(alertText).join(' · ')}.` : '',
     // Their open position on this coin, drawn on the live chart (none in replay).
     at > 0 ? '' : await positionLine($, view.coin, ctx?.price ?? last?.c ?? null),
@@ -2967,13 +2981,15 @@ function chartCsv(view: ChartView, list: readonly Study[], rows: number): string
 
 /**
  * The person's marks on this coin, with each waiting alert as a level (TradingView's alert lines), and the pins and
- * spans of Claude's layers on the candles shown.
+ * spans of Claude's layers on the candles shown. In practice a layer that does not know its interval keeps its results
+ * to itself (quietLegacy), here for the pane, the terminal and the saved chart alike.
  */
 async function shownMarks($: EngineInterface, coin: string, candles: readonly Candle[]): Promise<Mark[]> {
   const alertLines = ((await read($, alerts)) ?? [])
     .filter(a => a.coin === coin && !a.when)
     .map((a): Mark => ({ coin: a.coin, kind: 'level', price: a.price, label: `alert ${a.dir}` }))
-  return [...layerMarks((await read($, layerList)) ?? [], coin, candles), ...(await coinMarks($, coin)), ...alertLines]
+  const layers = (await read($, layerList)) ?? []
+  return [...layerMarks((await replayIsOn($)) ? quietLegacy(layers) : layers, coin, candles), ...(await coinMarks($, coin)), ...alertLines]
 }
 
 /** The legend's plain names for the pins and spans the Lab's tools leave on the chart; any other layer keeps its own. */
@@ -2982,15 +2998,27 @@ const LAYER_WORDS: Record<string, string> = { test: 'Past test trades', swarm: '
 /**
  * This coin's layers of pins or spans only (a line has its legend entry already) with a mark on these candles, by
  * plain name in the colour their pins use, with those marks: the chart names those drawn on the candles it shows.
+ * Each says the interval it was made on when known (`step`), and the Lab's own (`lab`) also when all of its marks are
+ * before these candles (`older`), so the legend can say so.
  */
-async function namedLayers($: EngineInterface, coin: string, candles: readonly Candle[]): Promise<{ name: string; ink: string; marks: Mark[]; of?: number }[]> {
+async function namedLayers($: EngineInterface, coin: string, candles: readonly Candle[]): Promise<{ name: string; ink: string; marks: Mark[]; of?: number; step?: number; lab?: 'trades' | 'cases'; older?: boolean }[]> {
   // In bar replay the count of them all would say how many trades come later: the name alone.
   const isReplay = await replayIsOn($)
+  const first = candles[0]
   return ((await read($, layerList)) ?? []).flatMap(l => {
-    const own = l.coin === coin && (l.points?.length ?? 0) === 0 ? layerMarks([l], coin, candles) : []
+    // In practice a layer that does not know its interval keeps its results to itself (quietLegacy).
+    const isMine = l.coin === coin && (l.points?.length ?? 0) === 0
+    const own = isMine ? layerMarks(isReplay ? quietLegacy([l]) : [l], coin, candles) : []
     // A Lab test's trades say how many of them all are in view ("2 of 14 in view").
     const of = isReplay ? 0 : Math.max(0, ...(l.spans ?? []).map(s => tradeInfoOf(s.info)?.of ?? 0))
-    return own.length > 0 ? [{ name: (LAYER_WORDS[l.name] ?? l.name).slice(0, 24), ink: l.ink ?? '', marks: own, ...(of > 0 ? { of } : {}) }] : []
+    const made = madeOn(l)
+    const lab = made?.anchor === 'close' ? (l.name === 'test' || l.name === 'swarm' ? ('trades' as const) : ('cases' as const)) : undefined
+    const about = { ...(made ? { step: made.step } : {}), ...(lab ? { lab } : {}) }
+    const name = (LAYER_WORDS[l.name] ?? l.name).slice(0, 24)
+    if (own.length > 0) return [{ name, ink: l.ink ?? '', marks: own, ...(of > 0 ? { of } : {}), ...about }]
+    // None on these candles because every one is before them: the Lab's own layer says so rather than vanish.
+    const newest = Math.max(-Infinity, ...(l.pins ?? []).map(p => p.t), ...(l.spans ?? []).map(s => s.t2))
+    return isMine && lab && first && Number.isFinite(newest) && newest < first.t ? [{ name, ink: l.ink ?? '', marks: [], ...about, older: true }] : []
   })
 }
 
@@ -3029,10 +3057,17 @@ function heldTrades(marks: readonly Mark[]): HeldTrade[] {
     .filter(m => !seen.has(tradeKey(m)) && seen.add(tradeKey(m)) !== undefined)
 }
 
-/** Candles back from the newest that put this trade in the middle of `n` candles in view (0: it is in the live view). */
+/** Where a trade is drawn, from and to: the candles its layer's own interval puts it on (layerMarks), else its own times. */
+const tradeDrawn = (m: HeldTrade): [number, number] => [m.drawT ?? m.t, m.drawT2 ?? m.t2]
+
+/**
+ * Candles back from the newest that put this trade, where it is drawn, in the middle of `n` candles in view (0: it is
+ * in the live view); one too long for them is framed by its entry, a few candles in from the left (frameRight).
+ */
 function backFor(candles: readonly Candle[], m: HeldTrade, n: number): number {
-  const i = Math.max(0, candles.findLastIndex(k => k.t <= (m.t + m.t2) / 2))
-  return Math.max(0, candles.length - 1 - Math.min(candles.length - 1, i + Math.floor(n / 2)))
+  const [a, b] = tradeDrawn(m)
+  const i = Math.max(0, candles.findLastIndex(k => k.t <= (a + b) / 2))
+  return Math.max(0, candles.length - 1 - Math.min(candles.length - 1, frameRight(candles, i, n, [a, b])))
 }
 
 /** This coin's marks, without those on candles bar replay hides (a note or trend line drawn later). */
@@ -5953,7 +5988,13 @@ export const register: Register = (on, rawOptions) => {
     }
     if (Array.isArray(input.marks) && input.marks.length > 0) {
       const drawnAt = await drawnNow($)
-      const made = (input.marks as unknown[]).map(raw => markFrom(coin, raw, shown?.candles ?? [], drawnAt))
+      // A note keeps the candle length of the chart it was put on, so a shorter chart finds the candle it points at
+      // (noteAt). Notes only: a plan, a trend line and the rest are drawn as before.
+      const noteStep = shown ? INTERVALS[shown.interval] : undefined
+      const made = (input.marks as unknown[]).map(raw => {
+        const m = markFrom(coin, raw, shown?.candles ?? [], drawnAt)
+        return m?.kind === 'note' && noteStep ? { ...m, step: noteStep } : m
+      })
       const good = made.filter((x): x is Mark => x !== null)
       if (good.length > 0) {
         // Past MAX_MARKS on a coin the oldest come off: said, so Claude can tell the person.
@@ -5994,7 +6035,18 @@ export const register: Register = (on, rawOptions) => {
     }
     if (input.layers !== undefined && input.layers !== null) {
       const before = (await read($, layerList)) ?? []
-      const r = addLayers(before, coin, input.layers, shown?.candles ?? [], await $.clock.now())
+      const r0 = addLayers(before, coin, input.layers, shown?.candles ?? [], await $.clock.now())
+      // Claude's own layers keep the candle length of the chart they were painted on. Their pins, spans and points by
+      // time are moments (never 'close'); a line of values by candle is marked so by addLayers.
+      const step = shown ? INTERVALS[shown.interval] : undefined
+      const r = {
+        notes: r0.notes,
+        next: r0.next.map((l): Layer => {
+          if (before.includes(l) || l.coin !== coin) return l
+          const { step: _step, anchor: _anchor, ...rest } = l
+          return { ...rest, ...(step ? { step } : {}) }
+        }),
+      }
       if (r.next !== before) await setLayers($, r.next)
       const added = r.next.filter(l => l.coin === coin && !before.includes(l))
       if (added.length > 0) notes.push(`Painted ${added.map(l => l.name).join(', ')} on ${coin}.`)
@@ -6382,7 +6434,9 @@ export const register: Register = (on, rawOptions) => {
         const k = trades.find(x => tradeKey(x) === v)
         if (!k) return void (await update($, picked, () => null))
         await update($, picked, () => ({ coin: view.coin, interval: view.interval, key: v }))
-        await lookBack($, view.coin, view.interval, held, deskCentre(pastIn, (k.t + k.t2) / 2))
+        // Framed where it is drawn (a 1h trade on 15m sits on the quarters that close with its hours).
+        const [a, b] = tradeDrawn(k)
+        await lookBack($, view.coin, view.interval, held, deskCentre(pastIn, (a + b) / 2, [a, b]))
       }
       const setNow = ids.length === 0 ? 'none' : (PRESET_CHIPS.find(([, set]) => { const m = PRESETS[set] ?? []; return m.length === ids.length && m.every(id => ids.includes(id)) })?.[1] ?? 'mine')
       const mixText = listText(ids)
@@ -6747,7 +6801,8 @@ export const register: Register = (on, rawOptions) => {
       const to = Math.min(termMost, backFor(view.candles, m, termPlot))
       await update($, picked, () => ({ coin: view.coin, interval: view.interval, key: tradeKey(m) }))
       await lookBack($, view.coin, view.interval, view.candles, to)
-      const entry = view.candles.findLastIndex(k => k.t <= m.t)
+      // The readout goes on the candle the entry is drawn on.
+      const entry = view.candles.findLastIndex(k => k.t <= tradeDrawn(m)[0])
       await update($, cursor, () => Math.max(0, view.candles.length - 1 - to - entry))
     }
     return (

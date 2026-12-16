@@ -140,6 +140,49 @@ export function candleIndexAt(candles: readonly Candle[], t: number, step = cand
   return lo
 }
 
+/**
+ * What a layer's time stands for. 'close': the open of a candle of the layer's own interval, for something that
+ * happened at that candle's close (a test's entry, an exit by the rule or the hold, a past case). 'inside': the open of
+ * the candle a stop or take profit was reached in, at a known price. 'moment': an exact time (a fill, an alert).
+ */
+export type AnchorKind = 'close' | 'inside' | 'moment'
+
+/**
+ * Times on the chart, the one rule. A Lab layer remembers the candle length it was made on (`srcStep`); its stored times
+ * never change, and this says which candle of the chart in view each is drawn on (-1 when that candle is not among
+ * these):
+ * - the same or a longer chart, a moment, or a layer that does not know its interval: the candle holding `t`, as 1.5.3;
+ * - a shorter chart, 'close': the candle holding `t + srcStep - 1 ms`, the one whose close is that moment and whose
+ *   closing price is the price filled at (a 1h entry on 15m sits on the hh:45 candle); with candles missing there, the
+ *   last one before it;
+ * - a shorter chart, 'inside': the first candle opening in [t, t + srcStep) whose low to high holds `price` (a gap
+ *   through the level fills at the open, so the first one holds it); when none does (a test run on another venue's
+ *   prices), the last candle of that stretch.
+ * Only the candles given are read, so bar replay hides what it hides.
+ */
+export function anchorIndex(candles: readonly Candle[], t: number, srcStep: number | undefined, kind: AnchorKind, price?: number, chartStep = candleStep(candles)): number {
+  if (kind === 'moment' || !srcStep || !(srcStep > 0) || !(chartStep > 0) || srcStep <= chartStep) return candleIndexAt(candles, t, chartStep)
+  const end = candleIndexAt(candles, t + srcStep - 1, chartStep)
+  if (kind === 'close' || price === undefined || end < 0) return end
+  let from = end
+  while (from > 0 && (candles[from - 1] as Candle).t >= t) from--
+  for (let i = from; i <= end; i++) {
+    const c = candles[i] as Candle
+    if (c.t >= t && c.l <= price && price <= c.h) return i
+  }
+  return end
+}
+
+/**
+ * The open time of the candle anchorIndex finds. Off the candles given, the time that candle would open at (the last
+ * candle of a 'close' time's own stretch, else `t`), so a trade that starts left of the chart keeps its place by time.
+ */
+export function anchorTime(candles: readonly Candle[], t: number, srcStep: number | undefined, kind: AnchorKind, price?: number, chartStep = candleStep(candles)): number {
+  const i = anchorIndex(candles, t, srcStep, kind, price, chartStep)
+  if (i >= 0) return (candles[i] as Candle).t
+  return kind === 'close' && srcStep && chartStep > 0 && srcStep > chartStep ? t + srcStep - chartStep : t
+}
+
 export function layoutFor(input: ChartInput, columns: number): Layout {
   const last = input.candles[input.candles.length - 1]
   const lastPrice = last?.c ?? 0

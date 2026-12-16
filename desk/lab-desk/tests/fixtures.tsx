@@ -3,6 +3,8 @@
 
 import type { On } from 'claude-code'
 
+import type { Candle } from '../types'
+
 const HOUR = 3_600_000
 /** 16 Nov 2026 12:00 UTC. */
 export const NOW = Date.UTC(2026, 10, 16, 12, 0, 0)
@@ -297,4 +299,66 @@ export function engine(on: On, opts: WorldOptions = {}): World {
     return <Text>engine</Text>
   })
   return w
+}
+
+// ---- One market on every timeframe (1.5.4) -------------------------------------------------------------------------
+// A 5m price path rolled up to 15m, 1h, 4h and 1d, so every interval is the same market: a 1h candle's close is the
+// close of its last 15m and 5m candle. Each hour climbs (even hours) or falls (odd hours) all the way, so an hour's
+// close is never inside the range of its earlier 15m or 5m candles.
+
+export const TF = { m5: 300_000, m15: 900_000, h1: 3_600_000, h4: 14_400_000, d1: 86_400_000 } as const
+
+/** `hours` hours of 5m candles ending at `end`: each hour moves 0.17% a candle, up on even hours, down on odd ones. */
+export function path5m(hours: number, end = NOW, p0 = 50_000): Candle[] {
+  const out: Candle[] = []
+  let p = p0
+  const start = end - hours * TF.h1
+  for (let h = 0; h < hours; h++) {
+    const dir = h % 2 === 0 ? 1 : -1
+    for (let q = 0; q < 12; q++) {
+      const o = p
+      const c = o * (1 + dir * 0.0017)
+      out.push({ t: start + h * TF.h1 + q * TF.m5, o, h: Math.max(o, c) * 1.0002, l: Math.min(o, c) * 0.9998, c, v: 10 })
+      p = c
+    }
+  }
+  return out
+}
+
+/** Candles rolled up to a longer candle of `ms`: first open, highest high, lowest low, last close, volumes added. */
+export function rollUp(cs: readonly Candle[], ms: number): Candle[] {
+  const out: Candle[] = []
+  for (const k of cs) {
+    const t = Math.floor(k.t / ms) * ms
+    const last = out[out.length - 1]
+    if (last && last.t === t) {
+      last.h = Math.max(last.h, k.h)
+      last.l = Math.min(last.l, k.l)
+      last.c = k.c
+      last.v += k.v
+    } else out.push({ ...k, t })
+  }
+  return out
+}
+
+/** The same 96 hours on 5m, 15m, 1h, 4h and 1d. */
+export function timeframes(hours = 96, end = NOW): { m5: Candle[]; m15: Candle[]; h1: Candle[]; h4: Candle[]; d1: Candle[] } {
+  const m5 = path5m(hours, end)
+  return { m5, m15: rollUp(m5, TF.m15), h1: rollUp(m5, TF.h1), h4: rollUp(m5, TF.h4), d1: rollUp(m5, TF.d1) }
+}
+
+/**
+ * A test's trades as register.tsx tradeLayer() gives them to a layer: a pin on each entry candle's open with the result
+ * as its label, held back until the exit candle; a span from the entry candle's open to the exit candle's, with the
+ * closes as its prices. `legs` are [entry index, exit index] into `c`.
+ */
+export function tradeItems(c: readonly Candle[], legs: readonly (readonly [number, number])[], label = (k: number) => `R${k}`, how = (i: number, j: number) => `closed after ${j - i} candle${j - i === 1 ? '' : 's'}`) {
+  const pins = legs.map(([i, j], k) => ({ time: (c[i] as Candle).t, dir: 'up', label: label(k), until: (c[j] as Candle).t }))
+  const spans = legs.map(([i, j], k) => {
+    const entry = (c[i] as Candle).c
+    const exit = (c[j] as Candle).c
+    const ret = exit / entry - 1
+    return { from: (c[i] as Candle).t, to: (c[j] as Candle).t, trade: ret > 0 ? 'won' : 'lost', info: { no: k + 1, of: legs.length, side: 'long', entry, exit, ret, how: how(i, j) } }
+  })
+  return { pins, spans }
 }

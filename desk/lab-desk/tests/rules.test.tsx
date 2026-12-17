@@ -86,7 +86,7 @@ test('the second look waits in bar replay, and says so plainly when Hyperliquid 
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   expect((await $.command.run(typed('lab-chart', 'replay 10'))).text).toMatch(/10 later candles hidden/)
   const inReplay = String((await $.tool.call({ tool: 'mcp__lab-desk__chart_second_look', idea: 'long BTC here' } as never)).result ?? '')
-  expect(inReplay).toMatch(/^Second look reads the market now, so it waits while bar replay is on\.\nNext: /)
+  expect(inReplay).toMatch(/^Second look reads the market now, so it waits while Practice \(Replay\) is on\.\nNext: /)
   expect((await $.command.run(typed('lab-second-look', 'long BTC here'))).text).toMatch(/^Second look reads the market now, so it waits/)
   void w
 })

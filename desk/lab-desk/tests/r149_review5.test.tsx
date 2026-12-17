@@ -56,7 +56,7 @@ async function replayLine($: Engine, chart: string): Promise<string> {
   const started = await run($, 'lab-chart', 'replay')
   const at = /it is (\d{4}-\d\d-\d\d \d\d:\d\d) UTC:/.exec(started)?.[1] ?? 'none'
   expect(at).not.toBe('none')
-  return `Bar replay is on (${chart}), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart replay off, then the same ask reads up to now.`
+  return `Practice (Replay) is on (${chart}), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart practice off, then the same ask reads up to now.`
 }
 
 test('#1 in bar replay, an after question left with under 50 candles once cut says too few and the replay line, never "could not read"', { timeoutMs: 120_000 }, async ($, on) => {
@@ -81,7 +81,7 @@ test('#1 in bar replay, an after question left with under 50 candles once cut sa
   await run($, 'lab-chart', 'replay off')
   const live = await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'kPEPE', when: 'rsi < 40', interval: '4h' })
   expect(live).toMatch(/^History: kPEPE 4h, rsi < 40/)
-  expect(live).not.toContain('Bar replay is on')
+  expect(live).not.toContain('Practice (Replay) is on')
   await settle($)
 })
 
@@ -128,7 +128,7 @@ test('#3 in bar replay, a test "not run" for its averages says the replay line a
   // Back to live it runs: no "not run", no replay line.
   await run($, 'lab-chart', 'replay off')
   const live = await call($, TEST_TOOL_NAME, { coin: 'SOL', enter: 'close > ema 90', hold: 5, interval: '1h', mark: false })
-  expect(live).not.toMatch(/Not run|Bar replay is on/)
+  expect(live).not.toMatch(/Not run|Practice \(Replay\) is on/)
   await settle($)
 })
 
@@ -297,12 +297,12 @@ test('#9 with no chart, replay, save and export say "Open a chart first." and on
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = await run($, 'lab-chart', 'replay')
-  expect(r).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart replay.')
+  expect(r).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart practice.')
   expect(nextSuggestion(r)).toBe('/lab-chart BTC 1h')
-  expect(await run($, 'lab-chart', 'replay 50')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart replay 50.')
-  expect(await run($, 'lab-chart', 'replay 2026-11-14 08:00')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart replay 2026-11-14 08:00.')
+  expect(await run($, 'lab-chart', 'replay 50')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart practice 50.')
+  expect(await run($, 'lab-chart', 'replay 2026-11-14 08:00')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart practice 2026-11-14 08:00.')
   // Words replay would not take are not said back.
-  expect(await run($, 'lab-chart', 'replay soon')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart replay.')
+  expect(await run($, 'lab-chart', 'replay soon')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart practice.')
   const s = await run($, 'lab-chart', 'save')
   expect(s).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart save.')
   expect(nextSuggestion(s)).toBe('/lab-chart BTC 1h')

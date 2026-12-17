@@ -38,7 +38,8 @@ test('indicator dots only fill empty cells; candles and the axis stay as they we
   })
   expect(dots).toBeGreaterThan(50)
   const legend = String.fromCodePoint(...cells.slice(0, 100).map(c => c[0]))
-  expect(legend).toMatch(/^▪EMA 20 [\d,.]+ {2}▪BB 20 2 [\d,.]+\/[\d,.]+/)
+  // 1.5.5: a line for an indicator drawn as a line, a square for one that fills (a band).
+  expect(legend).toMatch(/^━EMA 20 [\d,.]+ {2}▪BB 20 2 [\d,.]+\/[\d,.]+/)
 })
 
 test('lower panes: a title row with values, then lines or a histogram', async () => {

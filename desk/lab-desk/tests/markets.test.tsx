@@ -137,10 +137,10 @@ test('a market with too few candles: tests and the Swarm say so, the Workshop ca
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const keysBefore = [...store.keys()]
   const t = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'Gold', enter: 'rsi < 30', hold: 6, mark: false } as never)).result ?? '')
-  expect(t).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). Next: a shorter interval has more candles, e.g. on 15m.')
+  expect(t).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). Next: a shorter timeframe has more candles, e.g. on 15m.')
   const s = String((await $.tool.call({ tool: SWARM_TOOL_NAME, coin: 'S&P 500', rules: ['rsi < 30 hold 10', 'ema 20 crosses above ema 50 hold 24'], mark: false } as never)).result ?? '')
   // No "deep" offered on a market: Binance has none.
-  expect(s).toBe('Swarm: S&P 500 1h has only 60 closed candles, too few to search (300 needed). Next: a shorter interval.')
+  expect(s).toBe('Swarm: S&P 500 1h has only 60 closed candles, too few to search (300 needed). Next: a shorter timeframe.')
   const k = String((await $.tool.call({ tool: WORKSHOP_TOOL_NAME, action: 'card', name: 'dip', coin: 'gold', rule: 'rsi < 30 hold 10', idea: 'buy the dip', source: 'my own' } as never)).result ?? '')
   // A market reads Hyperliquid's own candles on every interval: too few is said at the card, offering no Binance (it has no markets).
   expect(k).toBe('Workshop: Gold 1h has only 60 closed candles on Hyperliquid, too few to test (300 needed), so no card was made.\nNext: the same idea on 5m.')
@@ -207,7 +207,7 @@ test('DaviddTech+ ranges: NVDA is asked by its own symbol at the live price; Sam
   expect(w.mcpCalls).toEqual([])
   expect(w.usageCalls).toEqual([])
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await term.find({ type: 'Text', text: 'No DaviddTech+ range for Samsung yet.' })).toBeDefined()
+  expect(await term.find({ type: 'Text', text: 'No DaviddTech+ forecast range for Samsung yet.' })).toBeDefined()
   await term.unmount()
   await $.command.run(typed('lab-chart', 'nvda'))
   expect(w.mcpCalls.map(c => c.args)).toEqual([{ symbol: 'NVDA', horizon: 5, price_now: 140.96 }])
@@ -318,14 +318,14 @@ test('across with one coin is that coin, a market too; on a market chart an acro
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const one = String((await $.tool.call({ tool: TEST_TOOL_NAME, coins: ['gold'], enter: 'rsi < 30', hold: 6, mark: false } as never)).result ?? '')
-  expect(one).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). Next: a shorter interval has more candles, e.g. on 15m.')
+  expect(one).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). Next: a shorter timeframe has more candles, e.g. on 15m.')
   const typedOne = (await $.command.run(typed('lab-test', 'rsi < 30 hold 6 across gold'))).text ?? ''
   expect(typedOne).toContain('Test: Gold 1h has only 60 closed candles so far')
   expect([...store.keys()].filter(key => /tries|ledger/i.test(key))).toEqual([])
   await $.command.run(typed('lab-chart', 'gold 1h'))
   const across = (await $.command.run(typed('lab-test', 'rsi < 30 hold 6 across btc eth'))).text ?? ''
   // No row ran and Gold (the chart's) was not asked: the Next line names the two asked, never the bare test on Gold.
-  expect(across).toContain('Next: a shorter interval has more candles: /lab-test rsi < 30 hold 6 across BTC ETH on 15m.')
+  expect(across).toContain('Next: a shorter timeframe has more candles: /lab-test rsi < 30 hold 6 across BTC ETH on 15m.')
   expect(across).not.toContain('/lab-chart')
 })
 

@@ -314,7 +314,7 @@ export function ungradedLine(groups: readonly Group[]): string | null {
   if (off.length === 0) return null
   const n = off.reduce((a, g) => a + g.alerts.length, 0)
   const names = off.slice(0, 4).map(g => `${g.name} (${g.alerts[0]?.ticker ?? '?'})`).join(', ')
-  return `${n} alert${n === 1 ? '' : 's'} not graded here, not a Hyperliquid perp: ${names}${off.length > 4 ? ', …' : ''}. Each keeps the DaviddTech+ range it came with.`
+  return `${n} alert${n === 1 ? '' : 's'} not graded here, not a Hyperliquid perp: ${names}${off.length > 4 ? ', …' : ''}. Each keeps the DaviddTech+ forecast range it came with.`
 }
 
 /** The latest alerts, newest first, one line each. */

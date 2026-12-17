@@ -90,23 +90,27 @@ test('trades as the test picture draws them: zones from 24 px wide, else lines; 
   expect(oldSvg).not.toContain('stroke-width="1.5" stroke-dasharray="4 3"')
 })
 
-test('each candle inside a trade adds the trade to its own readout: whole from 560 px, the short form narrower', () => {
+test('each candle inside a trade shows the trade\'s one readout: whole from 560 px, the short form narrower', () => {
   const marks = layerMarks(addLayers([], 'ETH', { name: 'test', spans: [trade(14, 30, 42, -0.0004, 'closed by the rule')] }, wave, NOW).next, 'ETH', wave)
   const info = marks[0]?.info as TradeInfo
   const long = tradeLine(info, at(30), at(42), false)
   expect(long).toBe(`Trade 14 · in 11 Nov 06:00 at ${long.split(' at ')[1]?.split(' ·')[0]} · out 18:00 at ${long.split(' at ')[2]?.split(' ·')[0]} · Lost 0.04% · closed by the rule`)
   const short = 'Trade 14 · Lost 0.04% · closed by the rule'
   const prices = long.slice('Trade 14 · '.length, long.indexOf(' · Lost'))
-  // Wide: the whole line, on the 13 candles from the entry to the exit and none outside.
+  // Wide: the whole line, drawn once in the trade's own readout; the 13 candles from the entry to the exit name it
+  // (q0, which the style turns into showing it), none outside.
   const wide = deskSvg({ candles: wave, cursor: 0, fan: null, marks, width: 1000, pitch: 12 }, '1h', 'ETH', null)
   const groups = wide.split('<g class="c">').slice(1)
-  expect(groups.filter(g => words(g).includes(long)).length).toBe(13)
-  expect(groups.filter(g => words(g).includes('Trade 14')).length).toBe(13)
+  const readout = (svg: string) => svg.split('<g class="r r0"')[1]?.split('</g></g>')[0] ?? ''
+  expect(words(readout(wide))).toContain(long)
+  expect(words(wide).split('Trade 14').length - 1).toBe(1)
+  expect(groups.filter(g => /<g class="h[^"]* q0[ "]/.test(g)).length).toBe(13)
+  expect(wide).toContain('svg:has(.c:hover>.q0) .r0{display:inline}')
   // The hover takes no pointer of its own: one hit box a candle, as before.
   expect(hits(wide)).toBe(groups.length)
   // 720: the line does not fit in one, so its way in and out takes a second line.
-  const mid = deskSvg({ candles: wave, cursor: 0, fan: null, marks, width: 720, pitch: 8 }, '1h', 'ETH', null).split('<g class="c">').slice(1)
-  expect(mid.filter(g => words(g).includes(short) && words(g).includes(prices)).length).toBe(13)
+  const mid = readout(deskSvg({ candles: wave, cursor: 0, fan: null, marks, width: 720, pitch: 8 }, '1h', 'ETH', null))
+  expect([words(mid).includes(short), words(mid).includes(prices)]).toEqual([true, true])
   const narrow = deskSvg({ candles: wave, cursor: 0, fan: null, marks, width: 480, pitch: 6 }, '1h', 'ETH', null)
   expect(words(narrow)).toContain(short)
   expect(words(narrow)).not.toContain(prices)
@@ -229,14 +233,20 @@ test('after a test the Trades menu lists its trades, newest first; picking one p
   const menu = await pane.find({ type: 'Select', key: 'trades' })
   const options = (menu?.props.options ?? []) as { value: string; label: string }[]
   expect(menu?.props.label).toBe('Trades')
-  expect(options[0]).toEqual({ value: 'none', label: 'Pick one' })
-  expect(options.length).toBeGreaterThan(5)
-  for (const o of options.slice(1)) expect(o.label).toMatch(/^\d+ · \d+ \w{3} \d\d:\d\d · (Won|Lost|Flat) \d+\.\d+% · (after 2 candles|still open)$/)
+  // 1.5.5: the menu lists the test's whole list a page at a time: its count first, "Newest trade", the page's rows,
+  // then "Older trades…" while there are more.
+  expect(options[0]?.value).toBe('none')
+  expect(options[0]?.label).toMatch(/^\d+ trades · \d+ won$/)
+  expect(options[1]).toEqual({ value: 'newest', label: 'Newest trade' })
+  const rows = options.filter(o => /^\d+:\d+:\d+$/.test(o.value))
+  expect(rows.length).toBeGreaterThan(5)
+  expect(rows.length).toBeLessThanOrEqual(30)
+  for (const o of rows) expect(o.label).toMatch(/^\d+ · \d+ \w{3} \d\d:\d\d · (Won|Lost|Flat) \d+\.\d+% · (closed after 2 candles|still open)( · in view)?$/)
   // Newest first: the numbers count down.
-  const nos = options.slice(1).map(o => Number(o.label.split(' · ')[0]))
+  const nos = rows.map(o => Number(o.label.split(' · ')[0]))
   expect(nos).toEqual([...nos].sort((a, b) => b - a))
-  // The oldest held: the chart looks back to it, and its candles carry its line.
-  const oldest = options.at(-1) as { value: string; label: string }
+  // The oldest on the page: the chart looks back to it, and its candles carry its line.
+  const oldest = rows.at(-1) as { value: string; label: string }
   await pane.select({ key: 'trades', value: oldest.value })
   expect((await pane.find({ type: 'Select', key: 'trades' }))?.props.value).toBe(oldest.value)
   expect(await pane.find({ type: 'Text', text: /^Looking back: / })).toBeDefined()
@@ -263,7 +273,7 @@ test('the terminal: Earlier and Later page, Prev and Next trade step through the
   expect([await keyOf('page-back'), await keyOf('page-fwd'), await keyOf('trade-prev'), await keyOf('trade-next')]).toEqual(['b', 'f', 'p', 't'])
   expect(await term.find({ type: 'Button', key: 'zoom-in' })).toBeUndefined()
   await term.press({ key: 'page-back' })
-  expect(await term.find({ type: 'Text', text: /^Looking back: .* UTC\. Press Last for the live chart\.$/ })).toBeDefined()
+  expect(await term.find({ type: 'Text', text: /^Looking back: .* UTC\. Press Now for the live chart\.$/ })).toBeDefined()
   await term.press({ key: 'page-fwd' })
   expect(await term.find({ type: 'Text', text: /^Looking back/ })).toBeUndefined()
   // Prev trade from none: the newest; again: the one before it, and the readout on its entry candle.

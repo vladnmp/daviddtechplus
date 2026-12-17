@@ -170,13 +170,17 @@ test('no time label is cut: one too close to the left edge or the price scale ke
   }
 })
 
-test('a narrow chart stacks the legend one line a row, its values in one column; Supertrend\'s swatch shows both sides', () => {
+test('a narrow chart says the short names side by side, a row after another (1.5.5); Supertrend\'s swatch shows both sides', () => {
   const trend = specsOf(['ema 20', 'ema 50', 'ema 200']).map(s => compute(s, candles))
   const svg = deskSvg({ candles, cursor: 0, fan: null, bare: true, width: 430, priceH: 330, pitch: autoPitch(430), studies: trend }, '1h', 'BTC', null)
   const def = svg.slice(svg.indexOf('<g class="def">'))
-  const xs = [...def.matchAll(/<text x="([\d.]+)" y="(19|37|55)"><tspan/g)].map(m => m[1])
-  expect(xs).toHaveLength(3)
-  expect(new Set(xs).size).toBe(1)
+  const at = [...def.matchAll(/<text x="([\d.]+)" y="(19|37|55)"><tspan/g)].map(m => [Number(m[1]), m[2]] as const)
+  expect(at).toHaveLength(3)
+  // The first row holds two, left to right; the short names (EMA 20), never the long ones.
+  expect(at.filter(a => a[1] === '19').map(a => a[0])).toEqual([...at.filter(a => a[1] === '19').map(a => a[0])].sort((a, b) => a - b))
+  expect(at.filter(a => a[1] === '19').length).toBeGreaterThanOrEqual(2)
+  expect(svg).toMatch(/>EMA 20</)
+  expect(svg).not.toContain('Short average')
   const st = specsOf(['supertrend 10 3']).map(s => compute(s, candles))
   const withSt = deskSvg({ candles, cursor: 0, fan: null, bare: true, width: 900, priceH: 430, pitch: autoPitch(900), studies: st }, '1h', 'BTC', null)
   expect(withSt).toMatch(/rx="2" fill="[^"]+"\/><path d="M[^"]+" fill="[^"]+"\/><text class="t"[^>]*>Trailing line \(Supertrend 10 3\)/)

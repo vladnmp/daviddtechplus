@@ -7,7 +7,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Candle, ChartView, CompareView, ForecastView, Layer, Mark, Market, PastView, PracticeScore, PriceAlert, TradeInfo } from '../types'
+import type { Candle, ChartView, CompareView, ForecastView, Layer, Mark, Market, PastView, PickedTrade, PracticeScore, PriceAlert, TradeFocus, TradeInfo } from '../types'
 import {
   CANDLES_WANTED,
   CTX_BODY,
@@ -39,11 +39,15 @@ import {
   watchArgs,
   watchNames,
 } from './data'
-import { buttonRows, chartAlt, chartCells, chartSize, chartSvg, fitLine, layoutFor, LINE_BELOW, lineCells, lineReadout, packCells, PALETTES, readout, textRows, timeAxis } from './draw'
+import { buttonRows, chartAlt, chartCells, chartSize, chartSvg, fitLine, layoutFor, LINE_BELOW, lineCells, lineReadout, packCells, PALETTES, readout, textRows, timeAxis, unitRows } from './draw'
 import type { PaletteName } from './draw'
 import { splitTop } from './formula'
 import { LEARN } from './learn'
-import { TOUR, TOUR_QUIZ, dropNext, nextSuggestion, tourText } from './tour'
+import { EXPLAIN_ASK, TOUR, TOUR_DONE, TOUR_DONE_HINT, TOUR_DONE_TERM, TOUR_TEST_ASK, dropNext, nextSuggestion, tourAiLine, tourOnPane, tourTermForms, tourText, tourTitle } from './tour'
+import type { TourKey } from './tour'
+import { COMMANDS, commandHelp, helpAll, shortHelp } from './help'
+import { newInLine, newText, sinceForms, sinceLine, visitOf, visitToKeep } from './nav'
+import type { LastVisit, Release } from './nav'
 import { NAMED_SCANS, SCAN_EXAMPLES, SCAN_MAX, SCAN_PARTS, hitNumbers, parseScan, scanCandles, scanText, scanWarmup } from './scan'
 import type { ScanHit } from './scan'
 import { KINDS, MAX_LOWER, MAX_STUDIES, PRESETS, changeList, compareStudy, compute, example, fmtStudy, helpLines, listText, parseSpec, specId, specLabel, specsOf, valuesAt, warmup } from './indicators'
@@ -55,14 +59,17 @@ import { EXPORT_SPLIT, exportFile, markerPine, pineScript, pythonScript, strateg
 import { FILE_HEADER, marketLabel, parseCandleFile } from './files'
 import type { ExportLang } from './export'
 import { MAX_ALERTS, MAX_WHEN, MISSED_FINE_MS, MISSED_GAP_MS, SAID_KEEP, alertText, closeWords, closedOnly, hitAlerts, hitText, missedText, nextCloseAt, parseAlert, parseWhenAlert, reachedSince, saidFrom, saidLine, whenHitText, whenScanText } from './alerts'
-import { W, autoPitch, deskAlt, deskCentre, deskCount, deskFarthest, deskPitch, deskSvg, frameRight, pastInput, shareCard, spanWords, svgHeight, tradeRow, tradeStep, viewCount } from './svg'
+import { W, autoPitch, chartBarLabels, deskAlt, deskCentre, deskCount, deskFarthest, deskPitch, deskSvg, deskSvgAt, frameRight, pastInput, shareCard, showPickerLabel, skeletonSvg, spanWords, svgHeight, tradeLine, tradeRow, tradeStep, viewCount } from './svg'
 import { glanceOf } from './glance'
+import { contextLine } from './context'
 import type { GlanceTile } from './glance'
 import { MAX_PINS, MAX_SPANS, addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, madeOn, quietLegacy, removeLayers, tradeInfoOf } from './layers'
 import { AHEAD_DEFAULT, AHEAD_MAX, LIKE_WINDOW, afterStudy, afterText, conditionWarmup, day, likeNow, likeText, parseCondition, pct } from './history'
 import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, SEEN_SHARE, acrossText, candlesNeeded, cutIndex, feeGiven, fundingNote, honestTest, intervalClash, moodLine, moodSplit, parseTest, runTest, seedOf, seenFits, specKey, specWarmup, specWords, stopWords, testText, withFunding } from './honest'
 import type { CoinRow, Funding, TestResult, TestSpec, Trade } from './honest'
 import { closedBy, resultPct, resultWords, testerSvg } from './tester'
+import { dropLine, tradesDrop } from './drawdown_mc'
+import type { DropRange } from './drawdown_mc'
 import { BINANCE_FEE, DEEP_BYTES, DEEP_MAX, DEEP_STEP, VIX_URL, binanceSymbol, klinesUrl, parseKlines, dvolCurrency, extrasOf, hourlyFunding, mergeByTime, packCapped, packHlFunding, packPoints, parseVix, readDvol, readFunding, readKlines, readOi, settledFunding, sourcesLine, bybitSymbol, toCoinUnits, unpackCandles, unpackHlFunding, unpackPoints, withExtras, withSettledFunding } from './deep'
 import type { Get, Point } from './deep'
 import { SWARM_MAX, SWARM_MIN, runSwarm, splitRules, swarmText } from './swarm'
@@ -82,6 +89,10 @@ import { RULES_EXAMPLES, RULES_FILE, RULES_HEAD, RULES_TEMPLATE, allRulesOf, lea
 import type { Review } from './review'
 import { ema as emaLine, rsi as rsiLine } from './indicators'
 import type { DeskInput, Theme } from './svg'
+import { dayWords, fillReach, makeEarlier, makeLater, makeNow, pastLineOf, reachAll, reachNeedsFill, seedReach, whenWords, windowOf } from './reach'
+import type { ChartWindow, PageDeps, PagePress, ReachRead } from './reach'
+import { FRAME_DEFAULT, FRAME_SHARE, MENU, SWITCH_READ_FAILED, frameEnd, keepOnSwitch, landSwitch, listReport, listsOffChart, listsOn, madeShownWords, makePickTrade, makeStepTrade, menuList, menuOf, menuRow, pagesOf, pickedMarks, restoreTestLists, rowDrawn, rowKey, rowLine, rowsFrom, saveTestList, testListOf, writeListFile } from './testlist'
+import type { HasLayer, TestList, TestRow, TradeDeps, TradePress } from './testlist'
 import {
   FORECAST_TTL_MS,
   MISSING_HINT,
@@ -203,10 +214,20 @@ const deskZoom = atom({ plugin: 'lab-desk', key: 'deskZoom' } as const, -1)
 /** The trade picked in the Trades menu, or stepped to with , and . in the terminal; null is none. */
 const picked = atom({ plugin: 'lab-desk', key: 'picked' } as const, null, { shape: 'picked-1' })
 const replay = atom({ plugin: 'lab-desk', key: 'replay' } as const, 0)
+/** What the session's cache of older candles holds for the chart looked back on, and whether a press is reading more (hooks/reach.ts). */
+const reach = atom({ plugin: 'lab-desk', key: 'reach' } as const, null, { shape: 'reach-1' })
+/** The test lists kept as files, one per coin and layer (hooks/testlist.ts); null before any test or restore. */
+const testlists = atom({ plugin: 'lab-desk', key: 'testlists' } as const, null, { shape: 'testlists-1' })
+/** The Trades menu's page; 0 is the newest 30 rows. */
+const tradePage = atom({ plugin: 'lab-desk', key: 'tradePage' } as const, 0)
+/** The candle width (px) a picked long trade is framed at; 0 keeps the member's own zoom. */
+const framePitch = atom({ plugin: 'lab-desk', key: 'framePitch' } as const, 0)
 /** The practice game's score since practice started. */
 const practice = atom({ plugin: 'lab-desk', key: 'practice' } as const, null, { shape: 'practice-1' })
 /** The first-run guide in the pane: the step shown, 1-based; 0 is done. Done is kept across sessions in the store. */
 const guide = atom({ plugin: 'lab-desk', key: 'guide' } as const, 0)
+/** The pane's one line when no tour step is open, this session only: Tour done once the first test ran, or the return line. */
+const tourNote = atom({ plugin: 'lab-desk', key: 'tourNote' } as const, '')
 const compare = atom({ plugin: 'lab-desk', key: 'compare' } as const, null, { shape: 'compare-1' })
 /** When the last refresh was tried (chart or band, worked or not): data age is measured against it. */
 const checked = atom({ plugin: 'lab-desk', key: 'checked' } as const, 0)
@@ -214,39 +235,10 @@ const studies = atom({ plugin: 'lab-desk', key: 'studies' } as const, null, { sh
 /** Levels, zones and notes drawn on the chart, every coin's, saved across sessions. */
 const marks = atom({ plugin: 'lab-desk', key: 'marks' } as const, null, { shape: 'marks-1' })
 
-/** The /lab tour: the step waited for, 1-based; 0 is off. */
+/** The 1.5.4 typed tour's step: kept at 0 (the pane shows its card only then); the 1.5.5 tour is the guide atom. */
 const tour = atom({ plugin: 'lab-desk', key: 'tour' } as const, 0)
-
-/** Whether tour step `i` (0-based) shows on the desk now, after its command ran and answered `text`. */
-async function tourHolds($: EngineInterface, i: number, text: string): Promise<boolean> {
-  const view = await read($, chart)
-  const ids = (await read($, studies)) ?? []
-  switch (i) {
-    case 0:
-      // A refused coin keeps the chart that was open: it is not this step.
-      return view !== null && !/^(No perp named|Usage:|Hyperliquid could not be reached|The markets read could not be had)/.test(text)
-    case 1:
-      return ids.length > 0
-    case 2:
-      return ((await read($, marks)) ?? []).some(m => m.kind === 'fib' && m.coin === view?.coin)
-    case 3:
-      // The learn card showed (an unknown name answers with what it knows instead).
-      return text.includes('\nHow people read it: ')
-    case 4:
-      // A scan that ran (a scan it could not read starts with "Scan:" too, then says what to type).
-      return /^Scan: [^\n]*, latest candle[^,\n]*, /.test(text)
-    case 5:
-      return (await read($, replay)) > 0
-    default:
-      return false
-  }
-}
-
-/** Step `i` of the tour: its command (or the last question) in the prompt box, and the words for it. */
-async function tourFill($: EngineInterface, i: number): Promise<string> {
-  const filled = await $.prompt.fill({ text: TOUR[i]?.fill ?? TOUR_QUIZ }).catch(() => ({ isFilled: false }))
-  return tourText(i, filled.isFilled)
-}
+/** The chart rides along with each question (/lab-chart context on|off): a mirror of the store's flag, default on. */
+const contextOn = atom({ plugin: 'lab-desk', key: 'context' } as const, true)
 
 /** Price alerts waiting, every coin's, saved across sessions. */
 const alerts = atom({ plugin: 'lab-desk', key: 'alerts' } as const, null, { shape: 'alerts-1' })
@@ -459,7 +451,26 @@ const layerList = atom({ plugin: 'lab-desk', key: 'layers' } as const, null, { s
 async function setLayers($: EngineInterface, next: Layer[]): Promise<void> {
   await update($, layerList, () => next)
   await $.store.set('layers', next).catch(() => undefined)
+  // A list whose layer is no longer on the chart stays off it, whatever layer of that name comes later.
+  listsOffChart((coin, name, at) => hasList(next, coin)(name, at))
+  // A trade picked from a list goes with its layer: taken off the chart, or replaced by another of that name (a new
+  // test's, one of the AI's own), it is no longer picked, drawn or said.
+  const pick = await read($, picked)
+  if (pick && pick.layer !== undefined && !hasList(next, pick.coin)(pick.layer, testListOf(pick.coin, pick.layer)?.layerAt)) {
+    await update($, picked, () => null)
+    await update($, framePitch, () => 0)
+    await update($, tradePage, () => 0)
+  }
 }
+
+/**
+ * Whether a test list's layer is on a coin's chart (testlist's HasLayer): one of that name and, when the list knows
+ * the time its layer was pinned, of that very time, so a list never shows for a later layer of the same name.
+ */
+const hasList =
+  (layers: readonly Layer[], coin: string): HasLayer =>
+  (name, at) =>
+    layers.some(l => l.coin === coin && l.name === name && (at === undefined || l.at === at))
 
 /** The indicators over the shown candles, then Claude's line layers on this coin. */
 async function chartStudies($: EngineInterface, view: ChartView): Promise<Study[]> {
@@ -486,8 +497,21 @@ export const READ_TOOL_NAME = 'mcp__lab-desk__chart_read'
 export const HISTORY_TOOL_NAME = 'mcp__lab-desk__chart_history'
 export const TEST_TOOL_NAME = 'mcp__lab-desk__chart_test'
 export const SWARM_TOOL_NAME = 'mcp__lab-desk__chart_swarm'
-const CHART_TOOL = {
+/**
+ * The test trades picker above the desktop chart, as the replies name it: today's label. Stream D's pass renames the
+ * picker to "Test trades (Trades)" and this word with it, in the same build (both change together or not at all).
+ */
+export const PICKER_WORD = 'Trades'
+
+/** The chart tool's last line: each tool that loads by name, in a few words from its own first sentence. */
+const POINTER_LINE =
+  'More desk tools load by name: chart_swarm (many rules at once: which, if any, beat luck), chart_workshop (their own idea, built and tested in one go), ' +
+  'chart_second_look (a second look before they trade), chart_alerts (their TradingView alerts and what came after each; price and condition alerts are the alerts field here), ' +
+  'chart_trades (their own Hyperliquid trades, from a public wallet).'
+
+export const CHART_TOOL = {
   name: 'chart',
+  title: 'See, open or paint the chart',
   description:
     'Opens or changes the Lab desk chart the person sees beside the chat (live Hyperliquid perps and markets, read-only) and paints on it, like TradingView. ' +
     'Use it whenever the person asks to see, open, switch or paint a chart. All fields optional. ' +
@@ -496,7 +520,8 @@ const CHART_TOOL = {
     'alerts, said once when reached ("tell me when SOL gets to 200", "when ETH RSI goes under 30"). layout / save_layout: named indicator layouts ("load my swing layout"). ' +
     'compare: "how did ETH do against BTC this week?". replay: bar replay for practice ("quiz me on BTC 1h from 3 days ago"); never reveal what came next. layers: your own results painted. ' +
     'Returns what the chart shows with the latest values. Up to 6 indicators (2 in lower panes), the same on every coin; per coin 12 marks (past that the oldest comes off) and 8 layers (32 in all). It never places orders. ' +
-    'More desk tools load by name: chart_swarm, chart_workshop, chart_second_look, chart_alerts, chart_trades.',
+    'Every pane button, picker, key and /lab command has a field here or on chart_read; after each change say in one line what the chart now shows. ' +
+    `${POINTER_LINE}`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -529,9 +554,10 @@ const CHART_TOOL = {
         },
       },
       clear_marks: { type: 'boolean', description: 'Remove the drawn marks on this coin first' },
-      remove_alerts: { type: 'array', items: { type: 'string' }, description: 'Coins whose waiting alerts to remove, e.g. ["SOL"]' },
+      remove_alerts: { type: 'array', items: { type: 'string' }, description: 'Coins whose waiting alerts to remove, e.g. ["SOL"], or list numbers ("2")' },
       clear_alerts: { type: 'boolean', description: 'Remove every waiting alert, all coins' },
-      layout: { type: 'string', description: 'Load a saved indicator layout by name first (replaces the indicators); unknown names list the saved ones' },
+      layout: { type: 'string', description: 'Load a saved indicator layout by name first (replaces the indicators); "list" lists the saved ones' },
+      forget_layout: { type: 'string', description: 'Delete a saved layout by name' },
       save_layout: { type: 'string', description: 'After the changes, save the indicators on the chart as a layout under this name' },
       compare: { type: 'string', description: 'Another coin over the chart as a % line (TradingView Compare), e.g. "ETH"; "off" removes it' },
       replay: {
@@ -564,6 +590,28 @@ const CHART_TOOL = {
       },
       remove_layers: { type: 'array', items: { type: 'string' }, description: 'Layer names to take off this coin\'s chart' },
       clear_layers: { type: 'boolean', description: 'Take every layer off this coin\'s chart first' },
+      tour: {
+        type: 'string',
+        enum: ['start', 'off', 'guide', 'next', 'skip'],
+        description: 'The tour (/lab tour): start (or guide) opens it on BTC 1h, next moves it on a step, off or skip ends it',
+      },
+      view: { type: 'string', enum: ['now', 'earlier', 'later', 'zoom in', 'zoom out'], description: 'The chart bar: now (live), earlier and later (a page of older candles), zoom in or out (desktop)' },
+      trade: { type: 'string', description: 'The Trades picker: a trade number ("11"), newest, prev, next, older or newer (its page), all (the test\'s timeframe), test or swarm (that list), none' },
+      guess: { type: 'string', enum: ['higher', 'lower'], description: 'Practice: the person\'s own guess for the next candle, never yours' },
+      undo: { type: 'boolean', description: 'Bring back what the last clear took off, this session' },
+      readout: { type: 'integer', minimum: 0, description: 'The terminal readout (h and l): candles back from the newest in view' },
+      show_range: { type: 'boolean', description: 'Ask DaviddTech+ for the forecast range now (1 of their requests; only when they ask)' },
+      refresh: { type: 'boolean', description: 'Try again: read the candles again' },
+      watchlist: { type: 'string', description: 'The watchlist above the prompt (/lab-watch): coins ("BTC ETH SOL", up to 6), on or off' },
+      fees: { type: 'string', description: 'Their own fee a side for every test (/lab-fee): "0.035", "BTC 0.02", show or reset' },
+      rules: { type: 'string', description: 'Their own rules (/lab-rules): list, or "add <rule>"' },
+      settings: {
+        type: 'object',
+        description: 'The desk settings: forecast (the forecast range when a chart opens), horizon (days ahead), palette (/config); context (/lab-chart context)',
+        properties: { forecast: { type: 'string', enum: ['on', 'off'] }, horizon: { type: 'string', enum: ['5', '20'] }, palette: { type: 'string', enum: ['classic', 'colorblind'] }, context: { type: 'string', enum: ['on', 'off'] } },
+      },
+      close: { type: 'boolean', description: 'Close the chart pane (/lab-chart close)' },
+      reset: { type: 'string', enum: ['ask', 'everything'], description: 'Start the desk over: ask lists what goes; everything only after they say yes to it' },
       alerts: {
         type: 'array',
         description: 'Price alerts: {price, coin?, direction? ("above" or "below", else from where price is now), note?}, checked every 30 s, or condition alerts: {when: "rsi < 30" or "ema 20 crosses above ema 50 on 4h", coin?, forming?} (without "on 4h" it uses the chart\'s interval; same words as a scan, up to 4 joined by "and"; up to 3), judged at each candle close. While Claude Code is open (a price reached while it was closed is told at the next open); up to 10.',
@@ -583,14 +631,16 @@ const CHART_TOOL = {
   },
   isDeferred: false,
 } as const
-const READ_TOOL = {
+export const READ_TOOL = {
   name: 'chart_read',
+  title: 'Read the chart on screen',
+  isReadOnly: true,
   description:
     'Reads the numbers behind the Lab desk chart the person sees: coin, interval, latest price, 24h change, funding, each indicator\'s latest value, ' +
     'and the last N candles (default 30, max 300) as CSV with every indicator column. Use it to talk about what is on the chart. ' +
     'With export "pine" or "python" it returns the chart\'s indicators as code (Pine v6 for TradingView, Python with pandas) to save or build on. ' +
-    'It also says the DaviddTech+ range the pane draws, in the pane\'s own words, or why none is drawn, ' +
-    'and the alerts the desk told the person in the last 24 hours ("Alerts said lately"), even with no chart open.',
+    'It also says the DaviddTech+ forecast range the pane draws, in the pane\'s own words, or why none is drawn, ' +
+    'the alerts the desk told the person in the last 24 hours ("Alerts said lately"), the tour step and what happened since the last visit, even with no chart open.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -600,6 +650,10 @@ const READ_TOOL = {
         description: `Instead: check a condition on the latest candle of every watchlist coin (up to ${SCAN_MAX}), e.g. ${SCAN_EXAMPLES.map(x => `"${x}"`).join(', ')}, or up to ${SCAN_PARTS} joined by "and" ("rsi < 30 and close > ema 200"). Sides are Pine formulas or short words (rsi, ema 50, atr, price, macd, macd avg, macd hist, bb upper, bb lower); "above" and "below" work for > and <. By name: ${Object.keys(NAMED_SCANS).join(', ')}.`,
       },
       export: { type: 'string', enum: ['pine', 'python'], description: 'Return the chart\'s indicators as code instead: Pine Script v6 (with its marks) or Python' },
+      trades: { type: 'boolean', description: 'Also list the trades of the test or Swarm list on this chart (up to 30, newest first)' },
+      watchlist: { type: 'boolean', description: 'Instead: each watchlist coin at a glance, as /lab-scan now says' },
+      learn: { type: 'string', description: 'Instead: one indicator in plain words, as /lab-ind what rsi' },
+      new: { type: 'boolean', description: 'Instead: what is new (/lab new)' },
     },
   },
   isDeferred: false,
@@ -609,8 +663,9 @@ const FILE_FIELD =
   'Any market (stocks, ETFs, FX, indices, crypto spot): the path of a CSV of its candles on the person\'s PC, e.g. lab-charts/SPY_1d.csv. ' +
   `Header ${FILE_HEADER} (volume optional), one candle a row, time as unix seconds or an ISO date (no zone reads as UTC); reshape any other export to it first. ` +
   'Then coin names the market (e.g. "SPY", "EURUSD"), and give fee for that market (e.g. 0.01 for FX or stock ETFs at a low-cost broker), else 0.045. No funding or oi words on a file; vix and dvol work. No deep.'
-const HISTORY_TOOL = {
+export const HISTORY_TOOL = {
   name: 'chart_history',
+  title: 'Ask the past: what came after, moments like now',
   description:
     'Asks the past of a Hyperliquid perp (up to 5000 closed candles, read once and kept in memory) and pins the answer on the Lab desk chart. ' +
     'mode "after": what happened after a condition turned true ("what happens after BTC RSI drops under 30?", "after a golden cross on 1d?"): every case, the move N candles later as a median, middle half and share up with its 95% range, ' +
@@ -634,14 +689,15 @@ const HISTORY_TOOL = {
   },
   isDeferred: false,
 } as const
-const TEST_TOOL = {
+export const TEST_TOOL = {
   name: 'chart_test',
+  title: 'Test a trading idea honestly',
   description:
     'The honest test of a trading idea on a Hyperliquid perp or market (Gold, S&P 500, NVDA), run on the person\'s PC over up to 5000 closed candles: enter when a condition holds, exit when another holds or after N candles, long or short, ' +
     'with each coin\'s or market\'s own Hyperliquid fee unless given (/lab-fee sets your own) and the real hourly funding. It splits history into the seen part (first 70%) and the unseen part (last 30%), checks nearby settings on the seen part, ' +
     'keeps every different test tried on the coin, and ends with a plain line on how likely luck alone is, judged together with every earlier try that saw the unseen part (a block-bootstrap check across all of them, the market\'s own drift taken off; under 30 unseen trades it gives no verdict). Unseen trades are pinned on the chart. In bar replay it reads only up to the replay point and pins only on the replay chart\'s own coin and interval. ' +
     'Report the unseen part first, the luck line word for word, and never promise future results. Use when the person asks "would this have worked", "test this", "backtest". ' +
-    'A stop and a take profit (stop, take, in % from the entry) close a trade inside the candle, as TradingView\'s Strategy Tester fills them. One coin\'s test is also saved as one picture (lab-charts/..._test_....svg, named in the reply): tell the person where it is. ' +
+    'A stop and a take profit (stop, take, in % from the entry) close a trade inside the candle, as TradingView\'s Strategy Tester fills them. One coin\'s test is also saved as one picture (lab-charts/..._test_....svg, named in the reply): tell the person where it is. Its trades go to lab-charts/<coin>_<tf>_test_<time>_trades.csv, ready for a full QuantStats report or a check against plain statsforecast baselines. ' +
     'coins (2 to 5) runs the same test on each and says on how many it held and how likely luck gives that: the fairest check of an idea; the first read of a coin\'s funding can take half a minute. Read-only: it never places orders.',
   inputSchema: {
     type: 'object',
@@ -666,6 +722,7 @@ const TEST_TOOL = {
 } as const
 export const SWARM_TOOL = {
   name: 'chart_swarm',
+  title: 'Find a rule: many ideas at once',
   description:
     'The Swarm: runs 2 to 200 trading rules at once on one Hyperliquid perp or market on the person\'s PC (seconds; a deep run of 200 rules up to about half a minute) and says which, if any, beat luck, judged all together so a big search is not fooled by its own best result. ' +
     'Use it when the person asks to "find something", "search for a rule", "try lots of ideas" on a coin. YOU write the rules: varied, plain, in /lab-test words, one per item, e.g. "rsi < 30 exit rsi > 50", "ema 20 crosses above ema 50 hold 24", "close > ema 200 and rsi < 40 hold 12", "rsi > 70 hold 6 short", "funding < 0 hold 24", "oi change 24 > 10 hold 12 short", "dvol > 70 hold 24". ' +
@@ -732,7 +789,7 @@ async function runScan($: EngineInterface, raw: string): Promise<string> {
   const scan = parseScan(raw)
   if ('error' in scan) return scan.error
   // The scan reads live candles: in bar replay it would give the replay away.
-  if ((await read($, replay)) > 0) return `The scan waits while bar replay is on (it reads live candles). Back to live or /${CHART_COMMAND} replay off, then scan again.`
+  if ((await read($, replay)) > 0) return `The scan waits while Practice (Replay) is on (it reads live candles). Back to live or /${CHART_COMMAND} practice off, then scan again.`
   const view = await read($, chart)
   const interval = scan.interval ?? view?.interval ?? '1h'
   const coins = [...new Set([...(view ? [view.coin] : []), ...((await read($, watch)) ?? DEFAULT_WATCH)])].slice(0, SCAN_MAX)
@@ -1106,7 +1163,7 @@ async function historyTarget($: EngineInterface, coinRaw: unknown, intervalRaw: 
     coin = found
   }
   const iv = typeof intervalRaw === 'string' ? intervalOf(intervalRaw) : null
-  if (typeof intervalRaw === 'string' && intervalRaw.trim() !== '' && !iv) return { error: `Unknown interval ${intervalRaw}. Intervals: 1m 5m 15m 1h 4h 1d 1w.` }
+  if (typeof intervalRaw === 'string' && intervalRaw.trim() !== '' && !iv) return { error: `Unknown timeframe ${intervalRaw}. Timeframes: 1m 5m 15m 1h 4h 1d 1w.` }
   return { coin, interval: iv ?? fromCondition ?? view?.interval ?? '1h' }
 }
 
@@ -1216,16 +1273,77 @@ async function pinLayer($: EngineInterface, coin: string, interval: string, name
 }
 
 /**
- * Where a member picks the `n` trades on the chart: the Trades menu above the desktop chart, Prev trade and Next trade
- * under the terminal's, each with the newest 20 (a layer keeps their prices). None in bar replay, where the pane lists
- * no trades, nor where no pane draws them (a -p run, a phone).
+ * Where a member reaches a test's trades: the Trades menu above the desktop chart ('desktop'), Prev trade and Next
+ * trade under the terminal's ('terminal'); each lists every unseen trade (hooks/testlist.ts). 'none' in bar replay,
+ * where the pane lists no trades, and where no pane draws them (a -p run, a phone).
  */
-async function tradesHint($: EngineInterface): Promise<(n: number) => string> {
-  if (await replayIsOn($)) return () => ''
+async function tradesHint($: EngineInterface): Promise<'desktop' | 'terminal' | 'none'> {
+  if (await replayIsOn($)) return 'none'
   const surfaces = await $.session.surfaces().catch(() => [] as const)
-  if (surfaces.some(s => s === 'desktop')) return n => (n > MAX_SPANS ? `; the newest ${MAX_SPANS} are in Trades above the chart, to see one up close` : '; pick one from Trades above the chart to see it up close')
-  if (surfaces.length > 0 && surfaces.every(s => s === 'terminal')) return n => `; Prev trade and Next trade under the chart step through ${n > MAX_SPANS ? `the newest ${MAX_SPANS}` : 'them'}`
-  return () => ''
+  if (surfaces.some(s => s === 'desktop')) return 'desktop'
+  if (surfaces.length > 0 && surfaces.every(s => s === 'terminal')) return 'terminal'
+  return 'none'
+}
+
+/** What a test's (or the Swarm's) one line on its trades and the chart is said from. */
+export type TradesSaid = {
+  /** Unseen trades with a pin on the candles the live chart holds, and all of them. */
+  on: number
+  total: number
+  /** Whose trades, before the count: "the strongest rule's" for the Swarm; absent for a test. */
+  who?: string
+  /** The entry candle (ms) of the oldest trade on the chart, and of the newest trade of all. */
+  oldest?: number
+  newest?: number
+  /** Daily or weekly candles: days alone. */
+  isDaily?: boolean
+  where: 'desktop' | 'terminal' | 'none'
+  /** None were on the live chart, so the chart moved to the newest one. */
+  jumped?: boolean
+  /** A deep run: the trades ran on Binance's prices. */
+  isDeep?: boolean
+  /** The coin's last run of this kind had trades on the chart (and a list, when 'list'): this one takes their place. */
+  replaced?: 'list' | 'layer' | null
+  /** The coin or market, plainly ("BTC", "Gold"), and the kind of run, for the replace sentence. */
+  name?: string
+  run?: 'test' | 'Swarm run'
+}
+
+/**
+ * The ONE line a test or the Swarm says about its trades and the chart (it takes the place of the judging file's own
+ * "pinned on the chart" line): how many are on the chart and back to when, and where the others are found; when none
+ * are, that the chart moved to the newest one and how to come back; then, in the same line, that a deep run's prices
+ * are Binance's and that the last run's trades made room. '' when there is nothing to say (no trade, or none on the
+ * chart in practice).
+ */
+export function tradesSaid(o: TradesSaid): string {
+  if (o.total <= 0) return ''
+  // "the strongest rule's" before the count for the Swarm; a test's are "the 87 unseen trades".
+  const all = `${o.who ?? 'the'} ${o.total} unseen trades`
+  const the1 = o.who ? `${o.who.charAt(0).toUpperCase()}${o.who.slice(1)}` : 'The'
+  const back = o.oldest !== undefined && o.total > 1 ? `, back to ${dayWords(o.oldest)}` : ''
+  let line = ''
+  if (o.on <= 0) {
+    const when = o.newest === undefined ? '' : o.isDaily ? dayWords(o.newest) : `${dayWords(o.newest)}, ${new Date(o.newest).toISOString().slice(11, 16)} UTC`
+    const one = o.total === 1
+    line = one ? `${the1} 1 unseen trade is not on the live chart${when ? `: it is from ${when}` : ''}.` : `None of ${all} are on the live chart${when ? `: the newest one is from ${when}` : ''}.`
+    if (o.jumped) line += ` The chart now shows ${one ? 'it' : 'that one'}.${o.where === 'none' ? '' : ' Press Now for the live chart.'}`
+    else if (o.where === 'desktop') line += ` Pick ${one ? 'it' : 'one'} from ${PICKER_WORD} above the chart to see it.`
+    else if (o.where === 'terminal') line += ` Next trade under the chart goes to ${one ? 'it' : 'the newest one'}.`
+  } else if (o.on < o.total) {
+    const rest = o.total - o.on
+    line = `${o.on} of ${all} are on the chart${back}`
+    line += o.where === 'desktop' ? `; the other ${rest} ${rest === 1 ? 'is' : 'are'} in ${PICKER_WORD} above the chart.` : o.where === 'terminal' ? `; Prev trade and Next trade under the chart step through all ${o.total}.` : '.'
+  } else if (o.total === 1) {
+    line = `${the1} 1 unseen trade is on the chart`
+    line += o.where === 'desktop' ? `; pick it from ${PICKER_WORD} above the chart to see it up close.` : o.where === 'terminal' ? '; Next trade under the chart goes to it.' : '.'
+  } else {
+    line = `All ${o.total} ${o.who ? `of ${o.who} ` : ''}unseen trades are on the chart${back}`
+    line += o.where === 'desktop' ? `; pick one from ${PICKER_WORD} above the chart to see it up close.` : o.where === 'terminal' ? '; Prev trade and Next trade under the chart step through them.' : '.'
+  }
+  if (o.isDeep) line += ' These trades ran on Binance prices, a little different from the Hyperliquid chart.'
+  if (o.replaced) line += ` This replaces the trades of your last ${o.run ?? 'test'} on ${o.name ?? 'this chart'}; its picture ${o.replaced === 'list' ? 'and list stay' : 'stays'} in lab-charts/.`
+  return line
 }
 
 /**
@@ -1241,6 +1359,16 @@ export function shrinksSvg(svg: string, grow?: 'window'): string {
   return out.replace(/^(<svg [^>]*>)/, `$1<style>@media (min-width:${w + 1}px){:root{width:min(100%,${Math.floor((w / h) * 1000) / 10}vh)}}</style>`)
 }
 
+/**
+ * A saved picture says in words what it shows, for any reader that cannot see it (a screen reader, an AI reading the
+ * file): a short <title> and the pane's own description (deskAlt) as <desc>, right inside the root tag (shrinksSvg's
+ * window rule, added after, goes before them). Saved files only; the pane's picture keeps its own alt.
+ */
+export function titledSvg(svg: string, title: string, desc: string): string {
+  const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return svg.replace(/^<svg [^>]*>/, root => `${root}<title>${xml(title)}</title><desc>${xml(desc)}</desc>`)
+}
+
 /** The pinned ones, said as the chart holds them: "the newest ones, on its last 300 candles" (at most 200 pins a layer). */
 async function heldWords($: EngineInterface): Promise<string> {
   const held = (await seenChart($))?.candles.length ?? 0
@@ -1248,23 +1376,250 @@ async function heldWords($: EngineInterface): Promise<string> {
 }
 
 /**
- * A tool's line on what it pinned, said as the chart holds it. The pins go on the candles the chart holds while its
- * legend counts those in view, so the line says which ones and where to pick one: "21 of the 53 unseen trades are on
- * the chart (the newest ones, on its last 300 candles, layer "test"); pick one from Trades above the chart to see it up
- * close." The test's and history's own words come from their judging files, so they are said again here.
+ * A tool's line on what it pinned, said as the chart holds it. The test's and history's own words come from their
+ * judging files, so they are said again here. A test's line about its trades is taken out and `trades` (tradesSaid's
+ * one line) stands in its place, or at the end when the test said none (no trade on the chart); '' takes the line out
+ * and null leaves the text's trades line alone. Past cases (/lab-after, the Workshop) keep the word "cases" and say
+ * which ones are pinned: "40 of the 90 cases are pinned on the chart (the newest ones, on its last 300 candles, layer
+ * "cases")."
  */
-export function pinnedWords(text: string, which: string, hint: (n: number) => string): string {
-  return text
-    .replace(/^(\d+) of the (\d+) unseen trades pinned on the chart, the ones in view \(layer "(\w+)"\)\.$/m, (_l: string, a: string, b: string, layer: string) => `${a} of the ${b} unseen trades are on the chart (${which}, layer "${layer}")${hint(Number(a))}.`)
-    .replace(/^(\d+) unseen trades? pinned on the chart \(layer "(\w+)"\)\.$/m, (_l: string, a: string, layer: string) => `${a} unseen trade${a === '1' ? ' is' : 's are'} on the chart (layer "${layer}")${hint(Number(a))}.`)
+export function pinnedWords(text: string, which: string, trades: string | null = null): string {
+  const TRADES = /^(?:\d+ of the \d+ unseen trades pinned on the chart, the ones in view \(layer "\w+"\)\.|\d+ unseen trades? pinned on the chart \(layer "\w+"\)\.)$/m
+  let out = text
+  if (trades !== null) {
+    if (TRADES.test(out)) out = trades === '' ? out.replace(new RegExp(`\\n?${TRADES.source}`, 'm'), '') : out.replace(TRADES, () => trades)
+    else if (trades !== '') out = `${out}\n${trades}`
+  }
+  return out
     .replace(/^(\d+) of the (\d+) cases pinned on the chart, the ones in view \(layer "cases"\)\.$/m, (_l: string, a: string, b: string) => `${a} of the ${b} cases are pinned on the chart (${which}, layer "cases").`)
     .replace(/, the (\d+) in view pinned on the chart \(layer "cases"\)/, (_l: string, a: string) => `, the ${a} pinned on the chart (${which}, layer "cases")`)
 }
 
-/** pinnedWords for the chart now: the candles it holds, and where its trades are picked. */
-async function pinnedSaid($: EngineInterface, text: string): Promise<string> {
-  if (!/pinned on the chart/.test(text)) return text
-  return pinnedWords(text, await heldWords($), await tradesHint($))
+/** pinnedWords for the chart now: the candles it holds; `trades`, a test's own line about its trades (tradesSaid). */
+async function pinnedSaid($: EngineInterface, text: string, trades: string | null = null): Promise<string> {
+  if (trades === null && !/pinned on the chart/.test(text)) return text
+  return pinnedWords(text, await heldWords($), trades)
+}
+
+/** The engine's parts a read of older candles needs (hooks/reach.ts): the clock, Hyperliquid's candles, and the `reach` atom the pane redraws on. */
+function reachDeps($: EngineInterface): ReachRead {
+  return {
+    now: () => $.clock.now(),
+    read: (coin, interval, from, to) => post($, JSON.stringify({ type: 'candleSnapshot', req: { coin, interval, startTime: Math.max(0, Math.floor(from)), endTime: Math.floor(to) } })).then(parseCandles).catch(() => null),
+    onStatus: s => update($, reach, () => s),
+  }
+}
+
+/**
+ * Where a press's words go: a toast for the person's own press (the pane, the terminal), or `say`, the words a tool
+ * call collects for its reply (the member's AI pressed it, so its reply says why nothing changed).
+ */
+type Say = string[]
+function tell($: EngineInterface, say: Say | undefined, text: string): void {
+  if (say) say.push(text)
+  else $.ui.toast(text)
+}
+
+/** What makeEarlier, makeLater and makeNow (hooks/reach.ts) need of the engine: for the pane's chart bar and the terminal's keys alike. */
+function pageDeps($: EngineInterface, say?: Say): PageDeps {
+  return { ...reachDeps($), setPast: p => update($, past, () => p), toLive: () => toLive($), toast: text => tell($, say, text) }
+}
+
+/** What makePickTrade and makeStepTrade (hooks/testlist.ts) need of the engine: the pick, the place, the menu's page, the frame's zoom, and the way to another interval. */
+function tradeDeps($: EngineInterface, say?: Say): TradeDeps {
+  return {
+    ...reachDeps($),
+    setPicked: p => update($, picked, () => p),
+    setPast: p => update($, past, () => p),
+    setPage: page => update($, tradePage, () => page),
+    setFramePitch: pitch => update($, framePitch, () => pitch),
+    showChart: (coin, interval) => showChart($, coin, interval, false),
+    toast: text => tell($, say, text),
+  }
+}
+
+/**
+ * The chart as the person sees it, looked-back place and all: `view` holds the candles to draw and to work the
+ * indicators out on (the live chart's own, or a cut of the older candles kept this session), `win` says where the view
+ * ends in them (`back` candles right of it, 0 live), and `live` is the chart's own candles. One resolver for the pane,
+ * the terminal, a saved chart and chart_read (windowOf); it reads what is kept and never fetches. `n`: the most candles
+ * the surface shows at once. Null with no chart open.
+ */
+async function viewWindow($: EngineInterface, n?: number): Promise<{ view: ChartView; win: ChartWindow; live: ChartView } | null> {
+  const live = await seenChart($)
+  if (!live) return null
+  const at = await read($, replay)
+  const win = windowOf(live, at > 0 ? null : await read($, past), { replay: at, warm: candlesWanted(await read($, studies), live.interval) - CANDLES_WANTED, ...(n !== undefined ? { n } : {}) })
+  return { view: win.candles === live.candles ? live : { ...live, candles: win.candles as Candle[] }, win, live }
+}
+
+/** Whether the saved test lists were read back this session (once; a test's own list needs no read). */
+let areListsRead = false
+
+/**
+ * The test lists of earlier sessions, back in memory from their files, once a session: before the desk first needs a
+ * list (a chart opens, chart_read, a test). session.start may call restoreTestLists itself; this then finds them read.
+ */
+async function listsReady($: EngineInterface): Promise<void> {
+  if (areListsRead) return
+  areListsRead = true
+  const back = await restoreTestLists($).catch(() => [])
+  if (back.length > 0 && (await read($, testlists)) === null) await update($, testlists, () => back)
+}
+
+/**
+ * Whether a Lab layer for this coin and interval goes on the chart now, as pinLayer decides it: never a candle file's
+ * market (it has no chart), and never while bar replay holds another chart.
+ */
+async function pinsHere($: EngineInterface, coin: string, interval: string): Promise<boolean> {
+  if (fileMarkets.has(coin)) return false
+  const view = await read($, chart)
+  return !((await read($, replay)) > 0 && (view?.coin !== coin || view.interval !== interval))
+}
+
+/** Whether this coin's chart already has a layer of this name (a test's or the Swarm's trades a new run takes the place of). */
+async function hasLayer($: EngineInterface, coin: string, name: string): Promise<boolean> {
+  return ((await read($, layerList)) ?? []).some(l => l.coin === coin && l.name === name)
+}
+
+/**
+ * Keeps a run's full list of unseen trades (hooks/testlist.ts): in memory by coin and layer, and as a CSV in
+ * lab-charts/ beside the picture, its full path saved so a later session has it back. Says whether the coin had such a
+ * list before, and the file written ('' when it could not be).
+ */
+async function keepList($: EngineInterface, list: TestList, word: string): Promise<{ file: string; had: boolean }> {
+  await listsReady($)
+  const had = testListOf(list.coin, list.layer) !== null
+  const saved = await saveTestList($, list, word)
+  if (saved) await update($, testlists, () => saved.entries)
+  return { file: saved?.file ?? '', had }
+}
+
+/**
+ * Candles a page of a look back shows at the member's own zoom, as the pane last drew it (the desktop's picture or the
+ * terminal's columns): a test's jump and a timeframe switch frame a trade for that many, as a pick from Trades does.
+ * Null before a pane drew a chart this session (FRAME_DEFAULT then).
+ */
+let paneCount: number | null = null
+
+/**
+ * The chart bar as the pane last drew it, for the chart tool's view and trade fields: the very press, zoom steps and
+ * Trades ask a button there passes (the desktop's bar, or the terminal's keys). `stamp` says which chart it was drawn
+ * for (barStamp); a tool uses it only while the chart is still that one, else the counts below. Null before a pane drew
+ * a chart, and once the pane closes.
+ */
+type BarLast = {
+  stamp: string
+  surface: 'desktop' | 'terminal'
+  press: PagePress
+  /** The desktop's − and +; null in the terminal, which has none. */
+  zoom: ZoomSteps | null
+  /** For −: whether the step out draws more candles than now. */
+  showsMore?: (outTo: number) => boolean
+  /** A Trades pick or a trade step as the surface asks it. */
+  trade: () => TradeAsk
+  /** A chart whose trades have no list (a 1.5.4 layer): candles back from the newest that put a trade where the surface frames it. */
+  heldBack: (m: HeldTrade) => number
+}
+let barLast: BarLast | null = null
+
+/** Which chart the pane's bar counts were drawn for: the coin, interval, place, pick, zoom and indicators. */
+async function barStamp($: EngineInterface): Promise<string> {
+  const view = await read($, chart)
+  const p = await read($, past)
+  const pick = await read($, picked)
+  return [view?.coin, view?.interval, p?.end ?? '-', pick?.key ?? '-', await read($, deskZoom), await read($, framePitch), ((await read($, studies)) ?? []).join(',')].join('|')
+}
+
+/**
+ * The chart bar's press for a tool: the pane's own when it drew this very chart (barLast), else one built from the
+ * place looked back to and the candles a pane last showed (paneCount, else FRAME_DEFAULT), a page two thirds of them.
+ */
+async function barPress($: EngineInterface): Promise<{ press: PagePress; bar: BarLast | null } | null> {
+  const seen = await viewWindow($)
+  if (!seen) return null
+  const bar = barLast && barLast.stamp === (await barStamp($)) ? barLast : null
+  if (bar) return { press: { ...bar.press, live: seen.live.candles }, bar }
+  const n = Math.max(1, paneCount ?? FRAME_DEFAULT)
+  return { press: { coin: seen.live.coin, interval: seen.live.interval, live: seen.live.candles, end: seen.win.end, n, page: Math.max(1, Math.round((n * 2) / 3)) }, bar: null }
+}
+
+/**
+ * Moves the chart to one trade of a list, picked: the place that frames it among the candles at hand (the live chart's
+ * and the older ones kept, which a test's own read has just topped up). False when the chart is not this coin's on
+ * this interval, in practice, or when the trade is older than the candles at hand: a read of older ones is then started
+ * and not waited for (a typed /lab-test must answer soon), and a pick from Trades finds it.
+ */
+async function jumpToTrade($: EngineInterface, list: TestList, row: TestRow, interval: string): Promise<boolean> {
+  const view = await read($, chart)
+  if (!view || view.coin !== list.coin || view.interval !== interval || view.candles.length === 0 || (await read($, replay)) > 0) return false
+  const all = reachAll(view.coin, interval, view.candles)
+  const drawn = rowDrawn(list, row, all)
+  if (!drawn) {
+    if (reachNeedsFill(view.coin, interval, view.candles)) void fillReach(reachDeps($), view.coin, interval, view.candles).catch(() => undefined)
+    return false
+  }
+  const end = frameEnd(all, drawn[0], drawn[1], paneCount ?? FRAME_DEFAULT)
+  await update($, tradePage, () => 0)
+  await update($, framePitch, () => 0)
+  await update($, picked, (): PickedTrade => ({ coin: list.coin, interval, key: rowKey(row), layer: list.layer }))
+  await update($, past, () => (end === null ? null : { coin: list.coin, interval, end }))
+  return true
+}
+
+/**
+ * After a test or the Swarm pinned its trades: keeps the full list, moves the chart to the newest trade when none are
+ * on the live chart (never in practice, nor on a candle file), and gives the one line said about it (tradesSaid) with
+ * the list's file. `on`: pins on the candles the chart holds; `tested`: the candles the run read, Hyperliquid's own
+ * unless `isDeep`, which top up the older candles kept for looking back, for free.
+ */
+async function tradesKept($: EngineInterface, o: { coin: string; interval: string; layer: 'test' | 'swarm'; rows: TestRow[]; on: number; tested: readonly Candle[]; isDeep: boolean; ink: string; at: number; who?: string; hadLayer: boolean }): Promise<{ line: string; file: string }> {
+  if (o.rows.length === 0) return { line: '', file: '' }
+  const hadLayer = o.hadLayer
+  // The list is the layer's own that was just pinned: it keeps that layer's time (as keepDrop does for the drop range).
+  const pinned = ((await read($, layerList)) ?? []).find(l => l.coin === o.coin && l.name === o.layer)
+  const list: TestList = { coin: o.coin, layer: o.layer, interval: o.interval, rows: o.rows, at: o.at, ink: o.ink, ...(pinned ? { layerAt: pinned.at } : {}) }
+  const kept = await keepList($, list, cmdOf(o.coin))
+  // A new list opens on its newest trades, whatever page the last one was left on: a trade picked from the list it
+  // takes the place of is no longer picked, and neither is the coin's other list (the menu shows the newest run, the
+  // one the reply speaks of).
+  await update($, tradePage, () => 0)
+  const pick = await read($, picked)
+  if (pick && pick.coin === o.coin && (pick.key === '' || ((pick.layer ?? o.layer) === o.layer && !o.rows.some(r => rowKey(r) === pick.key)))) {
+    await update($, picked, () => null)
+    await update($, framePitch, () => 0)
+  }
+  const isReplay = await replayIsOn($)
+  // The run's own read is every closed candle Hyperliquid has for this chart: kept for looking back (never Binance's;
+  // in practice the read stops at the replay point, so it is not the whole run).
+  if (!o.isDeep) seedReach(o.coin, o.interval, o.tested.map(c => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v })), await $.clock.now(), !isReplay)
+  const newest = o.rows[o.rows.length - 1] as TestRow
+  // The chart moves only where a pane can look back and come back (the desktop's bar, the terminal's keys): anywhere
+  // else the live chart is all there is to see, so the chart and chart_read stay on it.
+  const where = await tradesHint($)
+  const jumped = o.on === 0 && !isReplay && where !== 'none' ? await jumpToTrade($, testListOf(o.coin, o.layer) ?? list, newest, o.interval) : false
+  if (o.on === 0 && isReplay) return { line: '', file: kept.file }
+  const line = tradesSaid({
+    on: o.on,
+    total: o.rows.length,
+    ...(o.who ? { who: o.who } : {}),
+    ...(o.on > 0 ? { oldest: (o.rows[Math.max(0, o.rows.length - o.on)] as TestRow).t } : {}),
+    newest: newest.t,
+    isDaily: /[dwM]$/.test(o.interval),
+    where,
+    jumped,
+    isDeep: o.isDeep,
+    replaced: kept.had ? 'list' : hadLayer ? 'layer' : null,
+    name: nameOf(o.coin),
+    run: o.layer === 'swarm' ? 'Swarm run' : 'test',
+  })
+  return { line, file: kept.file }
+}
+
+/** A run's trades as the rows of its list: each with its prices and how it closed, numbered from the oldest (as tradeLayer numbers them). */
+function tradeRows(trades: readonly Trade[], candles: readonly Candle[], spec: TestSpec): TestRow[] {
+  const how = closedBy(spec, candles)
+  return rowsFrom(trades, candles, spec.side, k => how(trades[k] as Trade), spec.stop, spec.take)
 }
 
 /**
@@ -1306,7 +1661,7 @@ async function replayAway($: EngineInterface, coin: string | null, interval: str
   const at = await read($, replay)
   const view = await read($, chart)
   if (at <= 0 || !view || (view.coin === coin && view.interval === interval)) return null
-  return `Bar replay is on (${nameOf(view.coin)} ${view.interval}), so this reads only up to ${utcText(closedAt(at, view.interval))} UTC and pins nothing.\nNext: /${CHART_COMMAND} replay off, then the same ask reads up to now.`
+  return `Practice (Replay) is on (${nameOf(view.coin)} ${view.interval}), so this reads only up to ${utcText(closedAt(at, view.interval))} UTC and pins nothing.\nNext: /${CHART_COMMAND} practice off, then the same ask reads up to now.`
 }
 
 async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unknown; interval?: unknown; ahead?: unknown; mark?: unknown; deep?: unknown; file?: unknown }): Promise<string> {
@@ -1344,7 +1699,7 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
     const more =
       interval === '1m'
         ? cut
-          ? `Next: /${CHART_COMMAND} replay off, then the same ask reads up to now.`
+          ? `Next: /${CHART_COMMAND} practice off, then the same ask reads up to now.`
           : 'Next: the same ask in an hour, once more 1m candles have closed.'
         : `Next: /${AFTER_COMMAND} ${cmdOf(coin)} ${cond.said} on ${SHORTER[interval] ?? '1h'}${deep ? ' deep' : ''}`
     return `History: ${nameOf(coin)} ${interval} has only ${read.length} closed candles so far, too few to ask (50 needed).\n${more}`
@@ -1406,7 +1761,7 @@ async function runLike($: EngineInterface, input: { coin?: unknown; interval?: u
   const candles = await historyCandles($, coin, interval)
   if (!candles) return `Could not read ${nameOf(coin)} ${interval} history from Hyperliquid just now; try again in a minute.`
   const away = await replayAway($, coin, interval)
-  if (candles.length < window * 3 + ahead) return `Moments like now: ${nameOf(coin)} ${interval} has only ${candles.length} closed candles so far, too few to compare shapes (${window * 3 + ahead} needed).${away ? `\n${away}` : ` Next: a shorter interval has more candles, e.g. /lab-like ${cmdOf(coin)} ${SHORTER[interval] ?? '1h'}.`}`
+  if (candles.length < window * 3 + ahead) return `Moments like now: ${nameOf(coin)} ${interval} has only ${candles.length} closed candles so far, too few to compare shapes (${window * 3 + ahead} needed).${away ? `\n${away}` : ` Next: a shorter timeframe has more candles, e.g. /lab-like ${cmdOf(coin)} ${SHORTER[interval] ?? '1h'}.`}`
   const like = likeNow(candles, window, ahead)
   let onChart = 0
   if (input.mark !== false && like.matches.length > 0) {
@@ -1999,7 +2354,7 @@ function cmdWordOf(m: Market | null, typed: string): string {
   return everydayWord(w) && !acrossWord(typed) ? w.toUpperCase() : w
 }
 
-async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; fee?: unknown; stop?: unknown; take?: unknown; coin?: unknown; coins?: unknown; interval?: unknown; mark?: unknown; deep?: unknown; file?: unknown; isDeepRefused?: boolean; ran?: { is: boolean } }): Promise<string> {
+async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; fee?: unknown; stop?: unknown; take?: unknown; coin?: unknown; coins?: unknown; interval?: unknown; mark?: unknown; deep?: unknown; file?: unknown; isDeepRefused?: boolean; ran?: { is: boolean }; ended?: { text: string } }): Promise<string> {
   // A rule that names its coin or market with no coin given ("... hold 1 on Gold 1h", as the desk's own "ask Claude"
   // lines say it, or "gold rsi < 30 ..."): that one is tested, as the typed /lab-test takes it.
   const isCoinGiven = typeof input.coin === 'string' && input.coin.trim() !== ''
@@ -2050,7 +2405,10 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
       asked.unshift(slot)
     }
   }
-  if (asked.length >= 2) return runAcross($, spec, input, asked, deep, feeAsked)
+  if (asked.length >= 2) {
+    if (input.ended && input.ended.text === '') input.ended.text = await practiceOffForTest($)
+    return runAcross($, spec, input, asked, deep, feeAsked)
+  }
   // "across" with one coin is that coin's own test, a market's too.
   if (asked.length === 1 && !file) {
     if (coinTyped && !sameCoin(coinTyped, asked[0] ?? '')) {
@@ -2090,23 +2448,38 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
       : `${said}, so the test went to Hyperliquid's own candles instead, and it could not run there either:\n${again}`
   }
   if ('error' in got) return historyError(got)
-  const candles = got
+  let candles = got
   const away = fileName ? null : await replayAway($, coin, interval)
   // What this rule needs: 200 at least, more when its averages take longer to settle.
   const need = Math.max(200, candlesNeeded(specWarmup(spec), 1))
-  if (candles.length < 200) return fileName ? `Test: ${fileName} has only ${candles.length} closed candles, too few for seen and unseen parts (${need} needed). Next: a longer export, or a shorter interval's.` : `Test: ${name} ${interval} has only ${candles.length} closed candles so far, too few for seen and unseen parts (${need} needed).${away ? `\n${away}` : ` Next: a shorter interval has more candles, e.g. on ${SHORTER[interval] ?? '1h'}.`}`
+  if (candles.length < 200) return fileName ? `Test: ${fileName} has only ${candles.length} closed candles, too few for seen and unseen parts (${need} needed). Next: a longer export, or a shorter timeframe's.` : `Test: ${name} ${interval} has only ${candles.length} closed candles so far, too few for seen and unseen parts (${need} needed).${away ? `\n${away}` : ` Next: a shorter timeframe has more candles, e.g. on ${SHORTER[interval] ?? '1h'}.`}`
   // Averages still settling where the unseen part starts: one plain line, nothing run, no try counted.
   if (!seenFits(specWarmup(spec), candles.length, 1)) return `${noDeepOn(coin, testText(honestTest(spec, { enter: String(input.enter) }, candles, [], 0, { venue: fileName ? `your file ${fileName}` : deep ? 'Binance' : 'Hyperliquid' }), fileName ? coin : name, interval, 0), input.isDeepRefused === true)}\nNothing ran, so no try is counted.${away ? `\n${away}` : ''}`
-  const read = await labFunding($, coin, Math.max((candles[0] as Candle).t, deep ? 0 : (await $.clock.now()) - 3 * 365 * 86_400_000), deep)
+  const fundFrom = Math.max((candles[0] as Candle).t, deep ? 0 : (await $.clock.now()) - 3 * 365 * 86_400_000)
+  let read = await labFunding($, coin, fundFrom, deep)
   // Funding that stopped partway would count its latest hours as none and judge the unseen part on part of its costs:
   // held, as across coins holds it, before any try is counted or anything pinned.
   if (!read.isComplete) return fundingHeld('Test', deep ? 'Binance' : 'Hyperliquid', name, 'no try is counted')
+  // The tour's test in practice (the typed test and the test tool pass `ended`): the test runs now, so practice ends
+  // here, its score said, and the candles and funding are read again live (the copies just read, without the replay
+  // cut). A test that could not run (its words, the history or the funding) left practice on.
+  if (input.ended && input.ended.text === '') {
+    input.ended.text = await practiceOffForTest($)
+    if (input.ended.text !== '') {
+      const live = await labHistory($, coin, interval, deep)
+      if ('error' in live) return historyError(live)
+      read = await labFunding($, coin, fundFrom, deep)
+      if (!read.isComplete) return fundingHeld('Test', deep ? 'Binance' : 'Hyperliquid', name, 'no try is counted')
+      candles = live
+    }
+  }
   const where = `${coin} ${interval}`
   // The same, as said to the member: a market by its plain name.
   const said = `${name} ${interval}`
   // From here the test runs: a deep test Binance refused says so (see above).
   if (input.ran) input.ran.is = true
   const tries = await countTry($, where, specKey(spec))
+  await testDone($, said, testWordsOf(input), where)
   const led = await ledgerOthers($, where, specKey(spec), (candles[cutIndex(spec, candles.length)] as Candle).t)
   const all = [spec, ...led.others]
   const usesFunding = all.some(x => x.enter.usesFunding || x.exit?.usesFunding === true)
@@ -2121,9 +2494,22 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   if (led.older > 0) notes.push(`${led.older} earlier ${led.older === 1 ? 'try' : 'tries'} on ${said} could not be run again, so the luck check leaves ${led.older === 1 ? 'it' : 'them'} out and is a little kinder than it should be.`)
   const fundLine = notes.filter(x => x !== '').join('\n')
   let onChart = 0
+  // The one line about the trades and the chart, and the full list's file (none when nothing was pinned here).
+  let kept: { line: string; file: string } | null = null
+  const ranAt = await $.clock.now()
+  // How deep the drop could have been in another order (from 30 unseen trades on): one line after the unseen part.
+  const drop = tradesDrop(result.unseen.trades)
   if (input.mark !== false && result.unseen.n > 0) {
+    const isPinned = await pinsHere($, coin, interval)
+    const hadLayer = await hasLayer($, coin, 'test')
+    const since = await $.clock.now()
     onChart = await pinLayer($, coin, interval, 'test', tradeLayer(result.unseen.trades, tested, spec, '#8bc34a'))
+    await keepDrop($, coin, interval, drop, since)
+    if (isPinned) kept = await tradesKept($, { coin, interval, layer: 'test', rows: tradeRows(result.unseen.trades, tested, spec), on: onChart, tested, isDeep: deep, ink: '#8bc34a', at: ranAt, hadLayer })
   }
+  // A run that left the chart as it was (mark: false, practice on another chart, a candle file) still writes its list,
+  // as a file only: the chart's own list and Trades menu stay the last pinned run's.
+  if (!kept && result.unseen.n > 0) kept = { line: '', file: await writeListFile($, { coin, layer: 'test', interval, rows: tradeRows(result.unseen.trades, tested, spec), at: ranAt }, fileName ? coin : cmdOf(coin)) }
   const d = deep ? ' deep' : ''
   const own = extrasOfSpecs([spec])
   const ownMissed = extra.missed.filter(m => (own.oi && m.startsWith('open interest')) || (own.dvol && m.startsWith('DVOL')) || (own.vix && m.startsWith('VIX')))
@@ -2156,31 +2542,68 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
     // A candle file: no "deep", no other coins to name; the fairest check is the same rule on another market's file.
     const fileNext =
       result.unseen.n < MIN_UNSEEN
-        ? 'Next: a looser entry, or a longer or shorter-interval export, gives more unseen trades (each change counts as a try).'
+        ? 'Next: a looser entry, or a longer or shorter-timeframe export, gives more unseen trades (each change counts as a try).'
         : held
           ? `Next: the fairest check is another market: export one and run the same test on its file (each market counts as a try there).`
           : `Next: ask Claude "find me something different on ${fileName}" and it writes a swarm of new rules (each counts as a try).`
-    const text = testText(result, coin, interval, onChart)
+    const text = withDropLine(testText(result, coin, interval, onChart), drop)
       .replace(/, a shorter interval or "deep" for years of candles gives more\./, ' or a longer export gives more.')
       .replace(', funding not counted (no history)', ', no funding (a candle file)')
       .replace(/, funding [+-]?0\.00% \(summed over trades\)/, ' (summed over trades)')
-    const picture = await testPicture($, result, tested, coin, coin, interval)
-    return `${text}\n${fundLine ? `${fundLine}\n` : ''}${picture}${fileNext}\n${fileSources(fileName, used)}`
+    const picture = await testPicture($, result, tested, coin, coin, interval, ranAt)
+    return `${text}\n${fundLine ? `${fundLine}\n` : ''}${picture}${kept && kept.file !== '' ? `Test trades: ${kept.file} (every unseen trade, one row each).\n` : ''}${fileNext}\n${fileSources(fileName, used)}`
   }
   // On a market the luck line's next step is a new market, as its Next line says.
-  const firstSaid = await pinnedSaid($, feeSaid(testText(result, name, interval, onChart), pick, coin))
+  const firstSaid = await pinnedSaid($, feeSaid(withDropLine(testText(result, name, interval, onChart), drop), pick, coin), kept && kept.line !== '' ? kept.line : onChart > 0 ? null : '')
   const headSaid = isMkt ? firstSaid.replace('the next step is a new coin or a later stretch', 'the next step is a new market or a later stretch') : firstSaid
-  const picture = await testPicture($, result, tested, name, cmdOf(coin), interval)
-  return `${noDeepOn(coin, headSaid, input.isDeepRefused === true)}\n${fundLine ? `${fundLine}\n` : ''}${picture}${away ?? next}\n${sourcesLine(deep, used)}`
+  const picture = await testPicture($, result, tested, name, cmdOf(coin), interval, ranAt)
+  // Every unseen trade, one row each, beside the picture: for the member's AI to read or build on.
+  const listLine = kept && kept.file !== '' ? `Test trades: ${kept.file} (every unseen trade, one row each).\n` : ''
+  return `${noDeepOn(coin, headSaid, input.isDeepRefused === true)}\n${fundLine ? `${fundLine}\n` : ''}${picture}${listLine}${away ?? next}\n${sourcesLine(deep, used)}`
+}
+
+/** A test's reply with the drop range line (drawdown_mc) right after its unseen part; as it was without one (under 30 trades). */
+function withDropLine(text: string, drop: DropRange | null): string {
+  if (!drop) return text
+  const lines = text.split('\n')
+  const at = lines.findIndex(x => x.startsWith('Unseen (last 30%'))
+  if (at < 0) return text
+  lines.splice(at + 1, 0, dropLine(drop))
+  return lines.join('\n')
+}
+
+/**
+ * Each coin's last test drop range (drawdown_mc), kept for this session with the time its "test" layer was pinned:
+ * chart_read says it while that layer is on the chart. Lost on a restart (the layer is kept; the line comes back with
+ * the next test).
+ */
+const testDrops = new Map<string, { interval: string; at: number; drop: DropRange }>()
+
+/** After a test pinned its trades (its "test" layer made at `since` or later): keep its drop range, or forget an older one. */
+async function keepDrop($: EngineInterface, coin: string, interval: string, drop: DropRange | null, since: number): Promise<void> {
+  const layer = ((await read($, layerList)) ?? []).find(l => l.coin === coin && l.name === 'test')
+  if (!layer || layer.at < since) return
+  if (drop) testDrops.set(coin, { interval, at: layer.at, drop })
+  else testDrops.delete(coin)
+}
+
+/** For chart_read: the last test's drop range on the chart's coin, while its trades are on the chart. None in bar replay, where its trades run past the point. */
+function dropReadLine(coin: string, layers: readonly Layer[], isReplay: boolean): string {
+  const kept = testDrops.get(coin)
+  const layer = layers.find(l => l.coin === coin && l.name === 'test')
+  if (isReplay || !kept || !layer || layer.at !== kept.at) return ''
+  const draws = String(kept.drop.draws).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `Drop range of the last test on ${nameOf(coin)} ${kept.interval} (its ${kept.drop.n} unseen trades reshuffled ${draws} times, the middle 90%): ${dropLine(kept.drop)}`
 }
 
 /**
  * The test as one picture in lab-charts/ (the answer, the two big numbers, the running total, the last trades), in the
  * desk's theme and colours: the line naming it, ending in a new line, or nothing when it could not be written.
  */
-async function testPicture($: EngineInterface, result: TestResult, candles: readonly Candle[], name: string, word: string, interval: string): Promise<string> {
+async function testPicture($: EngineInterface, result: TestResult, candles: readonly Candle[], name: string, word: string, interval: string, ranAt?: number): Promise<string> {
   if (result.needs) return ''
-  const now = await $.clock.now()
+  // The time in its name is the run's, so the trades list beside it (hooks/testlist.ts) shares its stem.
+  const now = ranAt ?? (await $.clock.now())
   const at = new Date(now).toISOString().slice(0, 16).replace('T', '_').replace(':', '')
   const file = `lab-charts/${word.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${interval}_test_${at}.svg`
   try {
@@ -2284,7 +2707,7 @@ async function runAcross($: EngineInterface, spec: TestSpec, input: { enter?: un
     : isNoRowElsewhere && isWaiting && names.length > 0
       ? `Next: in a minute, /${TEST_COMMAND} ${words} across ${names.join(' ')} on ${interval}${deepTail}.`
       : isNoRowElsewhere && isTooFew && names.length >= 2 && interval !== '1m'
-        ? `Next: a shorter interval has more candles: /${TEST_COMMAND} ${words} across ${names.join(' ')} on ${SHORTER[interval] ?? '1h'}${deepTail}.`
+        ? `Next: a shorter timeframe has more candles: /${TEST_COMMAND} ${words} across ${names.join(' ')} on ${SHORTER[interval] ?? '1h'}${deepTail}.`
         : isNoRowElsewhere
           ? `Next: /${TEST_COMMAND} ${words} across BTC ETH SOL on ${interval}${deepTail}.`
           : isMarketChart
@@ -2371,6 +2794,7 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
       }
       const where = `${coin} ${interval}`
       const tries = await countTry($, where, specKey(s))
+      await testDone($, `${name} ${interval}`, testWordsOf(raw), where)
       const led = await ledgerOthers($, where, specKey(s), cutT)
       const all = [s, ...led.others]
       const usesFunding = all.some(x => x.enter.usesFunding || x.exit?.usesFunding === true)
@@ -2455,7 +2879,7 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
     if (specs.length >= SWARM_MAX) over.push(r.w)
     else specs.push(r.spec)
   }
-  const away = elsewhere.length > 0 ? `On another interval than ${interval}, left out: ${elsewhere.slice(0, 5).map(r => r.w).join(' · ')}${elsewhere.length > 5 ? ` and ${elsewhere.length - 5} more` : ''}.` : ''
+  const away = elsewhere.length > 0 ? `On another timeframe than ${interval}, left out: ${elsewhere.slice(0, 5).map(r => r.w).join(' · ')}${elsewhere.length > 5 ? ` and ${elsewhere.length - 5} more` : ''}.` : ''
   const fileNote = noFile.length > 0 ? `Left out on ${fileName ?? name} (${fileName ? "funding and open interest are a crypto perp's" : 'open interest words are for crypto coins'}): ${noFile.slice(0, 3).map(r => r.w).join(' · ')}${noFile.length > 3 ? ` and ${noFile.length - 3} more` : ''}.` : ''
   if (fileName && specs.length < SWARM_MIN) return `Swarm: only ${specs.length} rule${specs.length === 1 ? '' : 's'} to run on ${fileName}, ${SWARM_MIN} needed. ${[away, fileNote].filter(x => x !== '').join(' ')}`.trim() + `\nNext: rules on price and indicators (vix works on any market), all on ${interval}.`
   if (specs.length < SWARM_MIN) return `Swarm: only ${specs.length} rule${specs.length === 1 ? '' : 's'} on ${name} ${interval}, ${SWARM_MIN} needed. ${[away, fileNote].filter(x => x !== '').join(' ')}\nNext: ${fileNote !== '' && elsewhere.length === 0 ? `rules on price and indicators (funding, dvol and vix work on ${name} too), all on ${interval}.` : `one swarm per interval, e.g. /${SWARM_COMMAND} ${cmdOf(coin)} ${elsewhere[0]?.iv ?? interval}: then the rules for it.`}`
@@ -2465,20 +2889,19 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
   const found = new Set(deep || fileName ? [] : specs.filter(s => all.some(r => r.spec === s && !r.given)).map(specKey))
   const core = await swarmCore($, specs, coin, interval, deep, found)
   const replayLine = fileName ? null : await replayAway($, coin, interval)
-  if ('error' in core) return fileName ? core.error.replace(`${coin} ${interval}`, fileName).replace(/Next: a shorter interval.*$/, 'Next: a longer export, or one on a shorter interval.') : replayLine && /too few/.test(core.error) ? core.error.replace(/ Next: .*$/, `\n${replayLine}`) : core.error
+  if ('error' in core) return fileName ? core.error.replace(`${coin} ${interval}`, fileName).replace(/Next: a shorter (?:interval|timeframe).*$/, 'Next: a longer export, or one on a shorter timeframe.') : replayLine && /too few/.test(core.error) ? core.error.replace(/ Next: .*$/, `\n${replayLine}`) : core.error
   const { result, used } = core
   const notes = [away, fileNote, overNote, acrossNote, ...core.notes].filter(x => x !== '')
   const best = result.rows.filter(r => r.unseen).sort((a, b) => b.t - a.t)[0]
   let pinned = ''
   if (best?.unseen && best.unseen.n > 0 && input.mark !== false) {
     const trades = best.unseen.trades
+    const ranAt = await $.clock.now()
+    const isPinned = await pinsHere($, coin, interval)
+    const hadLayer = await hasLayer($, coin, 'swarm')
     const n = await pinLayer($, coin, interval, 'swarm', tradeLayer(trades, core.candles, best.spec, '#e040fb'))
-    // Said as the chart holds them; its legend counts those in view (see pinnedSaid).
-    if (n > 0)
-      pinned =
-        n < trades.length
-          ? `${n} of the strongest rule's ${trades.length} unseen trades are on the chart (${await heldWords($)}, layer "swarm")${(await tradesHint($))(n)}.`
-          : `The strongest rule's ${n} unseen trade${n === 1 ? ' is' : 's are'} on the chart (layer "swarm")${(await tradesHint($))(n)}.`
+    // The same one line as a test's (tradesSaid), with the full list kept and the chart moved when none are on it.
+    if (isPinned) pinned = (await tradesKept($, { coin, interval, layer: 'swarm', rows: tradeRows(trades, core.candles, best.spec), on: n, tested: core.candles, isDeep: deep, ink: '#e040fb', at: ranAt, who: "the strongest rule's", hadLayer })).line
   }
   const d = deep ? ' deep' : ''
   // No "deep" in the hints on a market: Binance has none.
@@ -2498,9 +2921,9 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
       ? `Next: ask Claude for a swarm of a different kind (${kinds})${noDeep ? '' : ', with "deep" for years of candles'}; the unseen part said no to the strongest, so it is crossed off.`
       : result.rows.length === 0
       // No rule could run (each one's averages need more candles than were read): more trades would not help.
-      ? `Next: ${noDeep || interval === '1w' ? 'shorter averages or a shorter interval' : 'shorter averages, or "deep" for years of candles'}, so each rule's averages can settle in the candles read.`
+      ? `Next: ${noDeep || interval === '1w' ? 'shorter averages or a shorter timeframe' : 'shorter averages, or "deep" for years of candles'}, so each rule's averages can settle in the candles read.`
       : result.few === result.rows.length
-      ? `Next: looser entries or a shorter interval${noDeep ? '' : ', or "deep" for years of candles'}, so the rules get ${MIN_SCORED}+ trades to judge.`
+      ? `Next: looser entries or a shorter timeframe${noDeep ? '' : ', or "deep" for years of candles'}, so the rules get ${MIN_SCORED}+ trades to judge.`
       : `Next: ask Claude for a swarm of a different kind (${kinds})${noDeep ? '' : ', with "deep" for years of candles'}; every rule tried raises the bar a little, which is the point.`
   if (fileName) {
     // A candle file: no "deep" and no other coins to name; another market's file is the fairest check.
@@ -2542,7 +2965,7 @@ function rowsWorded(text: string, pairs: readonly (readonly [string, string])[])
 async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: string, interval: string, deep: boolean, found: ReadonlySet<string> = new Set()): Promise<{ result: SwarmResult; candles: Candle[]; funding: Funding[]; used: { oi: boolean; dvol: boolean; vix: boolean }; notes: string[] } | { error: string }> {
   const got = await labHistory($, coin, interval, deep)
   if ('error' in got) return { error: historyError(got) }
-  if (got.length < 300) return { error: `Swarm: ${nameOf(coin)} ${interval} has only ${got.length} closed candles, too few to search (300 needed). Next: a shorter interval${deep || isMarket(coin) ? '' : ', or "deep" for years of Binance candles'}.` }
+  if (got.length < 300) return { error: `Swarm: ${nameOf(coin)} ${interval} has only ${got.length} closed candles, too few to search (300 needed). Next: a shorter timeframe${deep || isMarket(coin) ? '' : ', or "deep" for years of Binance candles'}.` }
   const read = await labFunding($, coin, Math.max((got[0] as Candle).t, deep ? 0 : (await $.clock.now()) - 3 * 365 * 86_400_000), deep)
   // Funding that stopped partway: held before any rule runs or counts, as a test holds it.
   if (!read.isComplete) return { error: fundingHeld('Swarm', deep ? 'Binance' : 'Hyperliquid', nameOf(coin), 'no rule counts as a try') }
@@ -2555,9 +2978,10 @@ async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: s
     result = runSwarm(specs, extra.candles, read.rows, undefined, await ledgerPrior($, where))
   } catch (err) {
     // A safety net: nothing is counted, and the person gets a plain line instead of a raw error.
-    return { error: `Swarm: the rules could not be run on ${nameOf(coin)} ${interval} (${err instanceof Error ? err.message : String(err)}); nothing was counted. Next: fewer or simpler rules, or a shorter interval for more candles.` }
+    return { error: `Swarm: the rules could not be run on ${nameOf(coin)} ${interval} (${err instanceof Error ? err.message : String(err)}); nothing was counted. Next: fewer or simpler rules, or a shorter timeframe for more candles.` }
   }
   await countTries($, where, result.rows.map(r => specKey(r.spec)))
+  await testDone($, `${nameOf(coin)} ${interval}`, `${specs.length} ${specs.length === 1 ? 'rule' : 'rules'} at once (the Swarm)`, where)
   const isKept = await ledgerAdd($, where, result.rows.map(r => ({ spec: r.spec, sawUnseen: r.unseen !== undefined, s: result.cutT, found: found.has(specKey(r.spec)) })))
   const notes = [usesFunding ? fundingNote(extra.candles, read.isComplete, deep ? 'Binance' : 'Hyperliquid') : '', extra.note, isKept ? '' : fullNote(where)].filter(x => x !== '')
   return { result, candles: extra.candles, funding: read.rows, used, notes }
@@ -2568,7 +2992,7 @@ async function calmly(what: string, run: Promise<string>): Promise<string> {
   try {
     return await run
   } catch (err) {
-    return `${what} stopped on an error it did not expect (${err instanceof Error ? err.message : String(err)}). Next: try it again, or a shorter interval.`
+    return `${what} stopped on an error it did not expect (${err instanceof Error ? err.message : String(err)}). Next: try it again, or a shorter timeframe.`
   }
 }
 
@@ -2632,7 +3056,7 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
     // A count or a time typed is said back, so the Next line starts where asked; anything else, plain replay.
     const asked = where.trim().replace(/\s+/g, ' ')
     const isWhere = /^\d+$/.test(asked) || (asked !== '' && Number.isFinite(Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(asked) ? asked : asked.replace(' ', 'T') + 'Z')))
-    return `Open a chart first. Next: /${CHART_COMMAND} BTC 1h, then /${CHART_COMMAND} replay${isWhere ? ` ${asked}` : ''}.`
+    return `Open a chart first. Next: /${CHART_COMMAND} BTC 1h, then /${CHART_COMMAND} practice${isWhere ? ` ${asked}` : ''}.`
   }
   if (view.candles.length < 30) return 'Practice needs at least 30 candles on the chart. Wait a moment for them to load, or pick a shorter timeframe.'
   const c = view.candles
@@ -2641,7 +3065,7 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
   if (/^\d+$/.test(w)) i = c.length - 1 - Number(w)
   else if (w !== '') {
     const t = Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(w) ? w : w.replace(' ', 'T') + 'Z')
-    if (!Number.isFinite(t)) return `Replay from where? /${CHART_COMMAND} replay (100 candles back), replay 50, or replay 2026-11-20 08:00 (UTC).`
+    if (!Number.isFinite(t)) return `Practice (Replay) from where? /${CHART_COMMAND} practice (100 candles back), practice 50, or practice 2026-11-20 08:00 (UTC).`
     i = c.findLastIndex(k => k.t <= t)
   }
   i = Math.max(20, Math.min(c.length - 2, i))
@@ -2652,17 +3076,17 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
   await update($, cursor, () => 0)
   await toLive($)
   await showStatus($)
-  return `Bar replay from the ${utcText(at)} candle; it is ${utcText(closedAt(at, view.interval))} UTC: ${c.length - 1 - i} later ${candleWord(c.length - 1 - i)} hidden. In the pane, guess Higher or Lower for the next candle (it keeps score), or press Next candle to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live or /${CHART_COMMAND} replay off ends it.`
+  return `Practice (Replay) from the ${utcText(at)} candle; it is ${utcText(closedAt(at, view.interval))} UTC: ${c.length - 1 - i} later ${candleWord(c.length - 1 - i)} hidden. Guess Higher or Lower for the next candle, in the pane or by saying it here (it keeps score), or press Next candle to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live or /${CHART_COMMAND} practice off ends it.`
 }
 
 /**
  * Walks bar replay `n` candles forward (back when negative); reaching the live candle turns replay off. A walk
  * without a guess keeps the score but drops the last result, which was about another candle.
  */
-async function stepReplay($: EngineInterface, n: number, keepResult = false): Promise<string> {
+async function stepReplay($: EngineInterface, n: number, keepResult = false, say?: Say): Promise<string> {
   const view = await read($, chart)
   const at = await read($, replay)
-  if (!view || at <= 0) return `Replay is off. /${CHART_COMMAND} replay starts it.`
+  if (!view || at <= 0) return `Practice (Replay) is off. /${CHART_COMMAND} practice starts it.`
   if (!keepResult) await update($, practice, s => (s && s.last ? { ...s, last: null, isBest: false } : s))
   const c = view.candles
   const i = Math.max(1, Math.min(c.length - 1, c.findLastIndex(k => k.t <= at) + n))
@@ -2671,20 +3095,39 @@ async function stepReplay($: EngineInterface, n: number, keepResult = false): Pr
     await showStatus($)
     // A practice that walks into the live candle still says its score.
     const s = await read($, practice)
-    if (s && s.total > 0) $.ui.toast(await practiceDone($, s, ' The chart is live again.'))
-    return 'Replay reached the live candle; the chart is live again.'
+    if (s && s.total > 0) tell($, say, await practiceDone($, s, ' The chart is live again.'))
+    await practiceTick($)
+    return 'Practice (Replay) reached the live candle; the chart is live again.'
   }
   const k = c[i] as { t: number; c: number }
   await update($, replay, () => k.t)
   await showStatus($)
-  return `Replay: it is ${utcText(closedAt(k.t, view.interval))} UTC, close ${fmtPrice(k.c)}; ${c.length - 1 - i} ${candleWord(c.length - 1 - i)} still hidden.`
+  return `Practice (Replay): it is ${utcText(closedAt(k.t, view.interval))} UTC, close ${fmtPrice(k.c)}; ${c.length - 1 - i} ${candleWord(c.length - 1 - i)} still hidden.`
 }
 
 async function stopReplay($: EngineInterface): Promise<string> {
   const was = await read($, replay)
   await update($, replay, () => 0)
   await showStatus($)
-  return was > 0 ? 'Replay off: the chart is live again.' : 'Replay was already off.'
+  if (was > 0) await practiceTick($)
+  return was > 0 ? 'Practice (Replay) off: the chart is live again.' : 'Practice (Replay) was already off.'
+}
+
+/**
+ * Back to live for a typed command or the member's AI (/lab-chart practice off, replay "off"): practice ends and,
+ * after at least one guess, the reply says the score as the pane's Back to live says it in its toast.
+ */
+async function backToLive($: EngineInterface): Promise<string> {
+  const was = await read($, replay)
+  const s = await read($, practice)
+  const words = await stopReplay($)
+  return was > 0 && s && s.total > 0 ? await practiceDone($, s, ' The chart is live again.') : words
+}
+
+/** Practice ended on the live chart after at least one guess: the tour's step 2 is done. */
+async function practiceTick($: EngineInterface): Promise<void> {
+  const s = await read($, practice)
+  if (s && (s.total > 0 || s.last !== null)) await tourTick($, 'live')
 }
 
 /** The practice score in words: "3 of 4 right", with the run once it is 2 or more: "3 of 4 right, 3 in a row". */
@@ -2704,8 +3147,10 @@ async function practiceDone($: EngineInterface, s: PracticeScore, tail = ''): Pr
  * The practice game: the person's guess for the next candle, checked against the candle that comes in, then one
  * more candle shows. A candle that ends where it started counts neither way.
  */
-async function guessNext($: EngineInterface, guess: 'up' | 'down'): Promise<void> {
-  await oneAtATime(() => judgeGuess($, guess))
+async function guessNext($: EngineInterface, guess: 'up' | 'down', say?: Say): Promise<PracticeScore | null> {
+  let scored: PracticeScore | null = null
+  await oneAtATime(async () => void (scored = await judgeGuess($, guess, say)))
+  return scored
 }
 
 /** True while a practice button (Higher, Lower, Next candle, Back to live) is being handled. */
@@ -2728,10 +3173,11 @@ async function nextPress($: EngineInterface): Promise<void> {
 }
 
 /** Ends practice: the chart goes live and the toast says the score (or only `alone` when nothing was scored). */
-async function endPractice($: EngineInterface, s: PracticeScore | null, tail: string, alone: string): Promise<void> {
+async function endPractice($: EngineInterface, s: PracticeScore | null, tail: string, alone: string, say?: Say): Promise<void> {
   await update($, replay, () => 0)
   await showStatus($)
-  $.ui.toast(s && s.total > 0 ? await practiceDone($, s, tail) : alone)
+  await practiceTick($)
+  tell($, say, s && s.total > 0 ? await practiceDone($, s, tail) : alone)
 }
 
 /** "1 candle", "2 candles": the word after a count of candles. */
@@ -2739,21 +3185,25 @@ const candleWord = (n: number): string => (n === 1 ? 'candle' : 'candles')
 const FORMING_TAIL = ' The newest candle is still forming, so the chart is live again.'
 const FORMING_ALONE = 'The newest candle is still forming, so there is nothing to check yet. The chart is live again.'
 
-async function judgeGuess($: EngineInterface, guess: 'up' | 'down'): Promise<void> {
+/** Judges one guess; the score it made, or null when nothing was judged (no practice, or the next candle still forming). */
+async function judgeGuess($: EngineInterface, guess: 'up' | 'down', say?: Say): Promise<PracticeScore | null> {
   const view = await read($, chart)
   const at = await read($, replay)
-  if (!view || at <= 0) return
+  if (!view || at <= 0) return null
   const c = view.candles
   const i = c.findLastIndex(k => k.t <= at)
   const now = c[i]
   const after = c[i + 1]
-  if (!now || !after) return
+  if (!now || !after) return null
   // Only a candle that had closed when the chart was last read can be judged: its close is final in that read.
   const clock = await $.clock.now()
   const asOf = view.at > 0 ? Math.min(clock, view.at) : clock
   const step = INTERVALS[view.interval] ?? 3_600_000
   const isClosed = (k: { t: number } | undefined) => k !== undefined && k.t + step <= asOf
-  if (!isClosed(after)) return endPractice($, await read($, practice), FORMING_TAIL, FORMING_ALONE)
+  if (!isClosed(after)) {
+    await endPractice($, await read($, practice), FORMING_TAIL, FORMING_ALONE, say)
+    return null
+  }
   const move = after.c > now.c ? 'up' : after.c < now.c ? 'down' : 'flat'
   const isRight = move === guess
   const was = (await read($, practice)) ?? { right: 0, total: 0, last: null }
@@ -2771,36 +3221,453 @@ async function judgeGuess($: EngineInterface, guess: 'up' | 'down'): Promise<voi
   score.isBest = isNewBest && run >= 3
   await update($, practice, () => score)
   // Nothing closed left to guess: practice ends with the score.
-  if (!isClosed(c[i + 2])) return endPractice($, score, ' The chart is live again.', 'The chart is live again.')
-  await stepReplay($, 1, true)
+  if (!isClosed(c[i + 2])) await endPractice($, score, ' The chart is live again.', 'The chart is live again.', say)
+  else await stepReplay($, 1, true, say)
+  return score
 }
 
-/** The first-run guide in the pane: three steps, each a thing to try. */
-const GUIDE_STEPS = [
-  'This is a live chart. Pick a coin and timeframe in the menus. Trend, Mood and Range say what it shows.',
-  'Press Explain this chart: Claude tells you what the chart shows, in plain words.',
-  'Press Practice: the newest candles hide, and you guess Higher or Lower. Back to live ends it.',
-] as const
+// ---- The tour (1.5.5): Explain, Practice, Test. One state for the pane card, the typed tour and the member's AI: the
+// guide atom (the pane draws its card from it) and the store's tourStep (kept across sessions). These plain functions
+// are its only writers, the pane's own buttons included, and each writes both at once. The read-only tools never move
+// it. The words are in hooks/tour.ts.
 
-const GUIDE_DONE = 'All set. Type /lab tour any time for a 2-minute tour.'
-// Skip points at the button on screen, not a command to type; /lab guide stays in /lab help.
-const GUIDE_OFF = 'The guide is off. Type /lab tour any time for a 2-minute tour.'
+/** Said when the tour stops, by the card's Skip or /lab tour off. */
+const GUIDE_OFF = `Tour off. /${MENU_COMMAND} tour starts it again.`
 
-/** Ends the guide for good: it stays off in later sessions. */
-async function guideEnd($: EngineInterface): Promise<void> {
-  await update($, guide, () => 0)
-  await $.store.set('guideDone', true).catch(() => undefined)
+/** The store key of the tour's step: 1 to 3, 0 when done or off. */
+const TOUR_KEY = 'tourStep'
+/** Keys the 1.5.5 desk writes on its own: any other key in the store is a member from before the tour. */
+const NAV_KEYS = new Set([TOUR_KEY, 'lastVisit', 'context', 'newSeen', 'tips'])
+
+/** The releases, newest first: the "New in" line on /lab says the first once, /lab new the three. */
+export const RELEASES: readonly Release[] = [
+  { v: '1.5.5', line: '/lab help in five groups, a line on what happened when you come back, and a 3-step tour that ends in your first test', tryIt: `/${MENU_COMMAND} tour` },
+  { v: '1.5.4', line: 'test trades and marks keep their real times on every timeframe', tryIt: `/${CHART_COMMAND} BTC 15m` },
+  { v: '1.5.3', line: 'test trades on the chart, a plan mark, and alerts judged at the candle close', tryIt: `/${MARK_COMMAND} plan 47120 stop 45235 take 49005` },
+]
+export const RELEASE = RELEASES[0]?.v ?? ''
+
+/**
+ * The session's navigation state, reset by register: the tour step last written to the store (-1 before the first
+ * read), whether the chat said the tour, the move a tick made during the command or tool now running (null: none; 0:
+ * done), the BTC 1h warm-up, and the lists the last clear took away (for undo).
+ */
+const nav: {
+  stored: number
+  said: boolean
+  moved: number | null
+  warm: Promise<void> | null
+  isWarm: boolean
+  isReadBack: boolean
+  /** A reset everything is wiping the store: closing the pane then keeps no visit. */
+  isWiping: boolean
+  /** Reset everything ran this session and nothing was kept since: the first thing kept after it keeps the tour for a new member too. */
+  isFresh: boolean
+  cleared: { marks: { coin: string; list: Mark[] } | null; alerts: PriceAlert[] | null; studies: string[] | null }
+} = { stored: -1, said: false, moved: null, warm: null, isWarm: false, isReadBack: false, isWiping: false, isFresh: false, cleared: { marks: null, alerts: null, studies: null } }
+
+/** For tests: waits for the BTC 1h warm-up /lab starts. */
+export async function warmSettled(): Promise<void> {
+  await nav.warm
 }
 
-/** The person did what guide step `step` asks (or a later one): the guide moves on, or ends after the last step. */
+/** The step now, read from the store once a session; the first read applies the migration rule. */
+async function tourLoad($: EngineInterface): Promise<number> {
+  if (nav.stored >= 0) return read($, guide)
+  const saved = await $.store.get(TOUR_KEY).catch(() => undefined)
+  let step: number
+  if (typeof saved === 'number' && Number.isInteger(saved) && saved >= 0 && saved <= TOUR.length) step = saved
+  else {
+    // A member from before 1.5.5 (the old guide done, or any key of theirs in the store) never gets "Tour 1 of 3";
+    // /lab tour still starts it.
+    const isDone = (await $.store.get('guideDone').catch(() => undefined)) === true
+    const keys = isDone ? [] : await $.store.keys().catch(() => null)
+    if (keys === null) {
+      // The keys could not be read: no tour this session and nothing kept, so the next session decides again.
+      nav.stored = 0
+      await update($, guide, () => 0)
+      return 0
+    }
+    step = isDone || keys.some(k => !NAV_KEYS.has(k)) ? 0 : 1
+    await $.store.set(TOUR_KEY, step).catch(() => undefined)
+  }
+  nav.stored = step
+  await update($, guide, () => step)
+  return step
+}
+
+/** Sets the step on the card and in the store; 0 ends the tour for good (guideDone too, for 1.5.4 after a rollback). */
+async function tourSet($: EngineInterface, step: number): Promise<void> {
+  await update($, guide, () => step)
+  // A step open: the pane's Tour done or return line goes (a restarted tour ends with Skip or a new Tour done).
+  if (step > 0) await update($, tourNote, () => '')
+  nav.stored = step
+  nav.isFresh = false
+  await $.store.set(TOUR_KEY, step).catch(() => undefined)
+  if (step === 0) await $.store.set('guideDone', true).catch(() => undefined)
+}
+
+/**
+ * After reset everything the store is empty, so the next session starts the tour as a new member's. The desk used
+ * again in the same session keeps keys that would read as an old member's: the first command or tool after the wipe
+ * keeps the tour's first step with them, so the next session is the same whatever was typed after the wipe.
+ */
+async function freshSync($: EngineInterface): Promise<void> {
+  if (!nav.isFresh) return
+  nav.isFresh = false
+  await $.store.set(TOUR_KEY, 1).catch(() => undefined)
+}
+
+/**
+ * The member did what a step asks: explain moves 1 to 2, live (Back to live after a guess) moves 1 or 2 to 3, a test
+ * that ran ends the tour from any step. Never from a read-only tool: chart_read and chart_second_look leave it as it is.
+ */
+async function tourTick($: EngineInterface, key: TourKey): Promise<void> {
+  const at = await read($, guide)
+  if (at === 0) return
+  const next = key === 'test' ? 0 : key === 'live' ? (at <= 2 ? 3 : at) : at === 1 ? 2 : at
+  if (next === at) return
+  nav.moved = next
+  await tourSet($, next)
+  // The first test ran: the pane's card says Tour done in one calm line, this session (its Close takes it off).
+  if (next === 0) await update($, tourNote, () => TOUR_DONE)
+}
+
+/** The adapter for the pane's presses: Explain this chart (2) ticks the explain step; a timeframe (1) or Practice (3) does not. */
 async function guideDid($: EngineInterface, step: number): Promise<void> {
-  const g = await read($, guide)
-  // The last step ends the guide only once it is shown: Practice pressed early keeps the steps before it.
-  if (g === 0 || g > step || (step >= GUIDE_STEPS.length && g !== step)) return
-  if (step >= GUIDE_STEPS.length) {
-    await guideEnd($)
-    $.ui.toast(GUIDE_DONE)
-  } else await update($, guide, () => step + 1)
+  if (step === 2) await tourTick($, 'explain')
+}
+
+/**
+ * The chart tool's tour field, the pane card's presses and /lab tour in one: start or guide opens the step (BTC 1h is
+ * opened by the caller), next moves the card on a step without the step done (no pane button does this), off or skip ends it
+ * for good. The words for the member's AI, the step's own words included.
+ */
+async function tourField($: EngineInterface, what: string, coin: string, interval: string): Promise<string> {
+  const at = await tourLoad($)
+  if (what === 'off' || what === 'skip') {
+    // Kept also when the step is 0 already, as /lab tour off keeps it: after a reset the store may hold step 1.
+    await tourSet($, 0)
+    const note = await read($, tourNote)
+    await update($, tourNote, () => '')
+    const closed = note === '' ? '' : ` The pane's "${note === TOUR_DONE ? 'Tour done' : 'Since last time'}" line is closed; the pane shows the chart without it.`
+    return at > 0 ? `Tour off for good; /${MENU_COMMAND} tour starts it again. The pane shows no tour card now.${closed}` : `The tour is off already; /${MENU_COMMAND} tour (or tour: "start") starts it.${closed}`
+  }
+  if (what === 'next') {
+    if (at === 0) return `The tour is off; /${MENU_COMMAND} tour (or tour: "start") starts it.`
+    await tourSet($, Math.min(at + 1, TOUR.length))
+    nav.said = true
+    return tourAiLine(await read($, guide))
+  }
+  if (what !== 'start' && what !== 'guide') return `No tour word "${what}": start, next, off or skip.`
+  if (at === 0) await tourSet($, 1)
+  nav.said = true
+  if (coin === 'BTC' && interval === '1h') warmStarter($)
+  return `The tour is on. ${tourAiLine(await read($, guide))}`
+}
+
+/** Ends the tour for good (the pane card's Skip). */
+async function guideEnd($: EngineInterface): Promise<void> {
+  await tourSet($, 0)
+}
+
+/** Whether every surface of the session is a terminal (its tour names keys, not buttons). */
+async function isTerminalOnly($: EngineInterface): Promise<boolean> {
+  const surfaces = await $.session.surfaces().catch(() => [] as const)
+  return surfaces.length > 0 && surfaces.every(s => s === 'terminal')
+}
+
+/** The reply with "Tour done." before its last Next line. */
+function withTourDone(text: string): string {
+  const at = text.lastIndexOf('\nNext: ')
+  return at < 0 ? `${text}\n${TOUR_DONE}`.trim() : `${text.slice(0, at)}\n${TOUR_DONE}${text.slice(at)}`
+}
+
+/** The test words as the member would say them again: "rsi < 35 hold 24 stop 2% take profit 3%". */
+function testWordsOf(input: { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; stop?: unknown; take?: unknown }): string {
+  const has = (v: unknown) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.trim() !== '')
+  return [
+    String(input.enter ?? '').trim(),
+    has(input.exit) ? `exit ${String(input.exit).trim()}` : '',
+    has(input.hold) ? `hold ${String(input.hold).trim()}` : '',
+    input.side === 'short' ? 'short' : '',
+    has(input.stop) ? `stop ${String(input.stop).replace('%', '').trim()}%` : '',
+    has(input.take) ? `take profit ${String(input.take).replace('%', '').trim()}%` : '',
+  ]
+    .filter(x => x !== '')
+    .join(' ')
+}
+
+/** A test ran (typed, the tool, across coins, the Swarm): the tour's last step is done, and the visit keeps its words. */
+async function testDone($: EngineInterface, where: string, words: string, key?: string): Promise<void> {
+  // The return line's last test and try count are out of date now; Tour done stays (tourTick sets it on the first test).
+  await update($, tourNote, n => (n === TOUR_DONE ? n : ''))
+  await tourTick($, 'test')
+  // `key`: where the try was counted (a market's exact name), when it is not the plain words.
+  await visitSave($, { test: words, testOn: where, ...(key !== undefined && key !== where ? { testKey: key } : {}) })
+}
+
+/** Where the member is: kept as lastVisit (under 500 bytes) when the pane closes and on each test. */
+async function visitSave($: EngineInterface, test?: { test: string; testOn: string; testKey?: string }): Promise<void> {
+  const view = await read($, chart)
+  const old = visitOf(await $.store.get('lastVisit').catch(() => undefined))
+  const keep = test ?? (old?.test && old.testOn ? { test: old.test, testOn: old.testOn, ...(old.testKey ? { testKey: old.testKey } : {}) } : {})
+  // A test with no chart ever opened keeps no place: /lab then opens its default, not "where you left it".
+  const noChart = view === null && (old === null || old.noChart === true)
+  const v: LastVisit = { at: await $.clock.now(), coin: view?.coin ?? old?.coin ?? 'BTC', tf: view?.interval ?? old?.tf ?? '1h', ...(noChart ? { noChart: true as const } : {}), ...keep }
+  await $.store.set('lastVisit', visitToKeep(v)).catch(() => undefined)
+}
+
+/** The line since the last visit, from the store only (no network). */
+async function sinceNow($: EngineInterface, visit: LastVisit | null): Promise<string> {
+  const now = await $.clock.now()
+  const from = visit?.at ?? now - 86_400_000
+  const said = saidFrom(await $.store.get('alertsSaid').catch(() => undefined)).filter(s => s.t > from && s.t <= now).length
+  const bench = benchOf(await workshopLoad($, 'bench').catch(() => undefined)).length
+  const totals = ((await $.store.get('triesTotal').catch(() => undefined)) ?? {}) as Record<string, unknown>
+  const triesAt = visit?.testKey ?? visit?.testOn
+  const tries = triesAt && typeof totals[triesAt] === 'number' ? (totals[triesAt] as number) : null
+  return sinceLine({ gapMs: visit ? now - visit.at : null, alertsSaid: said, bench, visit, tries })
+}
+
+/** The "New in" line, once per release: said, then kept as seen. */
+async function newOnce($: EngineInterface): Promise<string> {
+  if ((await $.store.get('newSeen').catch(() => undefined)) === RELEASE) return ''
+  await $.store.set('newSeen', RELEASE).catch(() => undefined)
+  return newInLine(RELEASES[0])
+}
+
+/** The tip shown as the dim next step: each at most 3 times (TipKit's cap), kept in the store; a tip run is retired. */
+const TIP_CAP = 3
+async function tipSoon($: EngineInterface, text: string): Promise<void> {
+  const key = text.slice(0, 60)
+  const raw = await $.store.get('tips').catch(() => undefined)
+  const tips: Record<string, number> = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, number>) } : {}
+  const shown = typeof tips[key] === 'number' ? tips[key] : 0
+  if (shown >= TIP_CAP) return
+  tips[key] = shown + 1
+  // The newest 50 kept: an old tip forgotten shows again, at most 3 times more.
+  const kept = Object.fromEntries(Object.entries(tips).slice(-50))
+  await $.store.set('tips', kept).catch(() => undefined)
+  // Shown at once, before the reply lands; tried once more a moment later without holding the reply.
+  void suggestSoon($, text).catch(() => undefined)
+}
+
+/** A command that was a tip was run: the tip is retired. */
+async function tipDone($: EngineInterface, typedLine: string): Promise<void> {
+  const raw = await $.store.get('tips').catch(() => undefined)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+  const tips = raw as Record<string, number>
+  const key = typedLine.slice(0, 60)
+  if (typeof tips[key] === 'number' && tips[key] < TIP_CAP) await $.store.set('tips', { ...tips, [key]: TIP_CAP }).catch(() => undefined)
+}
+
+/** Reads BTC 1h history and its funding in the background as /lab opens on the tour, so step 3's test is quick. */
+function warmStarter($: EngineInterface): void {
+  if (nav.warm) return
+  nav.isWarm = false
+  nav.warm = (async () => {
+    const got = await labHistory($, 'BTC', '1h', false).catch(() => null)
+    const first = Array.isArray(got) ? got[0] : undefined
+    if (first) await labFunding($, 'BTC', Math.max(first.t, (await $.clock.now()) - 3 * 365 * 86_400_000), false, true).catch(() => undefined)
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      nav.isWarm = true
+    })
+}
+
+/** Words that ask Claude to explain the chart: the tour's first step, typed (the pane's Explain button sends them too). */
+const EXPLAIN_WORDS = /\b(explain (?:this|the|my)(?: lab desk)? chart|what (?:is|does) (?:this|the) chart|what am i looking at)\b/i
+
+/** What /lab-chart reset everything clears and keeps; "reset" alone says it and clears nothing. Made from the same keys. */
+const RESET_GOES = ['closes the chart and stops the watchlist', 'takes off indicators, marks, alerts, layers, practice and compare', 'forgets your TradingView link and wallet address']
+/** What a saved item is, in the member's words (the store's own names are never shown). */
+const SAVED_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/^(?:tourStep|guideDone)$/, 'the tour'],
+  [/^(?:newSeen|tips)$/, 'the hints already shown'],
+  [/^lastVisit$/, 'where you left the desk'],
+  [/^(?:tries|triesTotal|ledger|ledgerMeta)$/, 'your test counts'],
+  [/^testlist$/, 'the test trades on the chart'],
+  [/^alertsSaid$/, 'the alerts already said'],
+  [/^alerts(?:SeenAt.*)?$/, 'your alerts'],
+  [/^myRules$/, 'an old copy of your rules'],
+  [/^studies$/, 'your indicators'],
+  [/^marks$/, 'your marks'],
+  [/^layers$/, 'your layers'],
+  [/^layouts$/, 'your layouts'],
+  [/^watch$/, 'your watchlist'],
+  [/^fees$/, 'your fees'],
+  [/^bestRun$/, 'your practice best'],
+  [/^context$/, 'the context setting'],
+  [/^tv/, 'your TradingView link, alerts and wallet'],
+  [/^forecast:/, 'kept forecast ranges'],
+  [/^ws/, 'the Workshop notes'],
+]
+function savedWords(keys: readonly string[]): string[] {
+  const said = keys.map(k => SAVED_WORDS.find(([re]) => re.test(k))?.[1] ?? 'other desk notes')
+  const uniq = [...new Set(said)]
+  // The catch-all goes last.
+  return [...uniq.filter(x => x !== 'other desk notes'), ...uniq.filter(x => x === 'other desk notes')]
+}
+function resetAsk(keys: readonly string[], rules: string | null, bench: number, files: number): string {
+  const kept = [rules ? `your rules (${rules})` : '', bench > 0 ? `the Workshop bench (${bench === 1 ? '1 rule' : `${bench} rules`})` : ''].filter(x => x !== '')
+  return [
+    'Reset clears nothing yet. Reset everything:',
+    ...RESET_GOES.map(x => `· ${x}`),
+    `· wipes ${keys.length === 1 ? '1 saved item' : `${keys.length} saved items`}${keys.length > 0 ? `: ${savedWords(keys).join(', ')}` : ''}`,
+    ...(files > 0 ? [`· empties ${files === 1 ? '1 deep history file' : `${files} deep history files`}`] : []),
+    kept.length > 0 ? `It keeps: ${kept.join(', ')}.` : 'It keeps nothing.',
+    `Next: /${CHART_COMMAND} reset everything does it.`,
+  ].join('\n')
+}
+
+/**
+ * The tour's test asked in practice: practice ends first, so the test reads live candles and lands on the live chart.
+ * Called by the test itself where it is known to run (its words, history and funding read; one that cannot run leaves
+ * practice on), which then reads its candles again live; across coins, once the coins are known. After a guess the
+ * line says the score, as Back to live does.
+ */
+async function practiceOffForTest($: EngineInterface): Promise<string> {
+  if ((await read($, guide)) !== 3 || (await read($, replay)) === 0) return ''
+  const s = await read($, practice)
+  const words = await backToLive($)
+  return `Practice ended first, so the test reads live candles.${s && s.total > 0 ? ` ${words}` : ''}\n`
+}
+
+/** Takes a coin's marks off and keeps them for undo; how many went. */
+async function clearMarks($: EngineInterface, coin: string): Promise<number> {
+  const had = ((await read($, marks)) ?? []).filter(x => x.coin === coin)
+  if (had.length > 0) nav.cleared.marks = { coin, list: had }
+  await setMarks($, all => all.filter(x => x.coin !== coin))
+  return had.length
+}
+
+const NOTHING_BACK = 'Nothing to bring back: undo brings back what the last clear took off, in this session.'
+
+/** /lab-mark undo: the marks the last clear took off come back on their coin. */
+async function undoMarks($: EngineInterface): Promise<string> {
+  const got = nav.cleared.marks
+  if (!got) return `${NOTHING_BACK}\nNext: /${MARK_COMMAND} 65000 resistance`
+  nav.cleared.marks = null
+  await setMarks($, all => addMarks(all, got.list))
+  return `${got.list.length === 1 ? '1 mark' : `${got.list.length} marks`} back on ${got.coin}: ${got.list.map(m => markText(m)).join(' · ')}.\nNext: /${MARK_COMMAND} lists them.`
+}
+
+/** /lab-alert undo: the alerts the last clear took off wait again (up to the most alerts). */
+async function undoAlerts($: EngineInterface): Promise<string> {
+  const got = nav.cleared.alerts
+  if (!got) return `${NOTHING_BACK}\nNext: /${ALERT_COMMAND} BTC above 65000`
+  nav.cleared.alerts = null
+  const same = (a: PriceAlert, b: PriceAlert) => JSON.stringify(a) === JSON.stringify(b)
+  const now = await setAlerts($, all => [...all, ...got.filter(a => !all.some(b => same(a, b)))].slice(0, MAX_ALERTS))
+  const back = got.filter(a => now.some(b => same(a, b)))
+  return `${back.length === 1 ? '1 alert' : `${back.length} alerts`} waiting again: ${back.map(alertText).join(' · ')}.\nNext: /${ALERT_COMMAND} lists them.`
+}
+
+/** The chart tool's undo: whatever the last clears took off comes back (marks, alerts, indicators). */
+async function undoAll($: EngineInterface): Promise<string[]> {
+  const out: string[] = []
+  if (nav.cleared.marks) out.push((await undoMarks($)).split('\n')[0] ?? '')
+  if (nav.cleared.alerts) out.push((await undoAlerts($)).split('\n')[0] ?? '')
+  if (nav.cleared.studies) out.push((await undoStudies($)).replace(/\s*Next: .*$/s, ''))
+  return out.length > 0 ? out : [NOTHING_BACK]
+}
+
+/** /lab-ind undo: the indicators the last clear took off go back on the chart. */
+async function undoStudies($: EngineInterface): Promise<string> {
+  const got = nav.cleared.studies
+  if (!got) return `${NOTHING_BACK}\nNext: /${IND_COMMAND} ema 50`
+  nav.cleared.studies = null
+  return (await applyChange($, { add: [...got] })).text
+}
+
+/**
+ * /lab-scan now and chart_read's watchlist: one line per watchlist coin (price, 24h, the pane's three readings on the
+ * chart's timeframe), then what happened since the last visit, and one Next. Reads live candles: waits in practice.
+ * Writes nothing (the candles are kept a minute in memory, as a scan keeps them).
+ */
+async function watchCheck($: EngineInterface): Promise<string> {
+  if ((await read($, replay)) > 0) return `The watchlist check waits while Practice (Replay) is on (it reads live candles). Back to live, then ask again.\nNext: /${CHART_COMMAND} practice off`
+  const view = await read($, chart)
+  const interval = view?.interval ?? '1h'
+  const coins = [...new Set((await read($, watch)) ?? DEFAULT_WATCH)].slice(0, SCAN_MAX)
+  const m = (await marketNow($).catch(() => null)) ?? (await read($, market))
+  const now = await $.clock.now()
+  const rows: string[] = []
+  let most: { coin: string; move: number } | null = null
+  for (const coin of coins) {
+    const candles = await cachedCandles($, coin, interval, 120, now)
+    const ctx = m?.coins[coin]
+    const ch = changePct(ctx)
+    const tiles = candles ? glanceOf(candles) : null
+    const price = ctx?.price ?? candles?.at(-1)?.c
+    if (ch !== null && (!most || Math.abs(ch) > most.move)) most = { coin, move: Math.abs(ch) }
+    rows.push(
+      [
+        `${nameOf(coin)} ${price !== undefined ? fmtPrice(price) : '(no price just now)'}`,
+        ch !== null ? `${ch >= 0 ? 'up' : 'down'} ${Math.abs(ch).toFixed(1)}% in 24h` : '',
+        ...(tiles ? tiles.map(t => `${t.label} ${t.value.replace(/\s*[▲▼]$/, '')}`) : []),
+      ]
+        .filter(x => x !== '')
+        .join(' · '),
+    )
+  }
+  const since = await sinceNow($, visitOf(await $.store.get('lastVisit').catch(() => undefined)))
+  const next =
+    most && most.coin !== view?.coin
+      ? `Next: /${CHART_COMMAND} ${cmdOf(most.coin)} ${interval} opens the one that moved most.`
+      : `Next: ask Claude "${EXPLAIN_ASK}"`
+  return [`Watchlist on ${IV_WORDS[interval] ?? interval} candles (the readings as the pane shows them):`, ...rows.map(r => `· ${r}`), since, next].filter(x => x !== '').join('\n')
+}
+
+/**
+ * chart_read's own lines: the tour's step for the member's AI while it is on, and once a session, after the tour, the
+ * return line's since and "New in" lines (read only: chart_read writes nothing).
+ */
+async function readNavLines($: EngineInterface): Promise<string[]> {
+  if (nav.stored < 0) return []
+  const step = await read($, guide)
+  if (step > 0) return [tourAiLine(step)]
+  if (nav.isReadBack) return []
+  nav.isReadBack = true
+  const since = await sinceNow($, visitOf(await $.store.get('lastVisit').catch(() => undefined)))
+  const isNew = (await $.store.get('newSeen').catch(() => undefined)) !== RELEASE
+  return [since, isNew ? newInLine(RELEASES[0]) : ''].filter(x => x !== '')
+}
+
+/**
+ * What rides along with a question typed to Claude: the chart on screen (while the pane draws it and context is on),
+ * and the tour's step once the chat said the tour. Atoms only, no network.
+ */
+async function promptContext($: EngineInterface): Promise<string[]> {
+  const out: string[] = []
+  const view = await read($, chart)
+  if (view && desk.chartTimer !== null && (await read($, contextOn))) {
+    const at = await read($, replay)
+    const back = at > 0 ? null : await read($, past)
+    const isBack = back !== null && back.coin === view.coin && back.interval === view.interval
+    out.push(
+      contextLine(
+        {
+          coin: nameOf(view.coin),
+          tf: view.interval,
+          candles: isBack ? view.candles.filter(k => k.t <= back.end) : view.candles,
+          // The readings are about now also while looking back: the chart's own newest candles, as chart_read reads them.
+          ...(isBack ? { live: ((await seenChart($)) ?? view).candles } : {}),
+          replayAt: at,
+          backTo: isBack ? whenWords(back.end, /[dwM]$/.test(view.interval)) : null,
+          studies: (await read($, studies)) ?? [],
+          marks: ((await read($, marks)) ?? []).filter(x => x.coin === view.coin).length,
+          alerts: ((await read($, alerts)) ?? []).length,
+        },
+        fmtPrice,
+      ),
+    )
+  }
+  const step = nav.said ? await read($, guide) : 0
+  if (step > 0) out.push(tourAiLine(step))
+  return out
 }
 
 /** The Compare coin for the chart on screen, or null (off, the same coin, or still loading another interval). */
@@ -2871,11 +3738,374 @@ async function stopCompare($: EngineInterface): Promise<string> {
   return was ? `Compare off: ${nameOf(was.coin)} taken off the chart.` : 'Compare was already off.'
 }
 
+/** The watchlist band above the prompt: /lab-watch and the chart tool's watchlist field both run it (coins, on, off). */
+async function watchRun($: EngineInterface, args: string): Promise<string> {
+  const arg = args.trim()
+  if (arg.toLowerCase() === 'off') {
+    desk.bandTimer?.cancel()
+    desk.bandTimer = null
+    await update($, watch, () => null)
+    await $.store.delete('watch').catch(() => undefined)
+    return `Watchlist off. /${WATCH_COMMAND} brings it back.`
+  }
+  const typed = watchArgs(arg, Infinity)
+  const current = await read($, watch)
+  const coins = typed.length > 0 ? typed : current ?? DEFAULT_WATCH
+  let m: Market | null = null
+  try {
+    m = await marketNow($)
+  } catch {
+    m = await read($, market)
+  }
+  // Two words for one market ("gold, xau") are one entry. More than the band holds: the rest are named, not dropped quietly.
+  // A market already saved keeps its exact name when typed again while the markets read is down ("gold" stays xyz:GOLD).
+  const saved = new Set(current ?? [])
+  const all = [...new Set(watchNames(coins, m).map(c => (!isMarket(c) && !m?.coins[c] && saved.has(marketKeyOf(c)) ? marketKeyOf(c) : c)))]
+  // With the markets read down, a market is waiting, never "not on Hyperliquid"; a typed one is kept out, so it is
+  // never saved under a wrong name, and said. A saved list is kept as it is.
+  const waits = (c: string) => !m?.coins[c] && ((isMarket(c) && (m === null || m.xyzAt === undefined)) || marketAwaited(m, c))
+  const waiting = typed.length > 0 ? all.filter(c => !isMarket(c) && waits(c)) : []
+  const kept = all.filter(c => !waiting.includes(c))
+  if (kept.length === 0 && waiting.length > 0)
+    return `${MARKETS_AWAITED}, so ${awaitedNames(waiting)} can't be added; the watchlist stays as it was. Next: in a minute, /${WATCH_COMMAND} ${[...new Set(waiting.map(c => cmdOf(marketKeyOf(c))))].join(' ')}.`
+  const names = kept.slice(0, MAX_WATCH)
+  const over = kept.slice(MAX_WATCH).map(nameOf)
+  const unknown = m ? names.filter(c => !m?.coins[c] && !waits(c)) : []
+  await update($, watch, () => names)
+  await $.store.set('watch', names).catch(() => undefined)
+  startBand($)
+  const held = waiting.length > 0 ? ` ${MARKETS_AWAITED}, so ${awaitedNames(waiting)} ${new Set(waiting.map(marketKeyOf)).size === 1 ? 'was' : 'were'} not added; try again in a minute.` : ''
+  const missing = `${held}${unknown.length > 0 ? ` Not on Hyperliquid perps: ${unknown.join(', ')}.` : ''}${over.length > 0 ? ` ${MAX_WATCH} at most, so ${over.join(', ')} ${over.length === 1 ? 'was' : 'were'} left out.` : ''}`
+  return (
+    `Watchlist above the prompt: ${names.map(nameOf).join(', ')} (refreshes every ${BAND_MS / 1000} s).${missing} Next: press a coin in it to open its chart, or /${WATCH_COMMAND} off hides it.`
+  )
+}
+
+/** When the reset list was last shown (the chart tool's reset "everything" runs only within 10 minutes of it, once). */
+let resetAskedAt: number | null = null
+const RESET_ASK_MS = 10 * 60_000
+
+/** /lab-chart reset and the chart tool's reset: the list of what goes ("reset"), or the wipe ("reset everything"). */
+async function resetRun($: EngineInterface, isAll: boolean): Promise<string> {
+  // The big wipe asks first: "reset" says what goes and what stays, from the same keys; "reset everything" does it.
+  if (!isAll) {
+    const rules = await rulesRead($)
+    const keys = (await $.store.keys().catch((): string[] => [])).filter(k => rules.path !== null || k !== 'myRules')
+    const bench = (await workshopDir($)) ? benchOf(await workshopLoad($, 'bench')).length : 0
+    const dir = await deepFolder($)
+    const files = dir ? (await $.fs.list(dir).catch(() => [])).filter(f => f.kind === 'file').length : 0
+    resetAskedAt = await $.clock.now()
+    return resetAsk(keys, rules.text ? (rules.path ?? `/${RULES_COMMAND}`) : null, bench, files)
+  }
+  // Undo everything the desk keeps: the pane, both refreshes, and every saved key (watchlist, forecast copies).
+  resetAskedAt = null
+  nav.isWiping = true
+  await $.ui.close({ id: PANE_ID }).catch(() => undefined)
+  stopChart($)
+  desk.bandTimer?.cancel()
+  desk.bandTimer = null
+  await update($, watch, () => null)
+  await update($, chart, () => null)
+  await update($, forecast, () => null)
+  await update($, studies, () => null)
+  await update($, marks, () => null)
+  await update($, alerts, () => null)
+  await update($, replay, () => 0)
+  await update($, compare, () => null)
+  await update($, layerList, () => null)
+  desk.alertTimer?.cancel()
+  desk.alertTimer = null
+  desk.xyz = null
+  // TradingView: stop reading the link and forget it, the alerts kept and the wallet.
+  tvStop()
+  Object.assign(tv, { feed: null, kept: [], isGone: false, wallet: null, fillsOf: null, fills: [], fillsAt: 0, fillsFrom: 0 })
+  // Read the rules before the wipe: with no data folder they live in the saved notes.
+  const rules = await rulesRead($)
+  const keys = (await $.store.keys().catch((): string[] => [])).filter(k => rules.path !== null || k !== 'myRules')
+  for (const key of keys) await $.store.delete(key).catch(() => undefined)
+  const wiped = keys.length === 1 ? '1 saved item wiped' : `${keys.length} saved items wiped`
+  // Deep history: each file emptied (a mod can't delete files), and forgotten for this session.
+  deepMemory.clear()
+  deepFloor.clear()
+  // Hyperliquid's funding is kept beside them now: the session's copy goes too, or the next read writes it back.
+  fundingCache.clear()
+  const dir = await deepFolder($)
+  const files = dir ? await $.fs.list(dir).catch(() => []) : []
+  let emptied = 0
+  for (const f of files) if (f.kind === 'file' && (await $.fs.write(`${dir}/${f.name}`, '').then(() => true).catch(() => false))) emptied++
+  const kept = !rules.text ? '' : rules.path ? ` Your rules file stays, as it is yours: ${rules.path}.` : ` Your rules stay, as they are yours (/${RULES_COMMAND} shows them).`
+  // The Workshop's bench and lasting try count live in the data folder (with none, they were in the notes just wiped).
+  const bench = (await workshopDir($)) ? benchOf(await workshopLoad($, 'bench')) : []
+  const benchKept = bench.length > 0 ? ` The Workshop bench (${bench.length} rule${bench.length === 1 ? '' : 's'}) and its try count stay, as they are yours (/${WORKSHOP_COMMAND} forget <name> takes one off).` : ''
+  // The tour's step went with the store: this session leaves it off, a new session starts as a new member's.
+  await update($, guide, () => 0)
+  await update($, tourNote, () => '')
+  nav.stored = 0
+  nav.isFresh = true
+  nav.isWiping = false
+  nav.cleared = { marks: null, alerts: null, studies: null }
+  return `Desk reset: chart closed, watchlist off, ${wiped}${emptied ? `, ${emptied} deep history file${emptied === 1 ? '' : 's'} emptied` : ''}. The desk keeps nothing now.${kept}${benchKept}\nNext: /${CHART_COMMAND} BTC 1h opens a fresh chart.`
+}
+
+/** Set by closeChart, cleared when a chart opens: chartReport says the pane is closed while the chart is still kept. */
+let paneClosed = false
+
+/** /lab-chart close and the chart tool's close: the pane closes and its refresh stops; the chart is kept for chart_read. */
+async function closeChart($: EngineInterface): Promise<string> {
+  await $.ui.close({ id: PANE_ID }).catch(() => undefined)
+  stopChart($)
+  paneClosed = true
+  return 'Chart pane closed.'
+}
+
+/** /lab-ind forget and the chart tool's forget_layout: a saved layout deleted by name. */
+async function forgetLayout($: EngineInterface, what: string): Promise<string> {
+  const all = await layoutsOf($)
+  const name = layoutName(what)
+  const key = layoutKey(all, name)
+  if (!(key in all)) return `No layout called "${name}". ${layoutsText(all)}`
+  delete all[key]
+  await $.store.set('layouts', all).catch(() => undefined)
+  return `Forgot layout "${name}".`
+}
+
+/** The waiting alerts, numbered as /lab-alert lists them, so "remove 2" means the same alert everywhere. */
+function waitingLine(list: readonly PriceAlert[]): string {
+  return list.length > 0 ? `Alerts waiting: ${list.map((a, i) => `${i + 1}) ${alertText(a)}`).join(' · ')}.` : ''
+}
+
+/** /lab-alert remove N and the chart tool's remove_alerts ["N"]: the Nth waiting alert taken off. */
+async function removeAlertAt($: EngineInterface, n: number): Promise<string> {
+  const k = n - 1
+  const gone = ((await read($, alerts)) ?? [])[k]
+  if (!gone) return `No alert ${k + 1}. /${ALERT_COMMAND} lists them.`
+  await setAlerts($, all => all.filter((_, i) => i !== k))
+  return `Removed ${alertText(gone)}.`
+}
+
+/** /lab-tv off and chart_alerts action off: the desk stops reading the alerts link; the kept alerts stay. */
+async function tvOff($: EngineInterface): Promise<string> {
+  tvStop()
+  tv.feed = null
+  await tvSave($)
+  return `TradingView alerts off: the desk stopped reading them. The ${tv.kept.length} kept stay for the scorecard (/${TV_COMMAND} clear drops them). Your TradingView alerts still go to DaviddTech+ until you take the link out there.`
+}
+
+/** /lab-tv clear and chart_alerts action clear: the kept alerts dropped from this PC, and their pins. */
+async function tvClear($: EngineInterface): Promise<string> {
+  const n = tv.kept.length
+  tv.kept = []
+  await tvSave($)
+  const all = ((await read($, layerList)) ?? []).filter(l => l.name !== ALERT_LAYER)
+  await setLayers($, all)
+  return `${n} kept alert${n === 1 ? '' : 's'} dropped from this PC, and their pins.`
+}
+
+/** /lab-trades 0x… and chart_trades keep: the public address kept on this PC (another one's position goes at once). */
+async function keepWallet($: EngineInterface, wallet: string): Promise<void> {
+  if (wallet !== tv.wallet) {
+    await $.store.set('tvWallet', wallet).catch(() => undefined)
+    // Another address: the last one's position goes from the chart at once.
+    tv.pos.clear()
+    tv.posFrom = null
+  }
+  tv.wallet = wallet
+}
+
+/** /lab-trades off and chart_trades keep false: the kept address forgotten and its pins taken off the chart. */
+async function forgetWallet($: EngineInterface): Promise<string> {
+  tv.wallet = null
+  tv.fillsOf = null
+  tv.fills = []
+  tv.fillsAt = 0
+  tv.fillsFrom = 0
+  tv.pos.clear()
+  tv.posFrom = null
+  await $.store.set('tvWallet', '').catch(() => undefined)
+  await setLayers($, ((await read($, layerList)) ?? []).filter(l => l.name !== TRADE_LAYER))
+  return 'Wallet forgotten and its pins taken off the chart.'
+}
+
+/**
+ * The chart riding along with each question: /lab-chart context on|off and the chart tool's settings.context. Bare (or
+ * any other word) says which it is.
+ */
+async function contextRun($: EngineInterface, v: string): Promise<string> {
+  const want = v.trim().toLowerCase()
+  if (want !== 'on' && want !== 'off') {
+    const isOn = await read($, contextOn)
+    return `Context is ${isOn ? 'on' : 'off'}: ${isOn ? 'each question you type to Claude carries one short line on the chart you see' : 'questions to Claude carry nothing from the chart'}.\nNext: /${CHART_COMMAND} context ${isOn ? 'off' : 'on'}`
+  }
+  await update($, contextOn, () => want === 'on')
+  await $.store.set('context', want === 'on').catch(() => undefined)
+  return want === 'on'
+    ? `Context on: each question you type to Claude carries one short line on the chart you see (coin, timeframe, price, the readings).\nNext: ask Claude "${EXPLAIN_ASK}"`
+    : `Context off: questions to Claude carry nothing from the chart; Claude still reads it when you ask about it.\nNext: /${CHART_COMMAND} context on brings it back.`
+}
+
+/** The three settings of the /config menu the chart tool changes, each with its row's field and values. */
+const SETTING_ROWS = {
+  forecast: { field: 'forecast', values: ['on', 'off'] },
+  horizon: { field: 'forecastHorizon', values: ['5', '20'] },
+  palette: { field: 'palette', values: ['classic', 'colorblind'] },
+} as const
+const SETTING_SAID: Record<string, string> = {
+  'forecast on': 'Forecast range on the chart: on (DaviddTech+ is asked once when a chart opens, kept 6 hours).',
+  'forecast off': 'Forecast range on the chart: off (nothing is asked).',
+  'horizon 5': 'DaviddTech+ forecast length: 5 days ahead.',
+  'horizon 20': 'DaviddTech+ forecast length: 20 days ahead.',
+  'palette classic': 'Chart colors: classic (teal up, red down candles).',
+  'palette colorblind': 'Chart colors: colorblind (blue up, orange down candles).',
+}
+
+/**
+ * The chart tool's settings: each row changed as the /config menu changes it ($.config.set), then the desk's own
+ * options, so the next draw uses it. A row the menu keeps (a deny) is said and left as it was.
+ */
+async function settingsRun($: EngineInterface, raw: unknown): Promise<string> {
+  const o = (raw ?? {}) as Record<string, unknown>
+  const out: string[] = []
+  const now: Record<string, string> = { forecast: desk.options.forecast, forecastHorizon: String(desk.options.horizon), palette: desk.options.palette }
+  if (o.context !== undefined && o.context !== null) {
+    const v = String(o.context).trim().toLowerCase()
+    out.push(v === 'on' || v === 'off' ? ((await contextRun($, v)).split('\n')[0] ?? '') : 'context takes on or off.')
+  }
+  for (const [name, row] of Object.entries(SETTING_ROWS)) {
+    if (o[name] === undefined || o[name] === null) continue
+    const value = String(o[name]).trim().toLowerCase()
+    if (!(row.values as readonly string[]).includes(value)) {
+      out.push(`${name} takes ${row.values.join(' or ')}.`)
+      continue
+    }
+    const r = await $.config.set({ key: `${$.plugin.name}.${row.field}`, value }).catch((err: unknown) => ({ deny: err instanceof Error ? err.message : String(err) }))
+    if (r.deny !== undefined) {
+      out.push(`The settings menu keeps that one (${name}): type /config.`)
+      continue
+    }
+    now[row.field] = value
+    desk.options = optionsOf(now)
+    out.push(SETTING_SAID[`${name} ${value}`] ?? '')
+  }
+  // New colors show at once: the chart is drawn again.
+  const view = await read($, chart)
+  if (view && o.palette !== undefined) await update($, chart, () => ({ ...view }))
+  return out.filter(x => x !== '').join(' ') || 'Settings: forecast on or off, horizon 5 or 20, palette classic or colorblind, context on or off.'
+}
+
+/** The chart tool's reset: "ask" shows the list; "everything" wipes only after that list, within 10 minutes, once. */
+async function resetField($: EngineInterface, what: string): Promise<string> {
+  const at = resetAskedAt
+  if (what === 'everything' && at !== null && (await $.clock.now()) - at <= RESET_ASK_MS) return resetRun($, true)
+  const ask = (await resetRun($, false)).split('\n')
+  const tell = 'Show the person this list; call chart with reset "everything" only after they say yes.'
+  return [...(what === 'everything' ? ['Nothing was wiped: the person has not seen the list yet.'] : []), ...ask.slice(0, -1), tell, ...ask.slice(-1)].join('\n')
+}
+
+/** The chart tool's show_range: the pane's Show forecast range (1 request). Never in practice: the range is for now. */
+async function showRangeField($: EngineInterface, coin: string): Promise<string> {
+  if ((await read($, replay)) > 0) return `The forecast range is for now, so it waits while Practice (Replay) is on. Next: /${CHART_COMMAND} practice off`
+  if (desk.options.forecast === 'off') return 'The forecast range is off in the settings: settings {forecast: "on"} turns it on.'
+  // Whether a request went out is the ask's own answer: the clock moves while DaviddTech+ answers.
+  const isSpent = await loadForecast($, coin, true)
+  // What the chart now shows: the range (asked, or kept from the last 6 hours), or the one line the pane shows instead.
+  const f = await read($, forecast)
+  if (f?.status === 'ok') return isSpent ? 'Asked DaviddTech+ for the forecast range (1 request): it is on the chart.' : 'The forecast range is on the chart (read in the last 6 hours: no new request).'
+  return `No forecast range on the chart: ${f?.note || 'DaviddTech+ did not answer.'}`
+}
+
+/** The chart tool's readout: the terminal's h and l, the candle the readout reads, counted back from the newest in view. */
+async function readoutField($: EngineInterface, n: number): Promise<string> {
+  const v = (await viewWindow($))?.view
+  if (!v || v.candles.length === 0) return 'No candles to read yet.'
+  const k = Math.max(0, Math.min(v.candles.length - 1, Math.round(n)))
+  await update($, cursor, () => k)
+  const c = v.candles[v.candles.length - 1 - k] as Candle
+  return `The terminal readout is on the ${whenWords(c.t, /[dwM]$/.test(v.interval))} UTC candle${k === Math.round(n) ? '' : ` (${v.candles.length} candles in view)`}.`
+}
+
+/** How the person's AI works the desk: the system prompt carries it, the same words every turn. */
+export const DESK_TEACH =
+  'Lab desk: the chart beside this chat. The person only types; you work the desk for them. Every button, picker, key and /lab command of the pane has a field on the desk tools: ' +
+  'chart (coin, timeframe, view, trade, guess, replay, marks, alerts, watchlist, tour, fees, rules, settings, close), chart_read (what the chart shows now, trades, learn), chart_history, chart_test, ' +
+  'and by name chart_swarm, chart_workshop, chart_second_look, chart_alerts, chart_trades. After each change, say in one plain line what the chart now shows. ' +
+  'In practice, pass only the person\'s own guess and never say what came next. Before the tour\'s test step, tell the person it uses one try, and why. Read-only: the desk never places orders.'
+
+/** What the chart shows at a glance, to tell whether a tool moved or painted it: coin, interval, place, pick and its layers. */
+type ChartSnap = { coin: string; interval: string; end: number | null; pick: string | null; layers: string[]; replay: number } | null
+async function chartSnap($: EngineInterface): Promise<ChartSnap> {
+  const view = await read($, chart)
+  if (!view) return null
+  const p = await read($, past)
+  const pick = await read($, picked)
+  const mine = (x: { coin: string; interval: string } | null) => x !== null && x.coin === view.coin && x.interval === view.interval
+  const layers = ((await read($, layerList)) ?? []).filter(l => l.coin === view.coin).map(l => l.name)
+  return { coin: view.coin, interval: view.interval, end: mine(p) ? (p as PastView).end : null, pick: mine(pick) ? (pick as PickedTrade).key : null, layers, replay: await read($, replay) }
+}
+
+/**
+ * After a desk tool other than chart and chart_read (whose replies are the full report): one plain line on what the
+ * chart now shows, when the tool moved it, picked a trade or painted it ("The chart now shows ETH 4h, live, with Past
+ * test trades."). Null when nothing changed, and in practice (nothing is pinned there).
+ */
+function chartNowLine(before: ChartSnap, after: ChartSnap): string | null {
+  if (!after || after.replay > 0 || JSON.stringify(before) === JSON.stringify(after)) return null
+  const isDaily = /[dwM]$/.test(after.interval)
+  const place = after.end === null ? 'live' : `looking back to ${whenWords(after.end, isDaily)} UTC`
+  const no = after.pick?.split(':')[2]
+  const added = after.layers.filter(n => !(before?.coin === after.coin ? before.layers : []).includes(n)).map(n => LAYER_WORDS[n] ?? n)
+  return `The chart now shows ${after.coin} ${after.interval}, ${place}${no ? `, Trade ${no} picked` : ''}${added.length > 0 ? `, with ${added.join(' and ')}` : ''}.`
+}
+
+/** The chart tool's fields that need no chart: a call with only these opens none. */
+const DESK_FIELDS: readonly string[] = ['fees', 'watchlist', 'rules', 'settings']
+/** A desk-wide reply with no chart open says so (every reply says what the chart shows). */
+const NO_CHART_OPEN = 'No chart is open: chart with a coin opens one.'
+
+/**
+ * The chart tool's notes as one note: the desk-wide ones a line each (a fee list, the rules), then the chart's in one
+ * line. One Next line in a reply: a later note's own Next is taken off.
+ */
+function joinNotes(desk: readonly string[], chartNotes: readonly string[]): string {
+  const head = desk.filter(x => x !== '')
+  const parts = [...head, ...chartNotes.filter(x => x !== '')]
+  const first = parts.findIndex(x => /(?:^|\s)Next: /.test(x))
+  const kept = parts.map((x, i) => (first >= 0 && i > first ? x.replace(/\s*Next: .*$/, '') : x))
+  return [kept.slice(0, head.length).filter(x => x !== '').join('\n'), kept.slice(head.length).filter(x => x !== '').join(' ')].filter(x => x !== '').join('\n')
+}
+
+/** Puts a line before a reply's closing data and source lines (they stay last). */
+function beforeSources(text: string, line: string): string {
+  const lines = text.split('\n')
+  let at = lines.length
+  while (at > 0 && /^(Market data: |Source: )/.test(lines[at - 1] ?? '')) at--
+  return [...lines.slice(0, at), line, ...lines.slice(at)].join('\n')
+}
+
+/** The same, and before the reply's own Next line when that is the line right above them: the Next step stays the last thing said. */
+function beforeClosing(text: string, line: string): string {
+  const lines = text.split('\n')
+  let at = lines.length
+  while (at > 0 && /^(Market data: |Source: )/.test(lines[at - 1] ?? '')) at--
+  if (at > 0 && /^Next: /.test(lines[at - 1] ?? '')) at--
+  return [...lines.slice(0, at), line, ...lines.slice(at)].join('\n')
+}
+
+/** chart_read's own lines: before the candles' CSV when there is one (words stay with words), else before the data line. */
+function beforeCsv(text: string, line: string): string {
+  const lines = text.split('\n')
+  const at = lines.findIndex(l => /^Last \d+ candles?:$/.test(l))
+  return at < 0 ? beforeClosing(text, line) : [...lines.slice(0, at), line, ...lines.slice(at)].join('\n')
+}
+
 /** What the chart shows, for Claude: a summary and, with `rows` > 0, the last candles as CSV with indicator columns. */
-async function chartReport($: EngineInterface, note: string, rows: number): Promise<string> {
-  const view = await seenChart($)
+async function chartReport($: EngineInterface, note: string, rows: number, withTrades = false): Promise<string> {
+  // The view the person sees: looking back, the candles up to the last one in view (windowOf), never the live ones.
+  const seen = await viewWindow($)
+  const whole = seen?.view ?? null
+  const back = seen?.win.back ?? 0
+  const view = whole && back > 0 ? { ...whole, candles: whole.candles.slice(0, Math.max(1, whole.candles.length - back)) } : whole
   // Said alerts are kept across sessions: Claude can tell them before any chart is open.
-  if (!view) return [`${note} No chart is open. Call chart with a coin to open one.`.trim(), saidLine(saidFrom(await $.store.get('alertsSaid').catch(() => undefined)), await $.clock.now())].filter(x => x !== '').join('\n')
+  if (!view) return [`${note} No chart is open. Call chart with a coin to open one.`.trim(), waitingLine((await read($, alerts)) ?? []), saidLine(saidFrom(await $.store.get('alertsSaid').catch(() => undefined)), await $.clock.now())].filter(x => x !== '').join('\n')
   const m = await read($, market)
   const ctx = m?.coins[view.coin]
   const ids = await read($, studies)
@@ -2888,8 +4118,11 @@ async function chartReport($: EngineInterface, note: string, rows: number): Prom
   const lines = [
     note,
     `Chart: ${view.coin} ${view.interval}, ${view.candles.length} candles${view.error ? ` (last refresh failed: ${view.error})` : ''}.`,
+    paneClosed ? 'The chart pane is closed: chart with a coin opens it again.' : '',
+    // Looked back (the chart bar, the terminal's keys, a Trades pick or a test that moved the chart to its newest trade).
+    back > 0 && last ? `Looking back: candles up to ${whenWords(last.t, /[dwM]$/.test(view.interval))} UTC, not live.${seen?.win.isShort ? ' The place asked for is older than the candles at hand: these are the oldest ones.' : ''}` : '',
     at > 0 && last
-      ? `Bar replay is on: it is ${utcText(closedAt(last.t, view.interval))} UTC on the chart (the last shown candle opened ${utcText(last.t)}, close ${fmtPrice(last.c)}): the person is practising, so the later candles are hidden from you too. Do not say or guess what came next; ask what they expect, then they press Higher, Lower or Next candle in the pane.`
+      ? `Bar replay is on: it is ${utcText(closedAt(last.t, view.interval))} UTC on the chart (the last shown candle opened ${utcText(last.t)}, close ${fmtPrice(last.c)}): the person is practising, so the later candles are hidden from you too. Do not say or guess what came next; ask what they expect, then pass their own answer as chart guess (higher or lower), or they press Higher, Lower or Next candle in the pane.`
       : ctx && isMarket(view.coin)
         ? `Price ${fmtPrice(ctx.price)}, 24h ${fmtPct(changePct(ctx))} (${kindOf(view.coin)}, traded round the clock on Hyperliquid${usClosed(view.coin, await $.clock.now()) ? '; its US market is closed now' : ''}).`
         : ctx
@@ -2897,14 +4130,19 @@ async function chartReport($: EngineInterface, note: string, rows: number): Prom
           : '',
     `Indicators: ${listText(ids)}.`,
     ...valueLines(list),
-    drawsReadings ? readingsLine(view.candles) : '',
-    await rangeLine($, view),
+    // The readings are about now: the pane works them out on the chart's own newest candles, also while looking back.
+    drawsReadings ? readingsLine((seen?.live ?? view).candles, back > 0) : '',
+    // The range is drawn right of the newest candle, on the live chart: its words keep that candle's price while looking back.
+    await rangeLine($, seen?.live ?? view),
     compareLine(compareFor(await read($, compare), view), view),
-    marksLine(await coinMarks($, view.coin), view.candles),
+    // Marks are said as of now (a trend line's price "now", a plan's outcome so far): the live chart's candles, also while looking back.
+    marksLine(await coinMarks($, view.coin), (seen?.live ?? view).candles),
     layersLine((await read($, layerList)) ?? [], view.coin, list, INTERVALS[view.interval] ?? 0),
-    ((await read($, alerts)) ?? []).length > 0 ? `Alerts waiting: ${((await read($, alerts)) ?? []).map(alertText).join(' · ')}.` : '',
+    dropReadLine(view.coin, (await read($, layerList)) ?? [], at > 0),
+    ...(await tradeViewLines($, view, seen?.live.candles ?? view.candles, withTrades)),
+    waitingLine((await read($, alerts)) ?? []),
     // Their open position on this coin, drawn on the live chart (none in replay).
-    at > 0 ? '' : await positionLine($, view.coin, ctx?.price ?? last?.c ?? null),
+    at > 0 ? '' : await positionLine($, view.coin, ctx?.price ?? (seen?.live ?? view).candles.at(-1)?.c ?? null),
     // Said alerts carry live prices: none while the person practises.
     at > 0 ? '' : saidLine(saidFrom(await $.store.get('alertsSaid').catch(() => undefined)), await $.clock.now()),
   ]
@@ -2916,11 +4154,47 @@ async function chartReport($: EngineInterface, note: string, rows: number): Prom
   return lines.filter(x => x !== '').join('\n')
 }
 
+/**
+ * chart_read's lines on a test's trades, as the chart shows them: the trade picked ("Picked trade: Trade 11 on 1h · in
+ * 15 Nov 09:00 at 97,412 · out 21:00 at 97,101 · Won 0.2% · closed by the rule."), the newest one of the coin's list
+ * with where a chart of another interval draws it ("Newest test trade: Trade 87 on 1h · …; made on 1h, shown on 15m,
+ * drawn on the 09:45 candle."), and with `withTrades` up to 30 rows of the list, newest first. Every time is the open
+ * of the test's own candle. In practice only trades closed at the replay point are said, and none is picked.
+ * `shown`: the view's candles; `live`: the chart's own (with the older ones kept, where a trade is looked for).
+ */
+async function tradeViewLines($: EngineInterface, shown: ChartView, live: readonly Candle[], withTrades: boolean): Promise<string[]> {
+  await listsReady($)
+  const at = await read($, replay)
+  const pick = at > 0 ? null : await read($, picked)
+  const isMine = pick !== null && pick.coin === shown.coin && pick.interval === shown.interval
+  const list = await shownList($, shown.coin, isMine ? pick : null)
+  const out: string[] = []
+  if (!list) {
+    // A layer kept by 1.5.4 has no list: its picked trade is said from the chart's own marks.
+    const held = isMine ? heldTrades(await shownMarks($, shown.coin, shown.candles)).find(m => tradeKey(m) === pick.key) : undefined
+    return held ? [`Picked trade: ${tradeLine(held.info, held.t, held.t2, /[dwM]$/.test(shown.interval))}.`] : []
+  }
+  const last = shown.candles.at(-1)
+  const [listStep, chartStep] = [INTERVALS[list.interval] ?? 0, INTERVALS[shown.interval] ?? 0]
+  // In practice a trade is said only once the candle that closed it is on the chart (the chart's own reveal rule).
+  const rows = at > 0 && last ? list.rows.filter(r => r.how !== 'still open' && r.t2 + listStep <= last.t + chartStep) : list.rows
+  const candles = at > 0 ? shown.candles : reachAll(shown.coin, shown.interval, live)
+  const picked1 = isMine ? rows.find(r => rowKey(r) === pick.key) : undefined
+  if (picked1) out.push(`Picked trade: ${rowLine(list, picked1, shown.interval)}.`)
+  const newest = rows.at(-1)
+  if (newest) {
+    const where = madeShownWords(list, newest, shown.interval, candles)
+    out.push(`Newest ${list.layer === 'swarm' ? 'Swarm' : 'test'} trade: ${rowLine(list, newest, shown.interval)}${where ? `; ${where}` : ''}.`)
+  }
+  if (withTrades) out.push(...listReport(list, rows))
+  return out
+}
+
 /** The three readings the desktop pane shows over the chart, with their reasons, so Claude's words match the screen. */
-function readingsLine(candles: readonly Candle[]): string {
+function readingsLine(candles: readonly Candle[], isBack = false): string {
   const tiles = glanceOf(candles)
   if (!tiles) return ''
-  return `Readings over the chart in the desktop pane (worked out on the PC from the candles shown): ${tiles.map(t => `${t.label} ${t.value}, because ${t.why}${readingNums(t)}`).join(' · ')}. When you explain the chart, use these same words.`
+  return `Readings over the chart in the desktop pane (worked out on the PC from ${isBack ? 'the newest candles: they are about now, also while looking back' : 'the candles shown'}): ${tiles.map(t => `${t.label} ${t.value}, because ${t.why}${readingNums(t)}`).join(' · ')}. When you explain the chart, use these same words.`
 }
 
 /** The numbers behind a reading, in brackets: the average now and 10 candles ago, the 50-candle low and high. */
@@ -2947,10 +4221,10 @@ async function rangeLine($: EngineInterface, view: ChartView): Promise<string> {
       const cap = fanCaption(fc.fan, lastPrice, fmtPrice, 200)
       const fund = fundOf(view.coin)
       const from = fund ? `; read from ${fund.symbol}, ${fund.what}, as its % moves placed at ${nameOf(view.coin)}'s price` : ''
-      return `DaviddTech+ range on the chart (the shaded band right of the last candle, asked ${utcText(fc.at)} UTC${from}): ${cap.lineA} ${cap.lineB}. These are the words under the chart: use them when you explain the band, and end with: ${SOURCE_LINE}`
+      return `DaviddTech+ forecast range on the chart (the shaded band right of the last candle, asked ${utcText(fc.at)} UTC${from}): ${cap.lineA} ${cap.lineB}. These are the words under the chart: use them when you explain the band, and end with: ${SOURCE_LINE}`
     }
-    if (fc.status === 'ask' || fc.status === 'error') return `DaviddTech+ range: not drawn. The pane says: ${fc.note}`
-    if (fc.status === 'missing') return `DaviddTech+ range: not connected, so none is drawn. ${MISSING_LINES.join(' ')}`
+    if (fc.status === 'ask' || fc.status === 'error') return `DaviddTech+ forecast range: not drawn. The pane says: ${fc.note}`
+    if (fc.status === 'missing') return `DaviddTech+ forecast range: not connected, so none is drawn. ${MISSING_LINES.join(' ')}`
     return ''
   } catch {
     return ''
@@ -2989,7 +4263,37 @@ async function shownMarks($: EngineInterface, coin: string, candles: readonly Ca
     .filter(a => a.coin === coin && !a.when)
     .map((a): Mark => ({ coin: a.coin, kind: 'level', price: a.price, label: `alert ${a.dir}` }))
   const layers = (await read($, layerList)) ?? []
-  return [...layerMarks((await replayIsOn($)) ? quietLegacy(layers) : layers, coin, candles), ...(await coinMarks($, coin)), ...alertLines]
+  const isReplay = await replayIsOn($)
+  const drawn = layerMarks(isReplay ? quietLegacy(layers) : layers, coin, candles)
+  // The picked trade is drawn from its own row of the test's list when the layer no longer keeps it (it keeps the
+  // newest 20 with their prices); never in practice, where no trade is picked.
+  const own = isReplay ? [] : pickedMarks(await read($, picked), coin, candles, drawn, hasList(layers, coin))
+  return [...drawn, ...own, ...(await coinMarks($, coin)), ...alertLines]
+}
+
+/**
+ * The test list a coin's chart shows (menuList): the picked trade's own, else the newest run's, and only one whose
+ * layer is still on the chart (a layer taken off with remove_layers takes its list out of the menu and chart_read).
+ */
+async function shownList($: EngineInterface, coin: string, pick: PickedTrade | null): Promise<TestList | null> {
+  return menuList(coin, pick, hasList((await read($, layerList)) ?? [], coin))
+}
+
+/**
+ * Every trade of the list the Trades menu shows on this coin, oldest first, as the chart's trades are (heldTrades):
+ * those on these candles as the chart draws them, the others from their own rows, so a surface can list and step
+ * through all of them with none held by the layer. None in practice. Null when the coin has no list (a layer kept by
+ * 1.5.4): heldTrades(marks) is then all there is.
+ */
+async function listTrades($: EngineInterface, coin: string, marks: readonly Mark[]): Promise<{ list: TestList; trades: HeldTrade[]; others: TestList[] } | null> {
+  if (await replayIsOn($)) return null
+  const list = await shownList($, coin, await read($, picked))
+  if (!list) return null
+  // The coin's other lists on the chart (a test's beside the Swarm's): the menu's last rows show them.
+  const others = listsOn(coin, hasList((await read($, layerList)) ?? [], coin)).filter(l => l.layer !== list.layer)
+  const held = new Map(heldTrades(marks).map(m => [tradeKey(m), m] as const))
+  const trades = list.rows.map((r): HeldTrade => held.get(rowKey(r)) ?? { coin, kind: 'span', price: 0, t: r.t, t2: r.t2, label: '', ...(list.ink ? { ink: list.ink } : {}), trade: r.ret > 0 ? 'won' : 'lost', info: { no: r.no, of: list.rows.length, side: r.side, entry: r.entry, exit: r.exit, ret: r.ret, how: r.how, ...(r.stop !== undefined ? { stop: r.stop } : {}), ...(r.take !== undefined ? { take: r.take } : {}), ...(r.why ? { why: r.why } : {}) } })
+  return { list, trades, others }
 }
 
 /** The legend's plain names for the pins and spans the Lab's tools leave on the chart; any other layer keeps its own. */
@@ -3001,14 +4305,22 @@ const LAYER_WORDS: Record<string, string> = { test: 'Past test trades', swarm: '
  * Each says the interval it was made on when known (`step`), and the Lab's own (`lab`) also when all of its marks are
  * before these candles (`older`), so the legend can say so.
  */
-async function namedLayers($: EngineInterface, coin: string, candles: readonly Candle[]): Promise<{ name: string; ink: string; marks: Mark[]; of?: number; step?: number; lab?: 'trades' | 'cases'; older?: boolean }[]> {
+async function namedLayers($: EngineInterface, coin: string, candles: readonly Candle[]): Promise<{ name: string; ink: string; marks: Mark[]; of?: number; step?: number; lab?: 'trades' | 'cases'; older?: boolean; inMenu?: boolean }[]> {
   // In bar replay the count of them all would say how many trades come later: the name alone.
   const isReplay = await replayIsOn($)
   const first = candles[0]
-  return ((await read($, layerList)) ?? []).flatMap(l => {
+  // The picked trade drawn from its own row of the test's list (shownMarks) is one of its layer's trades: named with
+  // them, so the picture reads it on that layer's row, says the interval it was made on, and counts it in view.
+  const pick = isReplay ? null : await read($, picked)
+  const layers = (await read($, layerList)) ?? []
+  const has = hasList(layers, coin)
+  const pickLayer = pick && pick.coin === coin && pick.key !== '' ? (menuList(coin, pick, has)?.layer ?? null) : null
+  const onChart = listsOn(coin, has)
+  return layers.flatMap(l => {
     // In practice a layer that does not know its interval keeps its results to itself (quietLegacy).
     const isMine = l.coin === coin && (l.points?.length ?? 0) === 0
-    const own = isMine ? layerMarks(isReplay ? quietLegacy([l]) : [l], coin, candles) : []
+    const kept = isMine ? layerMarks(isReplay ? quietLegacy([l]) : [l], coin, candles) : []
+    const own = isMine && pickLayer === l.name ? [...kept, ...pickedMarks(pick, coin, candles, kept, has)] : kept
     // A Lab test's trades say how many of them all are in view ("2 of 14 in view").
     const of = isReplay ? 0 : Math.max(0, ...(l.spans ?? []).map(s => tradeInfoOf(s.info)?.of ?? 0))
     const made = madeOn(l)
@@ -3018,13 +4330,18 @@ async function namedLayers($: EngineInterface, coin: string, candles: readonly C
     if (own.length > 0) return [{ name, ink: l.ink ?? '', marks: own, ...(of > 0 ? { of } : {}), ...about }]
     // None on these candles because every one is before them: the Lab's own layer says so rather than vanish.
     const newest = Math.max(-Infinity, ...(l.pins ?? []).map(p => p.t), ...(l.spans ?? []).map(s => s.t2))
-    return isMine && lab && first && Number.isFinite(newest) && newest < first.t ? [{ name, ink: l.ink ?? '', marks: [], ...about, older: true }] : []
+    // With its list at hand the Trades menu reaches them (never in practice, which lists none): the legend says so.
+    const inMenu = !isReplay && lab === 'trades' && onChart.some(x => x.layer === l.name)
+    return isMine && lab && first && Number.isFinite(newest) && newest < first.t ? [{ name, ink: l.ink ?? '', marks: [], ...about, older: true, ...(inMenu ? { inMenu } : {}) }] : []
   })
 }
 
 /**
  * Candles hidden right of the view while looking back on this chart; 0 is the live chart. Kept by the time of the last
- * candle in view, so a new candle leaves the view where it was.
+ * candle in view, so a new candle leaves the view where it was. It counts in the candles it is given: give it
+ * viewWindow's (the older candles kept this session included) and a place before the live chart's own candles is
+ * found where it is. A place older than every candle given still answers the oldest one; viewWindow says so
+ * (`win.isShort`), so no surface takes that for the place asked.
  */
 function backOf(p: PastView | null, coin: string, interval: string, candles: readonly Candle[]): number {
   if (!p || p.coin !== coin || p.interval !== interval || candles.length === 0) return 0
@@ -3037,10 +4354,12 @@ async function lookBack($: EngineInterface, coin: string, interval: string, cand
   await update($, past, () => (back <= 0 || !k ? null : { coin, interval, end: k.t }))
 }
 
-/** Back to the live chart: nothing looked back on, no trade picked. */
+/** Back to the live chart: nothing looked back on, no trade picked, the member's own zoom, the Trades menu on its first page. */
 async function toLive($: EngineInterface): Promise<void> {
   await update($, past, () => null)
   await update($, picked, () => null)
+  await update($, framePitch, () => 0)
+  await update($, tradePage, () => 0)
 }
 
 type HeldTrade = Mark & { info: TradeInfo; t: number; t2: number }
@@ -3086,8 +4405,10 @@ function fanLabelOf(fan: { steps: number; unit: string } | null): string | null 
  * app's theme and zoom) and every candle with its indicator columns as CSV. Files the person keeps and shares.
  */
 async function saveChart($: EngineInterface): Promise<string> {
-  const view = await seenChart($)
-  if (!view || view.candles.length === 0) return `Open a chart first. Next: /${CHART_COMMAND} BTC 1h, then /${CHART_COMMAND} save.`
+  // The chart as the person sees it: looked back past the live chart's own candles, the saved one is that window too.
+  const seen = await viewWindow($)
+  const view = seen?.view
+  if (!seen || !view || view.candles.length === 0) return `Open a chart first. Next: /${CHART_COMMAND} BTC 1h, then /${CHART_COMMAND} save.`
   const list = await chartStudies($, view)
   const fc = await read($, forecast)
   // In bar replay the range (made at today's price) stays off, as on the pane.
@@ -3097,7 +4418,7 @@ async function saveChart($: EngineInterface): Promise<string> {
   // bar's zoom when one is set.
   const dz = await read($, deskZoom)
   const pitch = (dz >= 0 ? ZOOM_PITCH[dz] : ZOOM_PITCH[await read($, zoom)]) ?? 8
-  const back = isReplay ? 0 : Math.min(backOf(await read($, past), view.coin, view.interval, view.candles), deskFarthest({ candles: view.candles, cursor: 0, fan: null, pitch }))
+  const back = isReplay ? 0 : Math.min(seen.win.back, deskFarthest({ candles: view.candles, cursor: 0, fan: null, pitch }))
   const svg = deskSvg(
     {
       candles: view.candles,
@@ -3123,9 +4444,12 @@ async function saveChart($: EngineInterface): Promise<string> {
   const file = `lab-charts/${cmdOf(view.coin).toLowerCase().replace(/[^a-z0-9]/g, '')}_${view.interval}_${at}`
   const csv = chartCsv(view, list, view.candles.length)
   const card = shareCard(svg, view.candles.slice(0, view.candles.length - back), view.coin, view.interval, iso.slice(0, 16).replace('T', ' '), desk.theme, PALETTES[desk.options.palette])
+  // In words inside both files, as the pane says it: up to the last candle in view (in bar replay, the replay point).
+  const alt = deskAlt(view.coin, view.interval, view.candles.slice(0, view.candles.length - back), fan !== null && back === 0, list)
+  const title = alt.split(', ')[0] ?? alt
   try {
-    await $.fs.write(`${file}.svg`, shrinksSvg(svg, 'window'))
-    await $.fs.write(`${file}_card.svg`, shrinksSvg(card))
+    await $.fs.write(`${file}.svg`, shrinksSvg(titledSvg(svg, title, alt), 'window'))
+    await $.fs.write(`${file}_card.svg`, shrinksSvg(titledSvg(card, title, alt)))
     await $.fs.write(`${file}.csv`, csv.join('\n') + '\n')
   } catch (err) {
     return `Could not save the chart (${err instanceof Error ? err.message : String(err)}).`
@@ -3288,6 +4612,7 @@ async function marketNow($: EngineInterface): Promise<Market | null> {
 function stopChart($: EngineInterface) {
   desk.chartTimer?.cancel()
   desk.chartTimer = null
+  barLast = null
   $.ui.status(undefined)
 }
 
@@ -3310,7 +4635,7 @@ async function showStatus($: EngineInterface): Promise<void> {
   const view = await read($, chart)
   if (!view) return
   const at = await read($, replay)
-  if (at > 0) return void $.ui.status(`Lab desk READ-ONLY · bar replay · ${nameOf(view.coin)} ${view.interval} at ${utcText(closedAt(at, view.interval))} UTC`)
+  if (at > 0) return void $.ui.status(`Lab desk READ-ONLY · Practice (Replay) · ${nameOf(view.coin)} ${view.interval} at ${utcText(closedAt(at, view.interval))} UTC`)
   const m = await read($, market)
   $.ui.status(statusText(view.coin, m?.coins[view.coin], chartDataAt(view.at, m, view.coin), await read($, checked), refreshMs(view.interval)))
 }
@@ -3356,7 +4681,8 @@ async function refreshChart($: EngineInterface): Promise<void> {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    await update($, chart, v => (v ? { ...v, error: message } : v))
+    // Only the chart this read was for: a slow read of the chart left behind never marks the one open now.
+    await update($, chart, v => (v && v.coin === view.coin && v.interval === view.interval ? { ...v, error: message } : v))
   } finally {
     await showStatus($).catch(() => undefined)
     // Only the refresh that still owns the flag clears it (a hung one may have been passed over).
@@ -3386,7 +4712,7 @@ function isForecastCurrent(fc: ForecastView | null, coin: string, now: number): 
  * Asks DaviddTech+ for the coin's forecast at the live price (price_now). A guest account is asked first: the
  * range waits for its button (`isAsked`), since it costs one of the guest's few daily requests.
  */
-async function loadForecast($: EngineInterface, coin: string, isAsked = false): Promise<void> {
+async function loadForecast($: EngineInterface, coin: string, isAsked = false): Promise<boolean> {
   // A second ask while one is on its way waits for it: a double press never spends two of a guest's requests.
   const flight = `${coin}:${desk.options.horizon}:${isAsked ? 'asked' : 'auto'}`
   const running = forecastFlights.get(flight)
@@ -3397,29 +4723,31 @@ async function loadForecast($: EngineInterface, coin: string, isAsked = false): 
 }
 
 /** The forecast asks on their way, by coin, horizon and whether the person pressed for it. */
-const forecastFlights = new Map<string, Promise<void>>()
+const forecastFlights = new Map<string, Promise<boolean>>()
 
-async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boolean): Promise<void> {
+/** Whether DaviddTech+ was asked for a range (one request went out); false when off, kept from the last 6 hours, or not asked. */
+async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boolean): Promise<boolean> {
   const horizon = desk.options.horizon
   const now = await $.clock.now()
+  let isSpent = false
   if (desk.options.forecast === 'off') {
     await update($, forecast, (): ForecastView => ({ coin, horizon, at: now, status: 'off', fan: null, note: '' }))
-    return
+    return false
   }
   // A market DaviddTech+ has no symbol or fund for (Oil, US Tech 100) asks nothing: no tool list, no usage, no range.
   const symbol = symbolFor(coin)
   if (symbol === null) {
-    const none: ForecastView = { coin, horizon, at: now, status: 'error', fan: null, note: `No DaviddTech+ range for ${nameOf(coin)} yet.` }
+    const none: ForecastView = { coin, horizon, at: now, status: 'error', fan: null, note: `No DaviddTech+ forecast range for ${nameOf(coin)} yet.` }
     const onChart = (await read($, chart))?.coin
     if (onChart === undefined || onChart === coin) await update($, forecast, () => none)
-    return
+    return false
   }
   const key = `forecast:${coin}:${horizon}`
   const saved = (await $.store.get(key).catch(() => undefined)) as { at?: number; view?: ForecastView } | undefined
   if (saved?.view && typeof saved.at === 'number' && now - saved.at < FORECAST_TTL_MS && saved.view.status === 'ok') {
     const kept: ForecastView = { ...saved.view, coin, horizon, at: saved.at }
     await update($, forecast, () => kept)
-    return
+    return false
   }
   const tools = await $.tool.list().catch(() => [])
   const price = (await read($, market))?.coins[coin]?.price ?? null
@@ -3442,10 +4770,11 @@ async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boole
     } catch {
       continue
     }
+    isSpent = true
     if (answer.isError) {
       const why = firstText(answer.content as { type: string; text?: string }[])
       const fund = fundOf(coin)
-      view = { coin, horizon, at: now, status: 'error', fan: null, note: `DaviddTech+ has no range for ${args.symbol}${fund ? ` (${fund.what})` : ''} right now${why ? `: ${why}` : '.'}` }
+      view = { coin, horizon, at: now, status: 'error', fan: null, note: `DaviddTech+ has no forecast range for ${args.symbol}${fund ? ` (${fund.what})` : ''} right now${why ? `: ${why}` : '.'}` }
       break
     }
     const got = fanFrom(answer.structuredContent)
@@ -3460,13 +4789,48 @@ async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boole
   // A slow answer for a coin the chart has already left never covers the range of the coin shown now.
   const onChart = (await read($, chart))?.coin
   if (onChart === undefined || onChart === coin) await update($, forecast, () => view)
+  return isSpent
+}
+
+/**
+ * After a timeframe switch on the same coin: puts the kept pick and looked-back place where the new interval's candles
+ * have them (landSwitch). A place older than the candles at hand starts the one read of older candles and is settled
+ * when it lands, never waited for here (a typed /lab-chart must answer soon); the pane says "Loading older candles…"
+ * meanwhile. Out of reach, the chart is live with a toast saying where the candles start.
+ */
+async function landKept($: EngineInterface, kept: { pick: PickedTrade | null; past: PastView | null }, coin: string, interval: string, from: string, isAfterFill: boolean): Promise<void> {
+  const view = await read($, chart)
+  if (!view || view.coin !== coin || view.interval !== interval || view.candles.length === 0) return
+  if (isAfterFill) {
+    // The member moved on while the candles were read: their place stands.
+    const [nowPick, nowPast] = [await read($, picked), await read($, past)]
+    if ((nowPick?.key ?? null) !== (kept.pick?.key ?? null) || (nowPast?.end ?? null) !== (kept.past?.end ?? null) || (nowPast !== null && nowPast.interval !== interval)) return
+  }
+  const isAll = !reachNeedsFill(coin, interval, view.candles)
+  const land = landSwitch(kept, { coin, interval, from, all: reachAll(coin, interval, view.candles), isAll, has: hasList((await read($, layerList)) ?? [], coin), ...(paneCount !== null ? { n: paneCount } : {}) })
+  if (land.needsFill && !isAfterFill) {
+    await update($, picked, () => kept.pick)
+    await update($, past, () => kept.past)
+    void fillReach(reachDeps($), coin, interval, view.candles)
+      .then(() => landKept($, kept, coin, interval, from, true))
+      .catch(() => undefined)
+    return
+  }
+  // The read failed: the chart is live rather than on a place it cannot show, and a toast says why.
+  await update($, picked, () => (land.needsFill ? null : land.pick))
+  await update($, past, () => (land.needsFill ? null : land.past))
+  if (land.needsFill) $.ui.toast(SWITCH_READ_FAILED)
+  else if (land.toast) $.ui.toast(land.toast)
 }
 
 /** Points the chart at a coin and interval, opens the pane and starts its refresh. */
 async function showChart($: EngineInterface, coin: string, interval: string, focus: boolean): Promise<{ text: string }> {
+  paneClosed = false
   const before = await read($, chart)
   const isSwitch = !before || before.coin !== coin || before.interval !== interval
   const endsReplay = isSwitch && (await read($, replay)) > 0
+  // Another timeframe of the same coin, replay off: the picked trade and a looked-back place come along (keepOnSwitch).
+  const kept = isSwitch && before && before.coin === coin && !endsReplay ? keepOnSwitch({ coin, interval: before.interval, to: interval }, await read($, picked), await read($, past)) : null
   if (endsReplay) {
     await update($, replay, () => 0)
     // A Coin or Timeframe pick in the middle of practice still says how it went.
@@ -3481,6 +4845,11 @@ async function showChart($: EngineInterface, coin: string, interval: string, foc
     .catch((err: unknown) => ({ isPlaced: false as const, reason: err instanceof Error ? err.message : String(err) }))
   await refreshChart($)
   startChartTimer($, interval)
+  // The saved test lists come back once a session, before the chart first needs one.
+  await listsReady($)
+  // The TradingView alert pins are an interval's own: after a switch they are that chart's, or none.
+  if (isSwitch && tv.kept.length > 0 && (await read($, replay)) === 0) await tvRepin($, coin, interval)
+  if (kept && before && (kept.pick || kept.past)) await landKept($, kept, coin, interval, before.interval, false)
   const fc = await read($, forecast)
   if (!isForecastCurrent(fc, coin, await $.clock.now())) {
     // A cold DaviddTech+ answer never holds up the reply: after 1.5 s the range keeps loading on its own.
@@ -3493,7 +4862,7 @@ async function showChart($: EngineInterface, coin: string, interval: string, foc
   const now = await $.clock.now()
   const facts =
     (await read($, replay)) > 0
-      ? `${name} in bar replay`
+      ? `${name} in Practice (Replay)`
       : ctx && isMarket(coin)
         ? `${name} ${fmtPrice(ctx.price)} · 24h ${fmtPct(changePct(ctx))}. ${name} here is ${kindOf(coin)}, traded round the clock on Hyperliquid${usClosed(coin, now) ? '; its US market is closed now, so this price is from that round-the-clock trading' : ''}`
         : ctx
@@ -3506,7 +4875,7 @@ async function showChart($: EngineInterface, coin: string, interval: string, foc
     : waits
       ? `${name} ${interval} chart set; it draws as soon as a window shows this session (none has attached yet).`
       : `The chart pane could not open here (${opened.reason}).`
-  return { text: `${placed} ${facts}.${endsReplay ? ' Bar replay ended with the switch.' : ''}` }
+  return { text: `${placed} ${facts}.${endsReplay ? ' Practice (Replay) ended with the switch.' : ''}` }
 }
 
 /** An SVG's own width and height (from its viewBox), for the Svg element's box; none when it has no viewBox. */
@@ -3717,16 +5086,18 @@ const POSITION_MS = 30_000
 
 export const ALERTS_TOOL = {
   name: 'chart_alerts',
+  title: 'Their TradingView alerts and how each did',
   description:
     "The person's TradingView alerts, as they reached the Lab desk through DaviddTech+ (set up with /lab-tv on). " +
     'action "list": the latest alerts, each with the DaviddTech+ 5-day range for that symbol at that moment when one was ready. ' +
     'action "score": the live track record of each alert: what came 5, 20 and 50 candles after it (from the first candle opening after it arrived, funding counted, no fees) next to any candle, ' +
     "the alerts where DaviddTech+ leaned the same way against the rest, and the backtest of the alert's rule when it sent one. That full view comes when one alert matches (give name); otherwise up to 6 alerts get one line each, 20 candles on. Under 10 cases there are no numbers: say so plainly. " +
-    'Only Hyperliquid perps are graded; stocks and currency pairs are listed with their DaviddTech+ range. Read-only: it never places or sends orders.',
+    'Only Hyperliquid perps are graded; stocks and currency pairs are listed with their DaviddTech+ forecast range. Read-only: it never places or sends orders.',
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'score'] },
+      action: { type: 'string', enum: ['list', 'score', 'on', 'off', 'clear'], description: 'on starts reading their alerts (/lab-tv on: with link, or it asks DaviddTech+ for their private link), off stops, clear drops the kept ones' },
+      link: { type: 'string', description: 'For "on": the alerts link they gave' },
       name: { type: 'string', description: 'For "score": one alert by name (part of it is enough); all of them when left out' },
       count: { type: 'number', description: 'For "list": how many, default 10, up to 50' },
     },
@@ -3737,6 +5108,7 @@ export const ALERTS_TOOL = {
 } as const
 export const TRADES_TOOL = {
   name: 'chart_trades',
+  title: 'Their own Hyperliquid trades',
   description:
     "The person's own Hyperliquid trades over the last 90 days, from the public wallet address they set with /lab-trades (read straight from Hyperliquid by their PC; the address never goes to DaviddTech): " +
     'round trips pinned on the chart, net after fees, the share that made money, how long trades ran, per coin and long vs short, and next to their TradingView alerts: alerts taken vs skipped, how late, and what the skipped ones did. ' +
@@ -3749,6 +5121,7 @@ export const TRADES_TOOL = {
       wallet: { type: 'string', description: 'Another public 0x address to read once instead of their own (not kept; their own stays the one set with /lab-trades)' },
       position: { type: 'boolean', description: "Their open position on the chart's coin now, read from Hyperliquid, instead of the trips" },
       days: { type: 'number', description: 'Only trips closed in the last N days, 1 to 90, e.g. 7 for the week (the summary only, not with review)' },
+      keep: { type: 'boolean', description: 'true keeps the wallet given for the chart and later reads (/lab-trades 0x…); false forgets the kept one (/lab-trades off)' },
       review: { type: 'boolean', description: 'The trade review instead: where their trips did worse than their own usual (time of day, weekday, coin, side, after a loss or a win, size, how long held), each gap checked against chance' },
     },
   },
@@ -3759,6 +5132,8 @@ export const TRADES_TOOL = {
 
 export const LOOK_TOOL = {
   name: 'chart_second_look',
+  title: 'A second look before they trade',
+  isReadOnly: true,
   description:
     'A second look before the person trades: their idea set against their own rules file (/lab-rules), the market now (price, 24h change, funding, rsi, the 1d trend) and the leaks from their own trade review that apply right now. ' +
     'Use it when they say they are about to open a trade or ask for a second look. It returns a brief; answer it with exactly the 3 strongest reasons against, each naming a rule or a fact, then what would take the strongest away. Never tell them what to trade. Read-only.',
@@ -3836,6 +5211,16 @@ async function tvPoll($: EngineInterface, quiet = false): Promise<number> {
   } finally {
     tv.busy = false
   }
+}
+
+/**
+ * The "tv alerts" layer after the chart moved to another coin or interval: that chart's own alerts, and with none the
+ * pins left from the chart before come off (they were another interval's).
+ */
+async function tvRepin($: EngineInterface, coin: string, interval: string): Promise<void> {
+  if (alertPins(tv.kept, coin, interval, await read($, market)).length > 0) return void (await tvPins($, coin, interval))
+  const all = (await read($, layerList)) ?? []
+  if (all.some(l => l.coin === coin && l.name === ALERT_LAYER)) await setLayers($, all.filter(l => !(l.coin === coin && l.name === ALERT_LAYER)))
 }
 
 /** The alert pins for this coin and interval, as the "tv alerts" layer. */
@@ -3947,7 +5332,11 @@ function tvStatus(): string {
   return [head, `${tv.kept.length} kept on this PC.`, tvListText(tv.kept, 8), usage].join('\n')
 }
 
-async function tvAlertsTool($: EngineInterface, input: { action?: unknown; name?: unknown; count?: unknown }): Promise<string> {
+async function tvAlertsTool($: EngineInterface, input: { action?: unknown; name?: unknown; count?: unknown; link?: unknown }): Promise<string> {
+  // The /lab-tv verbs, the same functions: on (with their link, or asking DaviddTech+ for it), off and clear.
+  if (input.action === 'on') return tvOn($, typeof input.link === 'string' && input.link.trim() !== '' ? input.link.trim() : null)
+  if (input.action === 'off') return tvOff($)
+  if (input.action === 'clear') return tvClear($)
   if (input.action === 'score') return tvScore($, typeof input.name === 'string' ? input.name : '')
   const n = Number(input.count)
   const count = Number.isFinite(n) && n >= 1 ? Math.min(50, Math.round(n)) : 10
@@ -4124,7 +5513,7 @@ async function positionLine($: EngineInterface, coin: string, price: number | nu
 
 /** chart_trades position: the wallet's open position on the chart's coin now, in words. */
 async function positionRun($: EngineInterface, wallet: string): Promise<string> {
-  if ((await read($, replay)) > 0) return `Your open position waits while you practise: bar replay hides what is live. Press Back to live, then ask again.\n${DATA_LINE}`
+  if ((await read($, replay)) > 0) return `Your open position waits while you practise: Practice (Replay) hides what is live. Press Back to live, then ask again.\n${DATA_LINE}`
   const view = await read($, chart)
   const coin = view?.coin ?? 'BTC'
   const now = await $.clock.now()
@@ -4238,9 +5627,15 @@ async function windowRun($: EngineInterface, wallet: string, days: number): Prom
   return [windowText(trips, wallet, days, end, since), next, DATA_LINE].join('\n')
 }
 
-async function tradesTool($: EngineInterface, input: { wallet?: unknown; review?: unknown; days?: unknown; position?: unknown }): Promise<string> {
+async function tradesTool($: EngineInterface, input: { wallet?: unknown; review?: unknown; days?: unknown; position?: unknown; keep?: unknown }): Promise<string> {
   const given = typeof input.wallet === 'string' ? walletOf(input.wallet) : null
   if (typeof input.wallet === 'string' && input.wallet.trim() !== '' && !given) return 'That is not a wallet address (0x and 40 letters or digits).'
+  // keep, as /lab-trades 0x… and /lab-trades off: the address kept on this PC for the chart's position line, or forgotten.
+  if (input.keep === false) return forgetWallet($)
+  if (input.keep === true && !given && !tv.wallet) return 'keep needs their public 0x address in wallet.'
+  if (input.keep === true && given) await keepWallet($, given)
+  const keptNote = input.keep === true ? `Kept ${shortWallet(given ?? (tv.wallet as string))} on this PC; it is never sent to DaviddTech.\n` : ''
+  if (keptNote !== '') return `${keptNote}${await tradesTool($, { ...input, keep: undefined, wallet: undefined })}`
   const wallet = given ?? tv.wallet
   if (!wallet) return `No wallet set. /${TRADES_COMMAND} 0x… sets the public address to read (kept on this PC, never sent to DaviddTech).`
   const days = input.review === true ? null : clampDays(input.days)
@@ -4408,7 +5803,7 @@ async function secondLook($: EngineInterface, input: { idea?: unknown; coin?: un
   const idea = typeof input.idea === 'string' ? input.idea.trim() : ''
   if (idea === '') return `Second look: say the idea, e.g. /${LOOK_COMMAND} long SOL here, it bounced off 180.`
   // It reads the market now (live price, funding, the last trip), which would give a bar replay away.
-  if ((await read($, replay)) > 0) return `Second look reads the market now, so it waits while bar replay is on.\nNext: Back to live or /${CHART_COMMAND} replay off, then ask again.`
+  if ((await read($, replay)) > 0) return `Second look reads the market now, so it waits while Practice (Replay) is on.\nNext: Back to live or /${CHART_COMMAND} practice off, then ask again.`
   // Hyperliquid busy or down: coin names from its last read, prices only from a fresh one.
   const m = await marketNow($).catch(() => null)
   const names = m ?? (await read($, market))
@@ -4514,6 +5909,7 @@ const WORKSHOP_CARDS_MAX = 20
 
 export const WORKSHOP_TOOL = {
   name: 'chart_workshop',
+  title: 'Build and test their own idea',
   description:
     'The Workshop: the person\'s own trading idea (theirs, or one from a video, post or book they name) built and tested in one go on a Hyperliquid perp or market (Gold, S&P 500, NVDA), on their PC. Two steps, always in this order. ' +
     '1) action "card": YOU turn the idea into ONE rule in /lab-test words (enter condition, then an exit condition and/or "hold N", "short" for the other side), with a short name, the idea in the person\'s own words, where it came from, and what the rule leaves out (the parts with no Lab words). It writes workshop/<name>/idea.md and counts nothing. Show the person the card and wait for their go. ' +
@@ -4646,7 +6042,7 @@ function workshopVersions(got: { spec: TestSpec; t: NonNullable<ReturnType<typeo
   return out.slice(0, WORKSHOP_VERSIONS - 1)
 }
 
-const workshopReplay = `The Workshop reads the market up to now, so it waits while bar replay is on.\nNext: Back to live or /${CHART_COMMAND} replay off, then ask again.`
+const workshopReplay = `The Workshop reads the market up to now, so it waits while Practice (Replay) is on.\nNext: Back to live or /${CHART_COMMAND} practice off, then ask again.`
 
 /** Step 1: the idea card. The rule read, the versions listed, idea.md written; nothing run, nothing counted. */
 /** The first shorter interval where a coin with `n` closed candles on `interval` has the 300 a search needs (with room). */
@@ -5096,10 +6492,311 @@ function workshopHelp(): string {
   return [
     'The Workshop: your own trading idea (or one from a video, post or book) built and tested in one go.',
     `· /${WORKSHOP_COMMAND} <the idea in your words>: Claude writes it as one rule and shows the idea card; nothing runs yet`,
-    '· Say go: the rule and up to 39 versions of it, judged with every earlier try on that coin and interval; if it holds, 4 other coins at twice the fee (4 other markets on a market, each at twice its own); then the past cases on the chart, a TradingView marker with alerts (none when it opens only on funding, open interest or fear gauges), and the rule on the bench from today',
+    '· Say go: the rule and up to 39 versions of it, judged with every earlier try on that coin and timeframe; if it holds, 4 other coins at twice the fee (4 other markets on a market, each at twice its own); then the past cases on the chart, a TradingView marker with alerts (none when it opens only on funding, open interest or fear gauges), and the rule on the bench from today',
     `· ${WORKSHOP_CHECK}: the bench, scored since each date (no try counted) · /${WORKSHOP_COMMAND} forget <name>`,
     `Next: /${WORKSHOP_COMMAND} SOL 4h after a sharp drop under the 200 EMA it tends to bounce`,
   ].join('\n')
+}
+
+// ---- The chart's presses ---------------------------------------------------------------------------------------------
+// Everything a button, a picker or a terminal key does to the chart is a plain function here, outside the pane: it
+// takes the engine and what the surface shows (the candles in view, the page, the zoom), so a tool can do for the
+// member's AI the very thing a press does. The pane only says what it draws.
+
+/** Earlier: one page back, on past the candles the chart holds (makeEarlier, hooks/reach.ts). The pane's and the terminal's alike. */
+function pressEarlier($: EngineInterface, press: PagePress, say?: Say): Promise<'moved' | 'end' | 'failed'> {
+  return makeEarlier(pageDeps($, say))(press)
+}
+
+/** Later: one page toward now; at the newest candle the chart is live again. */
+function pressLater($: EngineInterface, press: PagePress, say?: Say): Promise<'moved' | 'live' | 'none'> {
+  return makeLater(pageDeps($, say))(press)
+}
+
+/**
+ * Now: the live chart, the member's own zoom, no trade picked. `end`: the last candle in view while looking back, null
+ * live (a toast then says so). A trade picked on the live chart (framed there, perhaps at a smaller zoom) is dropped
+ * with its frame; `coin` and `interval` say which chart, else any pick counts.
+ */
+async function pressNow($: EngineInterface, press: Pick<PagePress, 'end'> & Partial<Pick<PagePress, 'coin' | 'interval'>>, say?: Say): Promise<'live' | 'none'> {
+  const pick = await read($, picked)
+  if (press.end === null && pick !== null && (press.coin === undefined || (pick.coin === press.coin && pick.interval === press.interval))) {
+    await toLive($)
+    return 'live'
+  }
+  return makeNow(pageDeps($, say))(press)
+}
+
+/** The terminal's Now: the live chart with the readout back on the newest candle. Says nothing when the chart is live already. */
+async function pressNowQuiet($: EngineInterface): Promise<void> {
+  await update($, cursor, () => 0)
+  await toLive($)
+}
+
+/** A timeframe button or the Timeframe picker: the same coin on another interval, the picked trade and the place looked back to kept (showChart). */
+async function pressTimeframe($: EngineInterface, coin: string, interval: string): Promise<void> {
+  await showChart($, coin, interval, false)
+  await guideDid($, 1)
+}
+
+/** The most characters a chart picture may have and still keep every hover value (hooks/svg.ts draws less above it). */
+const FULL_SVG = 110_000
+
+/** Where the desktop chart's zoom can go from here: the step out and the step in (indexes into the pane's candle widths, -1: none), and whether out would show more candles. */
+type ZoomSteps = { outTo: number; inTo: number; canOut: boolean }
+
+/**
+ * The zoom steps open to a chart whose own candle width is `pitch` and which is drawn at `drawPitch` (a crowded chart
+ * draws wider than its zoom step): out to the next narrower width, in to the next wider than the one drawn, so + always
+ * shows bigger candles. Out is off once every candle held is in view.
+ */
+function zoomSteps(pitch: number, drawPitch: number, held: readonly Candle[], width: number): ZoomSteps {
+  const outTo = ZOOM_PITCH.findLastIndex(p => p < pitch * 0.9)
+  const inTo = ZOOM_PITCH.findIndex(p => p > drawPitch * 1.1)
+  return { outTo, inTo, canOut: outTo >= 0 && viewCount(held, width, drawPitch) < held.length }
+}
+
+/** Said by − on a chart with so much on it that a wider view would draw no more candles (each candle keeps its hover values). */
+export const ZOOM_FULL = 'This is the widest view with this much on the chart. With fewer lines on it the chart shows more candles.'
+
+/**
+ * The − and + of the chart bar: sets the member's own zoom (a picked trade's frame zoom gives way to it). An off
+ * control says why in a toast. `showsMore`, for −: whether the step out would draw more candles than now (a chart
+ * with much on it is drawn at the widest view that keeps every candle's hover values, so a step out may change nothing).
+ */
+async function pressZoom($: EngineInterface, dir: 'out' | 'in', z: ZoomSteps, showsMore?: (outTo: number) => boolean, say?: Say): Promise<boolean> {
+  const to = dir === 'out' ? (z.canOut ? z.outTo : -1) : z.inTo
+  if (to < 0) {
+    tell($, say, dir === 'in' ? 'This is the closest view.' : z.outTo >= 0 ? 'Every candle the desk holds is in view.' : 'This is the widest view.')
+    return false
+  }
+  if (dir === 'out' && showsMore && !showsMore(to)) {
+    tell($, say, ZOOM_FULL)
+    return false
+  }
+  await update($, framePitch, () => 0)
+  await update($, deskZoom, () => to)
+  return true
+}
+
+/**
+ * What a surface says of its chart when a trade is picked or stepped to; the pick, the menu's page and the layers on
+ * the chart are read here. `liveCount`: candles the LIVE view draws at a candle width (the range or the paths ahead take
+ * room there, so it can be fewer than a page of a look back shows).
+ */
+type TradeAsk = Omit<TradePress, 'pick' | 'page' | 'has'> & {
+  liveCount?: (pitch: number) => number
+  /** Whether the chart framed at this candle width, its view ending at `end` (null: live), still draws with every hover value (the picture has a size limit). */
+  drawsFull?: (pitch: number, end: number | null) => Promise<boolean>
+}
+
+/**
+ * After a trade was framed, two things the surface's own counts decide:
+ * - A trade too long for even the smallest zoom step keeps the member's own zoom: stepping out would not hold it
+ *   either, so it is framed by its entry as before (frameEnd), the candles as wide as they were. So does one whose
+ *   wider view would be too big a picture to keep its hover values (`drawsFull`).
+ * - A trade framed at the live chart's own edge must still show its way in there. The live view can draw fewer candles
+ *   than the page the trade was framed for; when the entry would fall left of it, the chart looks back by one candle
+ *   instead: a page of a look back, which has the room.
+ */
+async function settleFrame($: EngineInterface, ask: TradeAsk, press: TradePress, row: TestRow): Promise<void> {
+  const all = reachAll(ask.coin, ask.interval, ask.live)
+  const list = menuList(ask.coin, await read($, picked), press.has)
+  const drawn = list ? rowDrawn(list, row, all) : null
+  if (!drawn) return
+  const entry = Math.max(0, all.findLastIndex(k => k.t <= drawn[0]))
+  const exit = Math.max(entry, all.findLastIndex(k => k.t <= drawn[1]))
+  let framed = await read($, framePitch)
+  if (framed > 0 && ask.countAt && (exit - entry + 1 > FRAME_SHARE * ask.countAt(framed) || (ask.drawsFull !== undefined && !(await ask.drawsFull(framed, (await read($, past))?.end ?? null))))) {
+    framed = 0
+    const end = frameEnd(all, drawn[0], drawn[1], Math.max(1, Math.round(ask.n)))
+    await update($, framePitch, () => 0)
+    await update($, past, () => (end === null ? null : { coin: ask.coin, interval: ask.interval, end }))
+  }
+  const before = all[all.length - 2]
+  if (!ask.liveCount || !before || (await read($, past)) !== null) return
+  if (entry < all.length - ask.liveCount(framed > 0 ? framed : (ask.pitch ?? 0))) await update($, past, () => ({ coin: ask.coin, interval: ask.interval, end: before.t }))
+}
+
+async function tradePress($: EngineInterface, ask: TradeAsk): Promise<TradePress> {
+  const layers = (await read($, layerList)) ?? []
+  return { ...ask, pick: await read($, picked), page: await read($, tradePage), has: hasList(layers, ask.coin) }
+}
+
+/**
+ * The Trades menu's pick (makePickTrade, hooks/testlist.ts): a trade's key frames and highlights that trade wherever
+ * it is on the candles the desk can read, "newest" the newest one, "older" and "newer" turn the menu's page, "all"
+ * opens the test's own interval, "none" drops the pick.
+ */
+async function pressTrade($: EngineInterface, value: string, ask: TradeAsk, say?: Say): Promise<TestRow | null> {
+  const press = await tradePress($, ask)
+  const row = await makePickTrade(tradeDeps($, say))(value, press)
+  if (row) await settleFrame($, ask, press, row)
+  return row
+}
+
+/**
+ * Prev trade (-1) and Next trade (1): one step through the test's full list (makeStepTrade), the trade framed as a pick
+ * frames it and the terminal's readout put on the candle its entry is drawn on.
+ */
+async function pressTradeStep($: EngineInterface, dir: 1 | -1, ask: TradeAsk, say?: Say): Promise<TestRow | null> {
+  const press = await tradePress($, ask)
+  let entryT: number | null = null
+  const row = await makeStepTrade({ ...tradeDeps($, say), setCursor: async t => void (entryT = t) })(dir, press)
+  if (!row || entryT === null) return row
+  await settleFrame($, ask, press, row)
+  // Candles from the last one in view (the place the step has just set) back to the entry's.
+  const all = reachAll(ask.coin, ask.interval, ask.live)
+  const p = await read($, past)
+  const end = p && p.coin === ask.coin && p.interval === ask.interval ? Math.max(0, all.findLastIndex(k => k.t <= p.end)) : all.length - 1
+  const entry = Math.max(0, all.findLastIndex(k => k.t <= (entryT as number)))
+  await update($, cursor, () => Math.max(0, end - entry))
+  return row
+}
+
+/**
+ * A pick on a chart whose trades have no list (a layer kept by 1.5.4, its file gone): one of the trades on the candles
+ * held, by its key, put `back` candles from the newest (where the surface says it sits in the middle); any other value
+ * drops the pick.
+ */
+async function pressHeldTrade($: EngineInterface, view: { coin: string; interval: string; candles: readonly Candle[] }, trades: readonly HeldTrade[], key: string, backOfTrade: (m: HeldTrade) => number): Promise<HeldTrade | null> {
+  const m = trades.find(x => tradeKey(x) === key)
+  if (!m) {
+    await update($, picked, () => null)
+    return null
+  }
+  await update($, picked, () => ({ coin: view.coin, interval: view.interval, key }))
+  await lookBack($, view.coin, view.interval, view.candles, backOfTrade(m))
+  return m
+}
+
+/** Prev trade and Next trade on such a chart: through the trades on the candles held, the readout on the entry's candle. */
+async function stepHeldTrade($: EngineInterface, view: { coin: string; interval: string; candles: readonly Candle[] }, trades: readonly HeldTrade[], pickedKey: string | null, dir: 1 | -1, n: number): Promise<HeldTrade | null> {
+  const at = trades.findIndex(k => tradeKey(k) === pickedKey)
+  const m = trades[at < 0 ? trades.length - 1 : Math.max(0, Math.min(trades.length - 1, at + dir))]
+  if (!m) return null
+  const to = Math.min(Math.max(0, view.candles.length - n), backFor(view.candles, m, n))
+  await pressHeldTrade($, view, trades, tradeKey(m), () => to)
+  // The readout goes on the candle the entry is drawn on.
+  const entry = view.candles.findLastIndex(k => k.t <= tradeDrawn(m)[0])
+  await update($, cursor, () => Math.max(0, view.candles.length - 1 - to - entry))
+  return m
+}
+
+// ---- The same presses for the member's AI: the chart tool's view, trade and guess fields ----------------------------
+
+/** The chart bar and the Trades picker are off in practice, in the pane as for the AI. */
+const PRACTICE_BAR_OFF = `Practice (Replay) is on: the later candles stay hidden, so the chart bar and the Trades picker are off. Next: /${CHART_COMMAND} practice off`
+/** Zoom asked where no desktop chart bar drew this chart. */
+export const NO_ZOOM = 'Zoom is on the desktop chart\'s bar; this pane has none. Earlier, later and now work here.'
+
+/** The chart bar's Earlier, Later, − and + for a tool: the very press the pane makes (barPress), its refusals said in the reply. */
+async function viewField($: EngineInterface, what: string): Promise<string> {
+  const w = what.trim().toLowerCase()
+  if (!['earlier', 'later', 'zoom in', 'zoom out'].includes(w)) return `view: now, earlier, later, zoom in or zoom out.`
+  if ((await read($, replay)) > 0) return PRACTICE_BAR_OFF
+  const got = await barPress($)
+  if (!got) return ''
+  const say: Say = []
+  let word = ''
+  if (w === 'earlier') word = (await pressEarlier($, got.press, say)) === 'moved' ? 'Moved one page back.' : ''
+  else if (w === 'later') {
+    const r = await pressLater($, got.press, say)
+    word = r === 'live' ? 'Back at the newest candle: the chart is live.' : r === 'moved' ? 'Moved one page on.' : ''
+  } else {
+    const bar = got.bar
+    if (!bar?.zoom) return barLast?.surface === 'desktop' ? 'The chart is still drawing that change; zoom again in a moment.' : NO_ZOOM
+    const isIn = w === 'zoom in'
+    if (await pressZoom($, isIn ? 'in' : 'out', bar.zoom, isIn ? undefined : bar.showsMore, say)) word = isIn ? 'Zoomed in: bigger candles, fewer of them.' : 'Zoomed out: more candles.'
+  }
+  return [...say, word].filter(x => x !== '').join(' ')
+}
+
+/**
+ * The Trades picker and the Prev trade / Next trade keys for a tool: a trade's number as chart_read says it, newest,
+ * prev, next, older or newer (the picker's page), all (the test's own timeframe), test or swarm (that list), none.
+ */
+async function tradeField($: EngineInterface, value: string): Promise<string> {
+  const v = value.trim().toLowerCase().replace(/^trade\s+/, '')
+  if ((await read($, replay)) > 0) return PRACTICE_BAR_OFF
+  const view = await read($, chart)
+  if (!view) return ''
+  const got = await barPress($)
+  const bar = got?.bar ?? null
+  const n = got?.press.n ?? Math.max(1, paneCount ?? FRAME_DEFAULT)
+  const say: Say = []
+  const shown = await shownMarks($, view.coin, view.candles)
+  const listed = await listTrades($, view.coin, shown)
+  const none = `This chart has no test trades yet. Next: /${TEST_COMMAND} ${nameOf(view.coin)} ${view.interval} rsi < 30`
+  const no = /^\d+$/.test(v) ? Number(v) : null
+  if (!listed) {
+    // A chart whose trades have no list (a layer kept by 1.5.4): the trades on the candles held, as the pane steps them.
+    const held = heldTrades(shown)
+    if (held.length === 0) return none
+    const pick = await read($, picked)
+    const pickedKey = pick && pick.coin === view.coin && pick.interval === view.interval ? pick.key : null
+    if (v === 'prev' || v === 'next') return (await stepHeldTrade($, view, held, pickedKey, v === 'prev' ? -1 : 1, n)) ? '' : none
+    const m = v === 'newest' ? held.at(-1) : no !== null ? held.find(k => k.info.no === no) : undefined
+    if (v !== 'none' && !m) return no !== null ? `No Trade ${no} on these candles.` : `trade: a number, newest, prev, next or none here.`
+    await pressHeldTrade($, view, held, m ? tradeKey(m) : 'none', bar?.heldBack ?? (k => backFor(view.candles, k, n)))
+    return m ? '' : 'No trade picked now.'
+  }
+  const ask: TradeAsk = bar ? { ...bar.trade(), live: view.candles } : { coin: view.coin, interval: view.interval, live: view.candles, n }
+  if (v === 'prev' || v === 'next') await pressTradeStep($, v === 'prev' ? -1 : 1, ask, say)
+  else if (no !== null) {
+    const row = listed.list.rows.find(r => r.no === no)
+    if (!row) return `No Trade ${no} here: the list has ${listed.list.rows.length} trades. chart_read with trades: true lists them.`
+    await pressTrade($, rowKey(row), ask, say)
+  } else if (v === 'test' || v === 'swarm') {
+    if (listed.list.layer === v) say.push(`${LAYER_WORDS[v] ?? v} are in the Trades picker already.`)
+    else if (!listed.others.some(l => l.layer === v)) say.push(`No ${v === 'swarm' ? 'Swarm' : 'test'} list on this chart.`)
+    else {
+      await pressTrade($, `${MENU.list}${v}`, ask, say)
+      say.push(`${LAYER_WORDS[v] ?? v} are in the Trades picker now.`)
+    }
+  } else if (v === 'older' || v === 'newer') {
+    await pressTrade($, v === 'older' ? MENU.older : MENU.newer, ask, say)
+    say.push(`Trades picker: page ${(await read($, tradePage)) + 1} of ${pagesOf(listed.list)}, newest first.`)
+  } else if (v === 'newest' || v === 'all' || v === 'none') {
+    await pressTrade($, MENU[v], ask, say)
+    if (v === 'none') say.push('No trade picked now.')
+  } else return 'trade: a trade number ("11"), newest, prev, next, older, newer, all, test, swarm or none.'
+  return say.join(' ')
+}
+
+/** Practice's Higher and Lower for a tool: the person's own guess, judged as the pane judges it, with the score. */
+async function guessField($: EngineInterface, guess: 'higher' | 'lower'): Promise<string> {
+  if ((await read($, replay)) <= 0) return `Practice (Replay) is off. Next: /${CHART_COMMAND} practice`
+  if (practiceBusy) return 'One guess at a time: that one was not counted.'
+  const say: Say = []
+  const s = await guessNext($, guess === 'higher' ? 'up' : 'down', say)
+  const last = s?.last
+  // The pane's own result words; practice that ended says its score in its own words (practiceDone) after them.
+  const score = s && s.total > 0 && (await read($, replay)) > 0 ? ` Score: ${scoreWords(s)}.` : ''
+  const word = !s || !last
+    ? ''
+    : last.move === 'flat'
+      ? `It closed at the same price, ${fmtPrice(last.close)}: no score.${score}`
+      : `${last.isRight ? 'Right! It' : 'Not this time: it'} closed ${last.move === 'up' ? 'higher' : 'lower'}, at ${fmtPrice(last.close)}.${score}${last.isRight && s?.isBest === true && score ? ' New best!' : ''}`
+  return [word, ...say].filter(x => x !== '').join(' ')
+}
+
+/** The desktop pane's width from which the timeframes are one-press buttons. */
+export const TIMEFRAME_BUTTONS_FROM = 900
+
+/**
+ * Whether the desktop pane shows the timeframes as buttons, one press each, between the Coin and Show pickers: from
+ * 900 px, and only where the row has room for seven of them (a 1m chart has seven: the six of the desk and its own)
+ * beside the two pickers (`coinPx`, `showPx`); else the Timeframe picker. `px`: the room the buttons are counted at.
+ */
+export function timeframeRow(width: number | undefined, coinPx: number, showPx: number, ivs: readonly string[]): { px: number; isButtons: boolean } {
+  const px = ivs.reduce((s, iv) => s + buttonPx(iv), 0) + Math.max(0, 7 - ivs.length) * buttonPx('15m') + 6 * 8
+  return { px, isButtons: width !== undefined && width >= TIMEFRAME_BUTTONS_FROM && wrapRows([coinPx, px, showPx], width, 16) === 1 }
+}
+
+/** A reading in fewer words, for a narrow pane: "Calm" for "Calm (RSI 54)", "Top third" for "In the top third". */
+export function shortReading(value: string): string {
+  return value.replace(/ \(RSI \d+\)$/, '').replace(/^In the (\w)(\w+)( third)?$/, (_m: string, a: string, b: string, third?: string) => `${a.toUpperCase()}${b}${third ?? ''}`)
 }
 
 export const register: Register = (on, rawOptions) => {
@@ -5113,67 +6810,35 @@ export const register: Register = (on, rawOptions) => {
   desk.chartBusyAt = null
   desk.isChartRerun = false
   desk.alertTimer = null
+  // The test lists are read again for a desk registered anew (session.start reads them).
+  areListsRead = false
+  Object.assign(nav, { stored: -1, said: false, moved: null, warm: null, isWarm: false, isReadBack: false, isWiping: false, isFresh: false, cleared: { marks: null, alerts: null, studies: null } })
+  // What the pane and the reset list left in the module goes with the old desk.
+  resetAskedAt = null
+  paneClosed = false
+  barLast = null
+
+  // A question typed to Claude: the tour's first step ticks on "explain this chart", and the chart rides along.
+  on('prompt.submit', async ($, e, next) => {
+    if (e.command || e.isMeta) return next(e)
+    if (EXPLAIN_WORDS.test(e.text)) await tourTick($, 'explain')
+    const extra = await promptContext($)
+    return extra.length > 0 ? next({ ...e, context: [...(e.context ?? []), ...extra] }) : next(e)
+  }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
-    await $.command
-      .register({ name: 'lab-chart', description: 'Live Hyperliquid candle chart in a pane', argumentHint: '[coin] [interval] | close | reset' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: 'lab-watch', description: 'Watchlist of up to 6 coins above the prompt', argumentHint: '[coins] | off' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: IND_COMMAND, description: 'Indicators on the chart: ema 50, bb, rsi, stoch rsi, macd, adx, vwap, or a set: trend, momentum', argumentHint: '[indicator] | remove [indicator] | clear | help' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: MENU_COMMAND, description: 'Lab desk: open the chart; /lab tour for a 2-minute try-out, /lab guide for the 3 first steps, /lab help for every command', argumentHint: '[tour | guide | help]' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: ALERT_COMMAND, description: 'Alert, said once: BTC above 65000, or a condition: SOL rsi < 30', argumentHint: '[coin] [above|below] [price] | [coin] [condition] | remove [n] | clear' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: AFTER_COMMAND, description: 'What happened after a condition: rsi < 30, golden cross on 1d; add deep for years', argumentHint: '[condition] [on 4h] [ahead 10]' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: LIKE_COMMAND, description: 'Moments like now: the closest past shapes and what came after them', argumentHint: '[coin] [interval] [ahead 10]' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: TEST_COMMAND, description: 'Honest test: enter when A, exit when B, fees and funding, seen and unseen parts, a luck check', argumentHint: '[enter] exit [exit] | hold [N] [short] [across BTC ETH SOL] [on 4h]' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: FEE_COMMAND, description: 'Fees the tests use: Hyperliquid\'s own unless you set yours (0.035), one coin or market\'s (gold 0.05), or reset', argumentHint: '[fee %] | [coin or market] [fee %] | reset' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: SCAN_COMMAND, description: 'Check the watchlist for a condition: oversold, uptrend, golden cross, rsi < 30 and close > ema 200', argumentHint: '[condition or name] [on 4h]' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: MARK_COMMAND, description: 'Draw on the chart: 65000 resistance, 58000 60000 demand, trend lows, fib, a plan', argumentHint: '[price] [label] | [price] [price] [label] | trend lows|highs | fib [from to] | plan [entry] stop [price] take [price] | clear' })
-      .catch(() => undefined)
+    // Every command from one table (hooks/help.ts): what it does, its hint; /lab-fee and /lab-rules out of the typeahead.
+    for (const c of COMMANDS) {
+      await $.command.register({ name: c.name, description: c.what, argumentHint: c.hint, ...(c.isHidden ? { isHidden: true as const } : {}), ...(c.aliases && c.aliases.length > 0 ? { aliases: c.aliases.slice(0, 8) } : {}) }).catch(() => undefined)
+    }
     await $.tool.register(CHART_TOOL).catch(() => undefined)
     await $.tool.register(READ_TOOL).catch(() => undefined)
     await $.tool.register(HISTORY_TOOL).catch(() => undefined)
     await $.tool.register(TEST_TOOL).catch(() => undefined)
-    await $.command
-      .register({ name: SWARM_COMMAND, description: 'The Swarm: many rules at once, judged together; which (if any) beat luck, a walk-forward, the unseen part opened only for those', argumentHint: '[coin] [interval] [deep]: rule; rule; ...' })
-      .catch(() => undefined)
     await $.tool.register(SWARM_TOOL).catch(() => undefined)
-    await $.command
-      .register({ name: TV_COMMAND, description: 'TradingView alerts on the desk: each one said and pinned, and a live scorecard of what came after', argumentHint: 'on | link [link] | score [name] | off | clear' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: TRADES_COMMAND, description: 'Your Hyperliquid trades on the chart from a public address: net, habits, alerts taken vs skipped; review for the leaks', argumentHint: '[0x address] | week | 3 days | review | off' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: RULES_COMMAND, description: 'Your own trading rules, one a line, kept on this PC for the second look', argumentHint: '[add <rule>]' })
-      .catch(() => undefined)
-    await $.command
-      .register({ name: LOOK_COMMAND, description: 'A second look before you trade: Claude gives the 3 strongest reasons against, from your rules, the market now and your own leaks', argumentHint: '[idea, e.g. long SOL here]' })
-      .catch(() => undefined)
     await $.tool.register(LOOK_TOOL).catch(() => undefined)
     await $.tool.register(ALERTS_TOOL).catch(() => undefined)
     await $.tool.register(TRADES_TOOL).catch(() => undefined)
-    await $.command
-      .register({ name: WORKSHOP_COMMAND, description: 'The Workshop: your own idea built and tested in one go: the rule and its versions judged against luck, a TradingView marker, the bench', argumentHint: '[idea in your words] | check | forget [name]' })
-      .catch(() => undefined)
     await $.tool.register(WORKSHOP_TOOL).catch(() => undefined)
     // TradingView alerts and the wallet come back as the person left them; the feed is read again every minute.
     if (tv.kept.length === 0) {
@@ -5187,8 +6852,18 @@ export const register: Register = (on, rawOptions) => {
     }
     const wallet = await $.store.get('tvWallet').catch(() => undefined)
     if (typeof wallet === 'string') tv.wallet = walletOf(wallet)
-    // A first session shows the guide in the pane; once done, it stays off.
-    if ((await read($, guide)) === 0 && (await $.store.get('guideDone').catch(() => undefined)) !== true) await update($, guide, () => 1)
+    // The tour: a new member gets step 1; a member from before 1.5.5 never does (tourLoad's migration rule).
+    // With no step open, the pane's return line: /lab's "Since last time" words, read once here from the store only
+    // (none while a step is open).
+    const stepAtStart = await tourLoad($)
+    const visitAtStart = stepAtStart === 0 ? visitOf(await $.store.get('lastVisit').catch(() => undefined)) : null
+    const since = visitAtStart ? await sinceNow($, visitAtStart).catch(() => '') : ''
+    await update($, tourNote, () => since)
+    // The chart rides along with each question unless the member turned it off (/lab-chart context off).
+    const contextFlag = await $.store.get('context').catch(() => undefined)
+    await update($, contextOn, () => contextFlag !== false)
+    // The test lists of earlier sessions, back from their files at the start, not at the first chart.
+    await listsReady($)
     // The indicators come back as the person left them.
     if ((await read($, studies)) === null) {
       const saved = await $.store.get('studies').catch(() => undefined)
@@ -5245,49 +6920,73 @@ export const register: Register = (on, rawOptions) => {
     return next(e)
   })
 
-  // The tour: after a command that counts as the step waited for, the next step's words and command.
   // Markets keep their exact name (xyz:GOLD) only in what the desk stores and in the Python export's code: every
   // reply and tool result says the plain name (Gold, S&P 500, NVDA). The belt under each screen spot.
+  // A tool call that ticked a tour step tells the member's AI what comes next (once the chat has said the tour).
   on('tool.run', { tool: /^mcp__lab-desk__/ }, async ($, e, next) => {
+    // The two read-only tools write nothing: the tour kept after a reset waits for the next tool that is not read-only.
+    const tool: string = e.tool
+    if (tool !== READ_TOOL_NAME && tool !== LOOK_TOOL_NAME) await freshSync($)
+    nav.moved = null
+    // The chart and chart_read say the whole chart; every other tool that moved or painted it says so in one line.
+    const isReport = tool === CHART_TOOL_NAME || tool === READ_TOOL_NAME
+    const before = isReport ? null : await chartSnap($)
     const r = await next(e)
-    const res: unknown = 'result' in r ? r.result : undefined
-    if (typeof res !== 'string' || !res.includes('xyz:') || /^Suggested file name: \S+\.py\b/.test(res)) return r
-    return { ...r, result: plainOutsideCode(res) } as typeof r
+    const moved = nav.moved
+    nav.moved = null
+    const res0: unknown = 'result' in r ? r.result : undefined
+    if (typeof res0 !== 'string') return r
+    const nowLine = isReport ? null : chartNowLine(before, await chartSnap($))
+    const res = nowLine ? beforeClosing(res0, nowLine) : res0
+    const plainRes = res.includes('xyz:') && !/^Suggested file name: \S+\.py\b/.test(res) ? plainOutsideCode(res) : res
+    const out = moved !== null && nav.said ? beforeClosing(plainRes, moved === 0 ? `Tour: done; tell the member: ${TOUR_DONE}` : tourAiLine(moved)) : plainRes
+    return out === res0 ? r : ({ ...r, result: out } as typeof r)
   })
 
+  // The desk's way of working, for the person's AI: one steady section after the shared ones (session side).
+  on('prompt.compose', async ($, e, next) => {
+    const r = await next(e)
+    return { ...r, sections: [...r.sections, { id: `${$.plugin.name}:desk`, text: DESK_TEACH, scope: 'session' as const }] }
+  })
+
+  /** Commands whose own "help" reply stays, with every word after it; the others answer with their words only. */
+  const OWN_HELP = new Set([IND_COMMAND, MARK_COMMAND, TEST_COMMAND, WORKSHOP_COMMAND, FEE_COMMAND])
+
   on('command.run', async ($, e, next) => {
-    const raw = await next(e)
-    const r = e.command.startsWith('lab') && raw.text && raw.text.includes('xyz:') ? { ...raw, text: plainOutsideCode(raw.text) } : raw
-    const at = await read($, tour)
-    // Off the tour: the reply's "Next:" step goes in the empty prompt box as a dim suggestion, Tab takes it.
-    if (at === 0 && e.command.startsWith('lab')) {
-      const text = nextSuggestion(r.text ?? '')
-      if (text && text !== `/${e.command} ${e.args}`.trim()) void suggestSoon($, text)
-      return r
+    if (!e.command.startsWith('lab')) return next(e)
+    await freshSync($)
+    nav.moved = null
+    await tipDone($, `/${e.command} ${e.args}`.trim())
+    // Every command answers "help" with all its words (hooks/help.ts); /lab's own help is the short list.
+    const words = e.command !== MENU_COMMAND && /^\s*help\s*$/i.test(e.args) ? commandHelp(e.command) : null
+    const ran = words && !OWN_HELP.has(e.command) ? { text: words } : await next(e)
+    const raw = words && OWN_HELP.has(e.command) && ran.text ? { ...ran, text: `${dropNext(ran.text)}\n\n${words}` } : ran
+    const plainR = raw.text && raw.text.includes('xyz:') ? { ...raw, text: plainOutsideCode(raw.text) } : raw
+    const r = plainR
+    const moved = nav.moved
+    nav.moved = null
+    let text = r.text ?? ''
+    // The tour said in the chat goes on there: the next step instead of the reply's own Next, or "Tour done.".
+    if (moved !== null && nav.said && e.command !== MENU_COMMAND && text !== '') {
+      text = moved === 0 ? withTourDone(text) : `${dropNext(text)}\n\n${tourText(moved, await isTerminalOnly($))}`
     }
-    const step = at > 0 ? TOUR[at - 1] : undefined
-    if (!step || !step.done(e.command, e.args)) return r
-    // Move on only when the step worked (a refused coin, a full chart or a scan in replay leaves the tour where it is).
-    if (!(await tourHolds($, at - 1, r.text ?? ''))) return r
-    await update($, tour, () => (at >= TOUR.length ? 0 : at + 1))
-    // The first step picked a coin and timeframe: guide step 1 is done, so the card waits on step 2 after the tour.
-    if (at === 1) await guideDid($, 1)
-    const say = await tourFill($, at)
-    // One guide at a time: the tour says what comes next, so the reply's own "Next:" step goes.
-    return { ...r, text: `${dropNext(r.text ?? '')}\n\n${say}`.trim() }
+    // The reply's "Next:" step goes in the empty prompt box as a dim suggestion (Tab takes it), each at most 3 times;
+    // after reset everything it is shown but not counted, so the desk keeps nothing.
+    const tip = nextSuggestion(text)
+    const isWipe = e.command === CHART_COMMAND && /^\s*reset\s+everything\s*$/i.test(e.args)
+    if (tip && isWipe) void suggestSoon($, tip).catch(() => undefined)
+    else if (tip && tip !== `/${e.command} ${e.args}`.trim()) await tipSoon($, tip).catch(() => undefined)
+    return text === (r.text ?? '') ? r : { ...r, text }
   })
 
   on('command.run', { command: 'lab-chart' }, async ($, e) => {
     const words = e.args.trim().split(/\s+/).filter(w => w !== '')
-    if (words[0]?.toLowerCase() === 'close') {
-      await $.ui.close({ id: PANE_ID }).catch(() => undefined)
-      stopChart($)
-      return { text: 'Chart pane closed.' }
-    }
+    if (words[0]?.toLowerCase() === 'close') return { text: await closeChart($) }
     if (words[0]?.toLowerCase() === 'save') return { text: await saveChart($) }
-    if (words[0]?.toLowerCase() === 'replay') {
+    // Practice is replay's member word: both start it, both take off.
+    if (words[0]?.toLowerCase() === 'replay' || words[0]?.toLowerCase() === 'practice') {
       const rest = words.slice(1).join(' ')
-      if (/^(off|stop|live|exit)$/i.test(rest)) return { text: await stopReplay($) }
+      if (/^(off|stop|live|exit)$/i.test(rest)) return { text: await backToLive($) }
       return { text: await startReplay($, rest) }
     }
     if (words[0]?.toLowerCase() === 'compare') {
@@ -5300,54 +6999,15 @@ export const register: Register = (on, rawOptions) => {
       const n = Number(words[1] ?? 1)
       return { text: await stepReplay($, Number.isFinite(n) && n !== 0 ? Math.round(n) : 1) }
     }
-    if (words[0]?.toLowerCase() === 'reset') {
-      // Undo everything the desk keeps: the pane, both refreshes, and every saved key (watchlist, forecast copies).
-      await $.ui.close({ id: PANE_ID }).catch(() => undefined)
-      stopChart($)
-      desk.bandTimer?.cancel()
-      desk.bandTimer = null
-      await update($, watch, () => null)
-      await update($, chart, () => null)
-      await update($, forecast, () => null)
-      await update($, studies, () => null)
-      await update($, marks, () => null)
-      await update($, alerts, () => null)
-      await update($, replay, () => 0)
-      await update($, compare, () => null)
-      await update($, layerList, () => null)
-      desk.alertTimer?.cancel()
-      desk.alertTimer = null
-      desk.xyz = null
-      // TradingView: stop reading the link and forget it, the alerts kept and the wallet.
-      tvStop()
-      Object.assign(tv, { feed: null, kept: [], isGone: false, wallet: null, fillsOf: null, fills: [], fillsAt: 0, fillsFrom: 0 })
-      // Read the rules before the wipe: with no data folder they live in the saved notes.
-      const rules = await rulesRead($)
-      const keys = (await $.store.keys().catch((): string[] => [])).filter(k => rules.path !== null || k !== 'myRules')
-      for (const key of keys) await $.store.delete(key).catch(() => undefined)
-      const wiped = keys.length === 1 ? '1 saved item wiped' : `${keys.length} saved items wiped`
-      // Deep history: each file emptied (a mod can't delete files), and forgotten for this session.
-      deepMemory.clear()
-      deepFloor.clear()
-      // Hyperliquid's funding is kept beside them now: the session's copy goes too, or the next read writes it back.
-      fundingCache.clear()
-      const dir = await deepFolder($)
-      const files = dir ? await $.fs.list(dir).catch(() => []) : []
-      let emptied = 0
-      for (const f of files) if (f.kind === 'file' && (await $.fs.write(`${dir}/${f.name}`, '').then(() => true).catch(() => false))) emptied++
-      const kept = !rules.text ? '' : rules.path ? ` Your rules file stays, as it is yours: ${rules.path}.` : ` Your rules stay, as they are yours (/${RULES_COMMAND} shows them).`
-      // The Workshop's bench and lasting try count live in the data folder (with none, they were in the notes just wiped).
-      const bench = (await workshopDir($)) ? benchOf(await workshopLoad($, 'bench')) : []
-      const benchKept = bench.length > 0 ? ` The Workshop bench (${bench.length} rule${bench.length === 1 ? '' : 's'}) and its try count stay, as they are yours (/${WORKSHOP_COMMAND} forget <name> takes one off).` : ''
-      return { text: `Desk reset: chart closed, watchlist off, ${wiped}${emptied ? `, ${emptied} deep history file${emptied === 1 ? '' : 's'} emptied` : ''}. The desk keeps nothing now.${kept}${benchKept}\nNext: /${CHART_COMMAND} BTC 1h opens a fresh chart.` }
-    }
+    if (words[0]?.toLowerCase() === 'context') return { text: await contextRun($, words[1] ?? '') }
+    if (words[0]?.toLowerCase() === 'reset') return { text: await resetRun($, words.slice(1).join(' ').toLowerCase() === 'everything') }
     let typedCoin: string | null = null
     let interval: string | null = null
     for (const w of chartWords(words.join(' '))) {
       const iv = intervalOf(w)
       if (iv && interval === null) interval = iv
       else if (typedCoin === null) typedCoin = w
-      else return { text: `Usage: /${CHART_COMMAND} [coin] [interval], e.g. /${CHART_COMMAND} BTC 1h. Intervals: 1m 5m 15m 1h 4h 1d 1w.` }
+      else return { text: `Usage: /${CHART_COMMAND} [coin] [timeframe], e.g. /${CHART_COMMAND} BTC 1h. Timeframes: 1m 5m 15m 1h 4h 1d 1w.` }
     }
     const previous = await read($, chart)
     interval = interval ?? previous?.interval ?? '1h'
@@ -5370,7 +7030,7 @@ export const register: Register = (on, rawOptions) => {
     // SPX on Hyperliquid is a crypto coin, not the index: said once, where it matters.
     const spx = coin === 'SPX' && typedCoin !== null && /^spx/i.test(typedCoin) && m?.coins['xyz:SP500'] ? ` SPX here is a crypto coin; the S&P 500 is /${CHART_COMMAND} sp500.` : ''
     const tip = isWatchOn
-      ? `Next: the interval buttons in the pane switch candles, or /${CHART_COMMAND} ETH 15m opens another coin.`
+      ? `Next: /${CHART_COMMAND} ETH 15m opens another coin or timeframe.`
       : isMarket(coin)
         ? // The market kept open while the markets read is down: the watchlist would wait for it too.
           `Next: ${m === null || m.xyzAt === undefined ? 'in a minute, ' : ''}/${WATCH_COMMAND} BTC ETH ${cmdOf(coin)} puts them above the prompt.`
@@ -5378,142 +7038,76 @@ export const register: Register = (on, rawOptions) => {
     return { text: plain(`${shown.text}${spx} ${tip}`) }
   })
 
-  on('command.run', { command: 'lab-watch' }, async ($, e) => {
-    const arg = e.args.trim()
-    if (arg.toLowerCase() === 'off') {
-      desk.bandTimer?.cancel()
-      desk.bandTimer = null
-      await update($, watch, () => null)
-      await $.store.delete('watch').catch(() => undefined)
-      return { text: `Watchlist off. /${WATCH_COMMAND} brings it back.` }
-    }
-    const typed = watchArgs(arg, Infinity)
-    const current = await read($, watch)
-    const coins = typed.length > 0 ? typed : current ?? DEFAULT_WATCH
-    let m: Market | null = null
-    try {
-      m = await marketNow($)
-    } catch {
-      m = await read($, market)
-    }
-    // Two words for one market ("gold, xau") are one entry. More than the band holds: the rest are named, not dropped quietly.
-    // A market already saved keeps its exact name when typed again while the markets read is down ("gold" stays xyz:GOLD).
-    const saved = new Set(current ?? [])
-    const all = [...new Set(watchNames(coins, m).map(c => (!isMarket(c) && !m?.coins[c] && saved.has(marketKeyOf(c)) ? marketKeyOf(c) : c)))]
-    // With the markets read down, a market is waiting, never "not on Hyperliquid"; a typed one is kept out, so it is
-    // never saved under a wrong name, and said. A saved list is kept as it is.
-    const waits = (c: string) => !m?.coins[c] && ((isMarket(c) && (m === null || m.xyzAt === undefined)) || marketAwaited(m, c))
-    const waiting = typed.length > 0 ? all.filter(c => !isMarket(c) && waits(c)) : []
-    const kept = all.filter(c => !waiting.includes(c))
-    if (kept.length === 0 && waiting.length > 0)
-      return { text: `${MARKETS_AWAITED}, so ${awaitedNames(waiting)} can't be added; the watchlist stays as it was. Next: in a minute, /${WATCH_COMMAND} ${[...new Set(waiting.map(c => cmdOf(marketKeyOf(c))))].join(' ')}.` }
-    const names = kept.slice(0, MAX_WATCH)
-    const over = kept.slice(MAX_WATCH).map(nameOf)
-    const unknown = m ? names.filter(c => !m?.coins[c] && !waits(c)) : []
-    await update($, watch, () => names)
-    await $.store.set('watch', names).catch(() => undefined)
-    startBand($)
-    const held = waiting.length > 0 ? ` ${MARKETS_AWAITED}, so ${awaitedNames(waiting)} ${new Set(waiting.map(marketKeyOf)).size === 1 ? 'was' : 'were'} not added; try again in a minute.` : ''
-    const missing = `${held}${unknown.length > 0 ? ` Not on Hyperliquid perps: ${unknown.join(', ')}.` : ''}${over.length > 0 ? ` ${MAX_WATCH} at most, so ${over.join(', ')} ${over.length === 1 ? 'was' : 'were'} left out.` : ''}`
-    return {
-      text: `Watchlist above the prompt: ${names.map(nameOf).join(', ')} (refreshes every ${BAND_MS / 1000} s).${missing} Next: press a coin in it to open its chart, or /${WATCH_COMMAND} off hides it.`,
-    }
-  })
+  on('command.run', { command: 'lab-watch' }, async ($, e) => ({ text: await watchRun($, e.args) }))
 
   on('command.run', { command: MENU_COMMAND }, async ($, e) => {
-    const sub = e.args.trim().toLowerCase()
-    if (/^tour\s+(off|stop|end)$/.test(sub)) {
-      await update($, tour, () => 0)
-      return { text: `Tour off. /${MENU_COMMAND} tour starts it again.` }
+    const sub = e.args.trim().toLowerCase().replace(/\s+/g, ' ')
+    // The lists answer at once and open nothing, also while Hyperliquid can't be reached.
+    if (sub === 'help') return { text: shortHelp() }
+    if (sub === 'help all') return { text: helpAll() }
+    if (sub === 'new') return { text: newText(RELEASES) }
+    await tourLoad($)
+    if (/^(?:tour|guide) (?:off|stop|end|skip)$/.test(sub)) {
+      await tourSet($, 0)
+      // The pane's Tour done or return line goes too, as the card's Skip or Close does.
+      await update($, tourNote, () => '')
+      return { text: `${GUIDE_OFF}\nNext: /${MENU_COMMAND} help` }
     }
-    if (sub === 'tour') {
-      // The tour reads live candles (the scan step), so it starts live.
+    // /lab guide is /lab tour: it starts live and on BTC 1h, the chart its test reads.
+    const isTour = sub === 'tour' || sub === 'guide'
+    if (isTour) {
       if ((await read($, replay)) > 0) await stopReplay($)
-      await update($, tour, () => 1)
-      return { text: await tourFill($, 0) }
+      if ((await read($, guide)) === 0) await tourSet($, 1)
     }
-    const isGuide = sub === 'guide'
-    // The guide card is drawn by the app panes only: a terminal gets the tour, which works there.
-    if (isGuide) {
-      const surfaces = await $.session.surfaces().catch(() => [] as const)
-      if (surfaces.length > 0 && surfaces.every(s => s === 'terminal')) {
-        return { text: `The 3-step guide shows in the Claude desktop app. Here, /${MENU_COMMAND} tour walks you through the desk in 2 minutes.` }
-      }
-    }
-    if (isGuide) {
-      // The guide hides in practice and while a tour step waits, so it starts live and ends the tour.
-      if ((await read($, replay)) > 0) await stopReplay($)
-      await update($, tour, () => 0)
-      await $.store.set('guideDone', false).catch(() => undefined)
-      await update($, guide, () => 1)
-    }
+    const step = await read($, guide)
+    const visit = visitOf(await $.store.get('lastVisit').catch(() => undefined))
     const view = await read($, chart)
     const panes = await $.ui.panes().catch(() => [])
-    let opened = ''
-    // /lab help is a list: it shows even when Hyperliquid can't be reached, and opens nothing.
-    if (sub !== 'help' && (!view || !panes.some(p => p.id === PANE_ID))) {
+    const isOpen = view !== null && panes.some(p => p.id === PANE_ID)
+    // The tour and a new member: BTC 1h. Else the chart open now, or where the member left it.
+    const want = isTour ? { coin: 'BTC', tf: '1h' } : view ? { coin: view.coin, tf: view.interval } : step === 0 && visit && !visit.noChart ? { coin: visit.coin, tf: visit.tf } : { coin: 'BTC', tf: '1h' }
+    let opened: 'no' | 'yes' | string = 'no'
+    if (!isOpen || view.coin !== want.coin || view.interval !== want.tf) {
       let m: Market | null = null
       try {
         m = await marketNow($)
       } catch (err) {
         return { text: `Hyperliquid could not be reached (${err instanceof Error ? err.message : String(err)}). Try /${MENU_COMMAND} again in a moment.` }
       }
-      const coin = view?.coin ?? resolveCoin(m, 'BTC') ?? 'BTC'
-      const shown = (await showChart($, coin, view?.interval ?? '1h', true)).text
+      const coin = want.coin === view?.coin ? view.coin : (findMarket(m, want.coin) ?? resolveCoin(m, 'BTC') ?? 'BTC')
+      const shown = (await showChart($, coin, want.tf, true)).text
       // Only a pane that opened is called open; otherwise the reply says why, as /lab-chart does.
-      opened = /^The chart pane could not open|draws as soon as/.test(shown) ? `${shown.split('. ')[0]}. ` : `${coin} ${view?.interval ?? '1h'} chart open. `
+      opened = /^The chart pane could not open|draws as soon as/.test(shown) ? `${shown.split('. ')[0]}.` : 'yes'
     }
-    const ids = (await read($, studies)) ?? []
-    if (sub === 'help') {
-      return {
-        text: [
-          'Every Lab desk command. Or just ask in your own words.',
-          'The chart',
-          `· /${CHART_COMMAND} ETH 4h: another coin or timeframe (the pickers in the pane do it too); markets too, e.g. /${CHART_COMMAND} gold 1h`,
-          `· /${IND_COMMAND} ema 50, rsi: indicators; sets: ${Object.keys(PRESETS).join(', ')}`,
-          `· /${MARK_COMMAND} 65000 resistance: draw a level; two prices draw a zone; trend lows, fib; plan 47120 stop 45235 take 49005`,
-          `· /${CHART_COMMAND} compare ETH: another coin over the chart as a % line`,
-          `· /${CHART_COMMAND} replay: practice, the later candles hidden; guess Higher or Lower in the pane, Next candle shows one more`,
-          `· /${CHART_COMMAND} save: the chart as a picture (SVG) and its numbers (CSV) in lab-charts/`,
-          `· /${WATCH_COMMAND}: live prices above the prompt`,
-          `· /${ALERT_COMMAND} BTC above 65000 or /${ALERT_COMMAND} SOL rsi < 30: told once when it happens (a price also when it got there while Claude Code was closed)`,
-          'The past',
-          `· /${SCAN_COMMAND} oversold (or uptrend, golden cross, rsi < 30): one check across your watchlist`,
-          `· /${AFTER_COMMAND} rsi < 30: what happened after it, against any candle (deep: years)`,
-          `· /${LIKE_COMMAND}: moments like now, and what came after them`,
-          'Testing ideas',
-          `· /${TEST_COMMAND} rsi < 30 exit rsi > 50 stop 4% take profit 10%: the honest test, with fees, funding, an unseen part and a luck check, saved as one picture; add deep for years of history`,
-          `· /${SWARM_COMMAND} SOL 4h deep: rule; rule; ...: many rules at once, judged together`,
-          `· /${FEE_COMMAND}: the fees the tests use, Hyperliquid's own; /${FEE_COMMAND} 0.035 sets yours, /${FEE_COMMAND} gold 0.05 one market's`,
-          `· /${WORKSHOP_COMMAND} <your idea>: your idea built and tested in one go, with a TradingView marker (none when it opens only on funding, open interest or fear gauges)`,
-          'Your own',
-          `· /${TV_COMMAND} on: your TradingView alerts on the desk; /${TV_COMMAND} score shows what came after each`,
-          `· /${TRADES_COMMAND} 0x…: your own Hyperliquid trades on the chart; /${TRADES_COMMAND} week just the last 7 days; /${TRADES_COMMAND} review finds where they do worse than your usual`,
-          `· /${RULES_COMMAND}: your trading rules, one a line; /${LOOK_COMMAND} long SOL here: the 3 strongest reasons against an idea`,
-          `· /${IND_COMMAND} plot ta.ema(close, 20) - ta.ema(close, 50): your own indicator, a formula in Pine`,
-          `· /${IND_COMMAND} export pine (or python): the indicators for TradingView or a notebook`,
-          `· /${MENU_COMMAND} guide: the 3 first steps again, in the pane`,
-          `· /${CHART_COMMAND} close closes the chart; /${CHART_COMMAND} reset closes it and wipes what the desk saved (your rules and Workshop bench stay); /${TRADES_COMMAND} off forgets your address`,
-          `Next: /${MENU_COMMAND} tour shows you around in 2 minutes.`,
-        ].join('\n'),
-      }
-    }
-    if (isGuide) return { text: `${opened}The 3-step guide is back at the top of the pane: Next moves on, Skip ends it.` }
-    // The welcome: what is open, four things to ask, one next step. Every command sits behind /lab help.
     const now = await read($, chart)
-    const coinNow = now?.coin ?? 'BTC'
-    const ivNow = IV_WORDS[now?.interval ?? '1h'] ?? now?.interval ?? '1h'
+    const coinNow = now?.coin ?? want.coin
+    const tfNow = now?.interval ?? want.tf
+    const isPractice = (await read($, replay)) > 0
+    const isBack = !isTour && step === 0 && !isOpen && visit !== null && !visit.noChart && visit.coin === coinNow && visit.tf === tfNow
+    const lead = opened === 'no' || opened === 'yes' ? 'Lab desk is open' : `${opened} Lab desk`
+    const head = `${lead}: ${coinNow} ${IV_WORDS[tfNow] ?? tfNow}${isBack ? ', where you left it' : ''}, ${isPractice ? 'practice (the later candles hidden)' : 'live prices'}, read-only.`
+    // On the tour: the step and its one Next line (the welcome's is an ask); BTC 1h's history is read meanwhile.
+    if (step > 0) {
+      nav.said = true
+      if (coinNow === 'BTC' && tfNow === '1h' && !isPractice) warmStarter($)
+      return { text: [head, tourText(step, await isTerminalOnly($))].join('\n') }
+    }
+    // After the tour: the return line, from the store only.
+    const ids = (await read($, studies)) ?? []
+    const isWatchOn = ((await read($, watch)) ?? []).length > 0
+    // One "More:" line: the New-in line's own pointer joins it.
+    const newLine = await newOnce($)
     return {
       text: [
-        `${opened === '' ? 'Lab desk' : opened.endsWith('chart open. ') ? 'Lab desk is open' : `${opened}Lab desk`}: ${coinNow} ${ivNow}, ${((await read($, replay)) ?? 0) > 0 ? 'practice (the later candles hidden)' : 'live prices'}, read-only.`,
-        ...(ids.length > 0 ? [`On the chart: ${listText(ids)}.`] : []),
-        'Ask in your own words, for example:',
-        '· "Explain this chart"',
-        '· "Show RSI and the 200 EMA"',
-        `· "What happened after RSI went under 30 on ${coinNow}?"`,
-        '· "Test going long when RSI is under 30"',
-        `Next: /${MENU_COMMAND} tour shows you around in 2 minutes. Every command: /${MENU_COMMAND} help.`,
-      ].join('\n'),
+        head,
+        ids.length > 0 ? `On the chart: ${listText(ids)}.` : '',
+        await sinceNow($, visit),
+        newLine.replace(/ More: \/lab new$/, ''),
+        `More: /${MENU_COMMAND} help · /${MENU_COMMAND} tour${newLine !== '' ? ` · /${MENU_COMMAND} new` : ''}`,
+        isWatchOn ? `Next: /${SCAN_COMMAND} now` : `Next: ask Claude "${EXPLAIN_ASK}"`,
+      ]
+        .filter(x => x !== '')
+        .join('\n'),
     }
   })
 
@@ -5538,7 +7132,13 @@ export const register: Register = (on, rawOptions) => {
         ].join('\n'),
       }
     }
-    if (lower === 'clear' || lower === 'off') return { text: (await applyChange($, { clear: true })).text }
+    if (lower === 'clear' || lower === 'off') {
+      const had = (await read($, studies)) ?? []
+      if (had.length > 0) nav.cleared.studies = had
+      const text = (await applyChange($, { clear: true })).text
+      return { text: had.length > 0 ? `${dropNext(text)}\nNext: /${IND_COMMAND} undo brings them back.` : text }
+    }
+    if (lower === 'undo') return { text: await undoStudies($) }
     if (lower === 'layouts' || lower === 'load') return { text: layoutsText(await layoutsOf($)) }
     const learnAsk = /^(what|explain|learn)(?:\s+(?:is\s+)?(.+?))?\??$/.exec(lower)
     if (learnAsk) return { text: await learnText($, learnAsk[2] ?? '') }
@@ -5547,13 +7147,7 @@ export const register: Register = (on, rawOptions) => {
       const what = lay[2] ?? ''
       if (lay[1] === 'save') return { text: await saveLayout($, what) }
       if (lay[1] === 'load') return { text: await loadLayout($, what) }
-      const all = await layoutsOf($)
-      const name = layoutName(what)
-      const key = layoutKey(all, name)
-      if (!(key in all)) return { text: `No layout called "${name}". ${layoutsText(all)}` }
-      delete all[key]
-      await $.store.set('layouts', all).catch(() => undefined)
-      return { text: `Forgot layout "${name}".` }
+      return { text: await forgetLayout($, what) }
     }
     const ex = /^export(?:\s+(pine|python|py))?$/.exec(lower)
     if (ex) {
@@ -5583,7 +7177,7 @@ export const register: Register = (on, rawOptions) => {
     return { text: `${done.text} Next: /${IND_COMMAND} lists values, /${IND_COMMAND} clear removes all.` }
   })
 
-  on('command.run', { command: SCAN_COMMAND }, async ($, e) => ({ text: await runScan($, e.args) }))
+  on('command.run', { command: SCAN_COMMAND }, async ($, e) => ({ text: /^\s*now\s*$/i.test(e.args) ? await watchCheck($) : await runScan($, e.args) }))
 
   on('command.run', { command: AFTER_COMMAND }, async ($, e) => {
     const { deep, rest } = deepWord(e.args)
@@ -5638,7 +7232,13 @@ export const register: Register = (on, rawOptions) => {
     const takes: Record<string, string> = { hold: 'a number of candles, e.g. hold 10', fee: 'a % a side, e.g. fee 0.045', across: '2 to 5 coins at the end, e.g. across BTC ETH SOL' }
     if (stray) return { text: `Test: "${(stray[1] ?? '').toLowerCase()}" takes ${takes[(stray[1] ?? '').toLowerCase()] ?? ''}.\nNext: /${TEST_COMMAND} rsi < 30 exit rsi > 50 hold 10` }
     if (!t) return { text: `Try: /${TEST_COMMAND} rsi < 30 exit rsi > 50 · /${TEST_COMMAND} rsi < 30 exit rsi > 50 stop 4% take profit 10% on 4h deep · /${TEST_COMMAND} ema 20 crosses above ema 50 exit ema 20 crosses below ema 50 on 4h · /${TEST_COMMAND} rsi > 70 hold 12 short · /${TEST_COMMAND} rsi < 30 exit rsi > 50 across BTC ETH SOL` }
-    const text = await calmly('The test', runTestTool($, { ...t, deep, ...(named ? { coin: named.coin } : {}) }))
+    // BTC 1h's history is still being read for the tour (a slash command has 10 s): asked again in a moment.
+    const testCoin = named?.coin ?? (await read($, chart))?.coin ?? 'BTC'
+    const testTf = (typeof t.interval === 'string' ? intervalOf(t.interval) : null) ?? (await read($, chart))?.interval ?? '1h'
+    if (nav.warm && !nav.isWarm && !deep && !t.coins && testCoin === 'BTC' && testTf === '1h') return { text: `Still reading BTC history for the test. Ask again in a moment.\nNext: /${TEST_COMMAND} ${e.args.trim()}` }
+    const ended = { text: '' }
+    const ran = await calmly('The test', runTestTool($, { ...t, deep, ...(named ? { coin: named.coin } : {}), ended }))
+    const text = ended.text + ran
     const spx = named ? spxNote(named.m, named.coin, findMarket(named.m, named.coin), `/${TEST_COMMAND} sp500 ${named.rest}`) : ''
     const out = spx ? underFirst(text, spx) : text
     // "across spx" alone is SPX's own test: the same note.
@@ -5659,37 +7259,14 @@ export const register: Register = (on, rawOptions) => {
     if (verb === 'link') return { text: await tvOn($, arg.slice(4).trim() || '?') }
     if (/^https?:\/\//i.test(verb)) return { text: await tvOn($, arg) }
     if (verb === 'score') return { text: await tvScore($, words.slice(1).join(' ')) }
-    if (verb === 'off') {
-      tvStop()
-      tv.feed = null
-      await tvSave($)
-      return { text: `TradingView alerts off: the desk stopped reading them. The ${tv.kept.length} kept stay for the scorecard (/${TV_COMMAND} clear drops them). Your TradingView alerts still go to DaviddTech+ until you take the link out there.` }
-    }
-    if (verb === 'clear') {
-      const n = tv.kept.length
-      tv.kept = []
-      await tvSave($)
-      const all = ((await read($, layerList)) ?? []).filter(l => l.name !== ALERT_LAYER)
-      await setLayers($, all)
-      return { text: `${n} kept alert${n === 1 ? '' : 's'} dropped from this PC, and their pins.` }
-    }
+    if (verb === 'off') return { text: await tvOff($) }
+    if (verb === 'clear') return { text: await tvClear($) }
     return { text: tvStatus() }
   })
 
   on('command.run', { command: TRADES_COMMAND }, async ($, e) => {
     const arg = e.args.trim()
-    if (arg.toLowerCase() === 'off') {
-      tv.wallet = null
-      tv.fillsOf = null
-      tv.fills = []
-      tv.fillsAt = 0
-      tv.fillsFrom = 0
-      tv.pos.clear()
-      tv.posFrom = null
-      await $.store.set('tvWallet', '').catch(() => undefined)
-      await setLayers($, ((await read($, layerList)) ?? []).filter(l => l.name !== TRADE_LAYER))
-      return { text: 'Wallet forgotten and its pins taken off the chart.' }
-    }
+    if (arg.toLowerCase() === 'off') return { text: await forgetWallet($) }
     if (arg.toLowerCase() === 'review') {
       if (!tv.wallet) return { text: `The review reads your trades from a public address (kept on this PC, never sent to DaviddTech).\nType /${TRADES_COMMAND} and your public Hyperliquid address, then /${TRADES_COMMAND} review.` }
       return { text: await reviewRun($, tv.wallet) }
@@ -5709,23 +7286,17 @@ export const register: Register = (on, rawOptions) => {
       }
     // The window pins nothing: a new address's window takes the last address's pins off, so none left are another's.
     if (days !== null && tv.wallet && wallet !== tv.wallet) await setLayers($, ((await read($, layerList)) ?? []).filter(l => l.name !== TRADE_LAYER))
-    if (wallet !== tv.wallet) {
-      await $.store.set('tvWallet', wallet).catch(() => undefined)
-      // Another address: the last one's position goes from the chart at once.
-      tv.pos.clear()
-      tv.posFrom = null
-    }
-    tv.wallet = wallet
+    await keepWallet($, wallet)
     return { text: days !== null ? await windowRun($, wallet, days) : await tradesRun($, wallet) }
   })
 
   on('tool.run', { tool: /^mcp__lab-desk__chart_alerts$/ }, async ($, e) => {
-    const input = e as unknown as { action?: unknown; name?: unknown; count?: unknown }
+    const input = e as unknown as { action?: unknown; name?: unknown; count?: unknown; link?: unknown }
     return { result: await tvAlertsTool($, input) }
   })
 
   on('tool.run', { tool: /^mcp__lab-desk__chart_trades$/ }, async ($, e) => {
-    const input = e as unknown as { wallet?: unknown; review?: unknown; days?: unknown; position?: unknown }
+    const input = e as unknown as { wallet?: unknown; review?: unknown; days?: unknown; position?: unknown; keep?: unknown }
     return { result: await tradesTool($, input) }
   })
 
@@ -5740,7 +7311,7 @@ export const register: Register = (on, rawOptions) => {
   on('command.run', { command: LOOK_COMMAND }, async ($, e) => {
     const idea = e.args.trim()
     if (idea === '') return { text: `Second look before you trade: /${LOOK_COMMAND} long SOL here, it bounced off 180. Claude reads your rules (/${RULES_COMMAND}), the market now and your own leaks, and gives the 3 strongest reasons against.` }
-    if ((await read($, replay)) > 0) return { text: `Second look reads the market now, so it waits while bar replay is on.\nNext: Back to live or /${CHART_COMMAND} replay off, then ask again.` }
+    if ((await read($, replay)) > 0) return { text: `Second look reads the market now, so it waits while Practice (Replay) is on.\nNext: Back to live or /${CHART_COMMAND} practice off, then ask again.` }
     const ask = `Second look before I trade: ${idea}. Use chart_second_look and give me the 3 strongest reasons against.`
     const filled = await $.prompt.fill({ text: ask }).catch(() => ({ isFilled: false }))
     return { text: filled.isFilled ? 'Second look ready in the prompt box: press Enter and Claude gives the 3 strongest reasons against.' : `Ask Claude: ${ask}` }
@@ -5754,7 +7325,11 @@ export const register: Register = (on, rawOptions) => {
   on('tool.run', { tool: TEST_TOOL_NAME }, async ($, e) => {
     const input = e as unknown as { enter?: unknown; exit?: unknown; hold?: unknown; side?: unknown; fee?: unknown; coin?: unknown; interval?: unknown; mark?: unknown; deep?: unknown }
     const asked = fileOf(e as { file?: unknown }) ? null : await testCoinAsked($, input)
-    return { result: await withSpx($, asked, await calmly('The test', runTestTool($, input))) }
+    // The tour's BTC 1h read, still going: waited for, so the test reads it once.
+    if (nav.warm && !nav.isWarm) await nav.warm
+    const ended = { text: '' }
+    const ran = await withSpx($, asked, await calmly('The test', runTestTool($, { ...input, ended })))
+    return { result: ended.text + ran }
   })
 
   on('tool.run', { tool: new RegExp(`^${WORKSHOP_TOOL_NAME}$`) }, async ($, e) => {
@@ -5852,24 +7427,21 @@ export const register: Register = (on, rawOptions) => {
       return { text: [list.length > 0 ? `Alerts waiting:` : 'No alerts set.', ...lines, usage].join('\n') }
     }
     if (lower === 'clear' || lower === 'off') {
+      if (list.length > 0) nav.cleared.alerts = list
       await setAlerts($, () => [])
-      return { text: list.length > 0 ? `${list.length === 1 ? '1 alert' : `${list.length} alerts`} cleared.` : 'No alerts set.' }
+      return { text: list.length > 0 ? `${list.length === 1 ? '1 alert' : `${list.length} alerts`} cleared.\nNext: /${ALERT_COMMAND} undo brings them back.` : 'No alerts set.' }
     }
+    if (lower === 'undo') return { text: await undoAlerts($) }
     const rm = /^(remove|rm|del|delete|-)\s+(\d+)$/.exec(lower)
-    if (rm) {
-      const k = Number(rm[2]) - 1
-      const gone = list[k]
-      if (!gone) return { text: `No alert ${k + 1}. /${ALERT_COMMAND} lists them.` }
-      await setAlerts($, all => all.filter((_, i) => i !== k))
-      return { text: `Removed ${alertText(gone)}.` }
-    }
+    if (rm) return { text: await removeAlertAt($, Number(rm[2])) }
     // "remove all", "remove BTC" or "remove" alone: what the person asked, never "Give a price".
     const rmWord = /^(remove|rm|del|delete)(?:\s+(.*))?$/.exec(lower)
     if (rmWord) {
       const what = (rmWord[2] ?? '').trim()
       if (what === 'all') {
+        if (list.length > 0) nav.cleared.alerts = list
         await setAlerts($, () => [])
-        return { text: list.length > 0 ? `${list.length === 1 ? '1 alert' : `${list.length} alerts`} cleared.` : 'No alerts set.' }
+        return { text: list.length > 0 ? `${list.length === 1 ? '1 alert' : `${list.length} alerts`} cleared.\nNext: /${ALERT_COMMAND} undo brings them back.` : 'No alerts set.' }
       }
       const c = what.length <= 24 ? (findMarket(await read($, market), what) ?? (marketWord(what) && list.some(a => a.coin === marketKeyOf(what)) ? marketKeyOf(what) : null)) : null
       if (c) {
@@ -5906,6 +7478,7 @@ export const register: Register = (on, rawOptions) => {
     const head = asked.split(' ')[0] ?? ''
     // A fib is bare (the recent swing) or two prices, as parseMark reads it without candles.
     const isMark = /^(?:fib|fibo|fibonacci)$/i.test(head) ? asked === head || !('error' in parseMark('BTC', asked)) : priceOf(head) !== null || /^(?:trend|trendline|plan)$/i.test(head)
+    if (lower === 'undo') return { text: await undoMarks($) }
     if (!view) return { text: `Open a chart first. Next: /${CHART_COMMAND} BTC 1h, then /${MARK_COMMAND} ${isMark ? asked : '65000 resistance'}.` }
     if (arg === '' || lower === 'list' || lower === 'help') {
       const list = await coinMarks($, view.coin)
@@ -5922,8 +7495,8 @@ export const register: Register = (on, rawOptions) => {
       }
     }
     if (lower === 'clear' || lower === 'off') {
-      await setMarks($, all => all.filter(x => x.coin !== view.coin))
-      return { text: `Marks cleared on ${view.coin}.` }
+      const had = await clearMarks($, view.coin)
+      return { text: `Marks cleared on ${view.coin}.${had > 0 ? `\nNext: /${MARK_COMMAND} undo brings them back.` : ''}` }
     }
     const seen = (await seenChart($)) ?? view
     const m = parseMark(view.coin, arg, seen.candles, await drawnNow($))
@@ -5941,16 +7514,62 @@ export const register: Register = (on, rawOptions) => {
   })
 
   on('tool.run', { tool: CHART_TOOL_NAME }, async ($, e) => {
-    const input = e as unknown as { coin?: unknown; interval?: unknown; add?: unknown; remove?: unknown; clear?: unknown; marks?: unknown; clear_marks?: unknown; alerts?: unknown; remove_alerts?: unknown; clear_alerts?: unknown; save?: unknown; layout?: unknown; save_layout?: unknown; replay?: unknown; compare?: unknown; layers?: unknown; remove_layers?: unknown; clear_layers?: unknown }
+    const input = e as unknown as { coin?: unknown; interval?: unknown; add?: unknown; remove?: unknown; clear?: unknown; marks?: unknown; clear_marks?: unknown; alerts?: unknown; remove_alerts?: unknown; clear_alerts?: unknown; save?: unknown; layout?: unknown; save_layout?: unknown; replay?: unknown; compare?: unknown; layers?: unknown; remove_layers?: unknown; clear_layers?: unknown; tour?: unknown; view?: unknown; undo?: unknown; trade?: unknown; guess?: unknown; fees?: unknown; watchlist?: unknown; rules?: unknown; settings?: unknown; reset?: unknown; close?: unknown; show_range?: unknown; refresh?: unknown; forget_layout?: unknown; readout?: unknown }
     const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : typeof v === 'string' ? [v] : [])
     const notes: string[] = []
+    // The desk-wide fields first: they need no chart. close and reset run alone; a call with only desk-wide fields opens
+    // no chart and says its own words (with the chart's report when one is open).
+    const given = Object.keys(CHART_TOOL.inputSchema.properties).filter(k => (e as unknown as Record<string, unknown>)[k] !== undefined && (e as unknown as Record<string, unknown>)[k] !== null)
+    if (input.close === true || input.reset === 'ask' || input.reset === 'everything') {
+      const own = input.close === true ? 'close' : 'reset'
+      const done = input.close === true ? await closeChart($) : await resetField($, String(input.reset))
+      const left = given.filter(k => k !== own)
+      const open = await read($, chart)
+      const again = own === 'close' && open ? `\nNext: /${CHART_COMMAND} ${cmdOf(open.coin)} ${open.interval} opens it again.` : ''
+      return { result: `${done}${left.length > 0 ? `\nNot done in this call: ${left.join(', ')}; ask again for those.` : ''}${again}` }
+    }
+    const pre: string[] = []
+    if (typeof input.fees === 'string' && input.fees.trim() !== '') pre.push(await feeRun($, input.fees))
+    if (typeof input.watchlist === 'string' && input.watchlist.trim() !== '') pre.push(await watchRun($, /^on$/i.test(input.watchlist.trim()) ? '' : input.watchlist))
+    if (typeof input.rules === 'string') pre.push(await rulesRun($, /^\s*(?:list|show)?\s*$/i.test(input.rules) ? '' : input.rules))
+    if (input.settings !== undefined && input.settings !== null) pre.push(await settingsRun($, input.settings))
+    // Layouts listed or forgotten and alerts removed by their list number need no chart either (as /lab-ind and
+    // /lab-alert): numbers first, highest first, so each number is the one in the list the person saw.
+    const isLayoutList = typeof input.layout === 'string' && /^(?:list|layouts)$/i.test(input.layout.trim())
+    if (isLayoutList) pre.push(layoutsText(await layoutsOf($)))
+    if (typeof input.forget_layout === 'string' && input.forget_layout.trim() !== '') pre.push(await forgetLayout($, input.forget_layout))
+    const rmAll = strings(input.remove_alerts).filter(x => x.trim() !== '')
+    const rmNos = [...new Set(rmAll.filter(x => /^\s*\d+\s*$/.test(x)).map(Number))].sort((a, b) => b - a)
+    const rmSaid: string[] = []
+    for (const n of rmNos) rmSaid.unshift(await removeAlertAt($, n))
+    pre.push(...rmSaid)
+    // With no chart open the tour's off, skip and next and undo open none, as /lab tour off, the card's Skip and
+    // /lab-mark undo open none.
+    const isOpenNow = (await read($, chart)) !== null
+    const isTourEarly = !isOpenNow && typeof input.tour === 'string' && /^(?:off|skip|next)$/.test(input.tour)
+    const isUndoEarly = !isOpenNow && input.undo === true
+    if (isTourEarly) pre.push(await tourField($, String(input.tour), 'BTC', '1h'))
+    if (isUndoEarly) pre.push(...(await undoAll($)))
+    const isDeskOnly = (k: string) =>
+      DESK_FIELDS.includes(k) || k === 'forget_layout' || (k === 'layout' && isLayoutList) || (k === 'remove_alerts' && rmNos.length > 0 && rmAll.every(x => /^\s*\d+\s*$/.test(x))) || (k === 'tour' && isTourEarly) || (k === 'undo' && isUndoEarly)
+    if (pre.length > 0 && given.every(isDeskOnly)) {
+      const said = joinNotes(pre, [])
+      // Every reply says what the chart shows: with none open, that none is.
+      return { result: isOpenNow ? await chartReport($, said, 0) : beforeClosing(said, NO_CHART_OPEN) }
+    }
+    // The tour starts live and on BTC 1h, the chart its test reads, unless a coin or timeframe is given.
+    const isTourStart = input.tour === 'start' || input.tour === 'guide'
+    if (isTourStart && (await read($, replay)) > 0) await stopReplay($)
     const view = await read($, chart)
-    let coin = view?.coin ?? 'BTC'
-    let interval = view?.interval ?? '1h'
+    // No chart open and no coin given: after the tour, where the member left it, as /lab opens it.
+    const left = !view && !isTourStart && typeof input.coin !== 'string' && (await tourLoad($)) === 0 ? visitOf(await $.store.get('lastVisit').catch(() => undefined)) : null
+    const leftCoin = left && !left.noChart ? findMarket(await marketNow($).catch(() => null), left.coin) : null
+    let coin = isTourStart && typeof input.coin !== 'string' ? 'BTC' : (view?.coin ?? leftCoin ?? 'BTC')
+    let interval = isTourStart && typeof input.interval !== 'string' ? '1h' : (view?.interval ?? (left && leftCoin ? left.tf : '1h'))
     if (typeof input.interval === 'string') {
       const iv = intervalOf(input.interval)
       if (iv) interval = iv
-      else notes.push(`Unknown interval ${input.interval}; kept ${interval}. Intervals: 1m 5m 15m 1h 4h 1d 1w.`)
+      else notes.push(`Unknown timeframe ${input.interval}; kept ${interval}. Timeframes: 1m 5m 15m 1h 4h 1d 1w.`)
     }
     if (typeof input.coin === 'string') {
       const m = await marketNow($).catch(() => null)
@@ -5966,24 +7585,43 @@ export const register: Register = (on, rawOptions) => {
     }
     const panes = await $.ui.panes().catch(() => [])
     if (!view || view.coin !== coin || view.interval !== interval || !panes.some(p => p.id === PANE_ID)) await showChart($, coin, interval, true)
-    if (typeof input.layout === 'string' && input.layout.trim() !== '') notes.push(await loadLayout($, input.layout))
+    // The pane's own controls, for the member's AI: the tour (the card's Next and Skip too), the chart bar's Now, and
+    // undo for a clear. Each says what the chart now shows.
+    if (typeof input.tour === 'string' && !isTourEarly) notes.push(await tourField($, input.tour, coin, interval))
+    if (input.view === 'now') {
+      const wasBack = (await read($, past)) !== null || (await read($, picked)) !== null
+      await pressNowQuiet($)
+      notes.push((await read($, replay)) > 0 ? 'The newest shown candle is in view; Practice (Replay) stays on (replay "off" ends it).' : wasBack ? 'Back to the live chart.' : 'The chart is live already.')
+    }
+    if (input.undo === true && !isUndoEarly) notes.push(...(await undoAll($)))
+    if (typeof input.layout === 'string' && input.layout.trim() !== '' && !isLayoutList) notes.push(await loadLayout($, input.layout))
+    if (input.refresh === true) {
+      await refreshChart($)
+      notes.push('Read the candles again.')
+    }
+    if (input.show_range === true) notes.push(await showRangeField($, coin))
     if (typeof input.compare === 'string' && input.compare.trim() !== '') {
       notes.push(/^(off|none|clear|stop)$/i.test(input.compare.trim()) ? await stopCompare($) : await startCompare($, input.compare.trim(), false))
     }
     if (typeof input.replay === 'string' && input.replay.trim() !== '') {
       const r = input.replay.trim().toLowerCase()
       const step = /^next(?:\s+(-?\d+))?$/.exec(r)
-      notes.push(
-        /^(off|stop|live|exit)$/.test(r) ? await stopReplay($) : step ? await stepReplay($, Number(step[1] ?? 1) || 1) : await startReplay($, input.replay),
-      )
+      // A walk into the live candle says its score in the reply, as guess and replay "off" do (the pane toasts it).
+      const say: Say = []
+      const walked = /^(off|stop|live|exit)$/.test(r) ? await backToLive($) : step ? await stepReplay($, Number(step[1] ?? 1) || 1, false, say) : await startReplay($, input.replay)
+      notes.push([walked, ...say].join(' '))
     }
     // "ema 20, rsi" or "bb 20,2.5" in one item reads as it does typed after /lab-ind.
     const change: Change = { add: strings(input.add).flatMap(splitTop), remove: strings(input.remove).flatMap(splitTop), clear: input.clear === true }
+    if (change.clear) {
+      const had = (await read($, studies)) ?? []
+      if (had.length > 0) nav.cleared.studies = had
+    }
     const changed = change.clear || (change.add?.length ?? 0) > 0 || (change.remove?.length ?? 0) > 0 ? await applyChange($, change) : null
     // Marks go on the coin now shown, snapped to the candles the person sees.
     const shown = await seenChart($)
     if (input.clear_marks === true) {
-      await setMarks($, all => all.filter(x => x.coin !== coin))
+      await clearMarks($, coin)
       notes.push(`Marks cleared on ${coin}.`)
     }
     if (Array.isArray(input.marks) && input.marks.length > 0) {
@@ -6010,7 +7648,7 @@ export const register: Register = (on, rawOptions) => {
       // The reason for each skipped mark, not one fixed line.
       const why = (o: Record<string, unknown>) =>
         o.kind === 'trend' && (o.swing === 'lows' || o.swing === 'highs')
-          ? `no two swing ${o.swing} in the candles shown yet; try a longer interval`
+          ? `no two swing ${o.swing} in the candles shown yet; try a longer timeframe`
           : o.kind === 'trend'
             ? 'a trend line needs time, price, time2 and to, both times inside the chart'
             : o.kind === 'fib'
@@ -6061,7 +7699,9 @@ export const register: Register = (on, rawOptions) => {
     }
     // Removing comes before setting, so "move my SOL alert to 150" works in one call.
     if (input.clear_alerts === true) {
-      const n = ((await read($, alerts)) ?? []).length
+      const had = (await read($, alerts)) ?? []
+      const n = had.length
+      if (n > 0) nav.cleared.alerts = had
       await setAlerts($, () => [])
       notes.push(n > 0 ? `${n === 1 ? '1 alert' : `${n} alerts`} cleared.` : 'No alerts were set.')
     }
@@ -6070,7 +7710,7 @@ export const register: Register = (on, rawOptions) => {
     // A market the markets read could not give just now is still found among the waiting alerts ("gold": xyz:GOLD).
     const rmWaiting = (await read($, alerts)) ?? []
     const rmCoins = strings(input.remove_alerts)
-      .filter(x => x.trim() !== '')
+      .filter(x => x.trim() !== '' && !/^\s*\d+\s*$/.test(x))
       .map(x => (findMarket(rmMarket, x) ?? (marketWord(x) && rmWaiting.some(a => a.coin === marketKeyOf(x)) ? marketKeyOf(x) : x.trim())).toUpperCase())
     if (rmCoins.length > 0) {
       const before = (await read($, alerts)) ?? []
@@ -6135,16 +7775,21 @@ export const register: Register = (on, rawOptions) => {
       if (told.some(n => n.startsWith(MARKETS_AWAITED))) notes.push('Next: ask again in a minute.')
       if (spxSaid && !notes.includes(spxSaid)) notes.push(spxSaid)
     }
+    // The chart bar, the Trades picker and practice's Higher and Lower, pressed on the chart as this call left it.
+    if (typeof input.view === 'string' && input.view !== 'now') notes.push(await viewField($, input.view))
+    if (typeof input.trade === 'string' || typeof input.trade === 'number') notes.push(await tradeField($, String(input.trade)))
+    if (input.guess === 'higher' || input.guess === 'lower') notes.push(await guessField($, input.guess))
+    if (typeof input.readout === 'number' && Number.isFinite(input.readout)) notes.push(await readoutField($, input.readout))
     if (typeof input.save_layout === 'string') notes.push(await saveLayout($, input.save_layout))
     if (input.save === true) notes.push(await saveChart($))
-    // One Next line in a reply: a later note's own Next is taken off.
-    const parts = [changed?.text ?? '', ...notes].filter(x => x !== '')
-    const first = parts.findIndex(x => /(?:^|\s)Next: /.test(x))
-    return { result: await chartReport($, parts.map((x, i) => (first >= 0 && i > first ? x.replace(/\s*Next: .*$/, '') : x)).filter(x => x !== '').join(' '), 0) }
+    return { result: await chartReport($, joinNotes(pre, [changed?.text ?? '', ...notes]), 0) }
   })
 
   on('tool.run', { tool: READ_TOOL_NAME }, async ($, e) => {
-    const input = e as unknown as { candles?: unknown; export?: unknown; scan?: unknown }
+    const input = e as unknown as { candles?: unknown; export?: unknown; scan?: unknown; trades?: unknown; watchlist?: unknown; learn?: unknown; new?: unknown }
+    if (input.new === true) return { result: newText(RELEASES) }
+    if (typeof input.learn === 'string') return { result: await learnText($, input.learn) }
+    if (input.watchlist === true) return { result: `${await watchCheck($)}\n${DATA_LINE}` }
     if (typeof input.scan === 'string') return { result: await runScan($, input.scan) }
     if (input.export === 'pine' || input.export === 'python') {
       const code = await exportText($, input.export)
@@ -6153,24 +7798,42 @@ export const register: Register = (on, rawOptions) => {
       return { result: `Suggested file name: ${exportFile(input.export, view?.coin ?? 'BTC', view?.interval ?? '1h')}\n${code}` }
     }
     const n = typeof input.candles === 'number' && Number.isFinite(input.candles) ? Math.max(1, Math.min(300, Math.round(input.candles))) : 30
-    return { result: await chartReport($, '', n) }
+    // chart_read is read-only: it says the tour's step and never moves it (the typed question, the Explain press and
+    // the member's own actions do).
+    const report = await chartReport($, '', n, input.trades === true)
+    const lines = await readNavLines($)
+    return { result: lines.length > 0 ? beforeCsv(report, lines.join('\n')) : report }
   })
 
   on('ui.close', async ($, e, next) => {
-    if (e.id === PANE_ID) stopChart($)
+    if (e.id === PANE_ID) {
+      stopChart($)
+      // Closed by the member too (not only /lab-chart close): chart_read says the pane is closed while the chart is kept.
+      paneClosed = true
+      // Where the member left the desk: the next /lab opens it there (not while a reset wipes the store).
+      if (!nav.isWiping) {
+        await visitSave($)
+      }
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const live = await read($, chart)
-    const view = await seenChart($)
+    // The chart as the person sees it (viewWindow): looked back past the candles the chart holds, `view` is a cut of
+    // the older candles kept this session; `nowCandles` stay the chart's own, for everything that is about now.
+    const seen = await viewWindow($)
+    // Only the desktop (its chart bar) and the terminal (its keys) can look back and come back; any other surface
+    // draws the live chart, as before, wherever a pick or a test left the place looked back to.
+    const canLookBack = e.surface === 'desktop' || e.surface === 'terminal'
+    const view = seen ? (canLookBack ? seen.view : seen.live) : null
     const replayAt = await read($, replay)
     const m = await read($, market)
     const fc = await read($, forecast)
     const back = await read($, cursor)
     const tried = await read($, checked)
-    if (!view) {
+    if (!view || !seen) {
       return (
         <Box flexDirection="column">
           <Text dimColor>No chart yet. /{CHART_COMMAND} BTC 1h opens one.</Text>
@@ -6179,9 +7842,13 @@ export const register: Register = (on, rawOptions) => {
       )
     }
     const ctx = m?.coins[view.coin]
+    const nowCandles = seen.live.candles
     // Looking back (never in practice, which hides candles of its own): candles right of the view, before each
-    // surface caps it at what leaves the oldest held candle at the left edge.
-    const heldBack = replayAt > 0 ? 0 : backOf(await read($, past), view.coin, view.interval, view.candles)
+    // surface caps it at what leaves the oldest candle at hand at the left edge.
+    const heldBack = replayAt > 0 || !canLookBack ? 0 : seen.win.back
+    // A press is reading older candles for this chart: the past line says so. The render itself never reads any.
+    const reachNow = replayAt > 0 ? null : await read($, reach)
+    const isReaching = pastLineOf(reachNow, view.coin, view.interval, null) !== null
     // The DaviddTech+ range is about now, so replay leaves it off.
     const fan = replayAt === 0 && fc && fc.coin === view.coin && fc.status === 'ok' ? fc.fan : null
     // The forecast notes are about now too: in replay they step aside.
@@ -6206,6 +7873,10 @@ export const register: Register = (on, rawOptions) => {
       )
     }
     const dayChange = changePct(ctx)
+    // One price on screen: the header says the last candle's close, the same number as the chart's price tag, on the
+    // desktop and in the terminal alike.
+    const headPrice = nowCandles.at(-1)?.c ?? ctx?.price ?? null
+    const headChange = ctx && ctx.prevDay !== null && ctx.prevDay > 0 && headPrice !== null ? ((headPrice - ctx.prevDay) / ctx.prevDay) * 100 : dayChange
     // In replay the live price would give the answer away, so the header shows the coin alone.
     // The header's dim tail (funding, OI, volume) takes whole pieces only, as many as fit: no cut-off "…".
     const headCols = Math.max(1, Math.floor(e.props.bodyColumns))
@@ -6213,7 +7884,7 @@ export const register: Register = (on, rawOptions) => {
     const headName = isMarket(view.coin) ? nameOf(view.coin) : `${view.coin}-PERP`
     const headTail = (() => {
       if (!ctx) return ''
-      const lead = `${headName} ${fmtPrice(ctx.price)}  24h ${fmtPct(dayChange)}`.length
+      const lead = `${headName} ${fmtPrice(headPrice ?? ctx.price)}  24h ${fmtPct(headChange)}`.length
       let out = ''
       for (const piece of [...(isMarket(view.coin) ? [] : [fundingText(ctx.funding)]), `OI ${fmtUsd(ctx.openInterest === null ? null : ctx.openInterest * ctx.price)}`, `vol ${fmtUsd(ctx.dayVolume)}`]) {
         if (lead + out.length + 2 + piece.length > headCols) break
@@ -6223,8 +7894,8 @@ export const register: Register = (on, rawOptions) => {
     })()
     const header = ctx && replayAt === 0 ? (
       <Text bold wrap="truncate-end">
-        {`${headName} ${fmtPrice(ctx.price)}  `}
-        <Text color={dayChange === null ? 'inactive' : dayChange >= 0 ? 'success' : 'error'}>{`24h ${fmtPct(dayChange)}`}</Text>
+        {`${headName} ${fmtPrice(headPrice ?? ctx.price)}  `}
+        <Text color={headChange === null ? 'inactive' : headChange >= 0 ? 'success' : 'error'}>{`24h ${fmtPct(headChange)}`}</Text>
         {headTail !== '' && <Text dimColor>{headTail}</Text>}
       </Text>
     ) : (
@@ -6232,7 +7903,7 @@ export const register: Register = (on, rawOptions) => {
     )
     // The member's open position on this coin (the wallet set with /lab-trades), on the live chart only: never kept,
     // never in a save, an export or practice. The header says it in words, the chart draws its lines.
-    const posPrice = view.candles.at(-1)?.c ?? ctx?.price ?? null
+    const posPrice = nowCandles.at(-1)?.c ?? ctx?.price ?? null
     const heldPos = replayAt === 0 ? await positionNow($, view.coin, posPrice) : null
     const posLook = heldPos && tv.wallet ? lookOf(heldPos, positionFrom(tv.wallet, heldPos)) : null
     const posMove = heldPos && posPrice !== null && posPrice > 0 ? positionMove(heldPos, posPrice) : null
@@ -6240,7 +7911,7 @@ export const register: Register = (on, rawOptions) => {
     const posPct = posMove !== null ? movePct(posMove) : ''
     const posTone = posMove === null || Number(posPct.replace(/[^\d.]/g, '')) === 0 ? 'inactive' : posMove > 0 ? 'success' : 'error'
     const ids = (await read($, studies)) ?? []
-    const input = { candles: view.candles, cursor: back, fan, palette: PALETTES[desk.options.palette], compare: compareFor(await read($, compare), view), ghost: fan ? null : layerGhost((await read($, layerList)) ?? [], view.coin, view.candles) }
+    const input = { candles: view.candles, cursor: back, fan, palette: PALETTES[desk.options.palette], compare: compareFor(await read($, compare), view), ghost: fan || heldBack > 0 ? null : layerGhost((await read($, layerList)) ?? [], view.coin, view.candles) }
     const fanLabel = fanLabelOf(fan)
     // Lines around the picture: header, readout, time axis, buttons, forecast lines, footer, source and its button.
     const fcLines = !fcNow || fcNow.coin !== view.coin || fcNow.status === 'off' ? 0 : fcNow.status === 'ok' ? 2 : 3
@@ -6248,51 +7919,84 @@ export const register: Register = (on, rawOptions) => {
     // The buttons wrap in a narrow pane; count their real rows so nothing below the chart is cut off.
     const ids0 = (await read($, studies)) ?? []
     const cols = Math.max(1, Math.floor(e.props.bodyColumns))
-    // The Lab trades on the chart with their prices, oldest first, and the one picked (in the menu or with , and .).
+    // The Lab trades with their prices, oldest first, and the one picked (in the menu or with Prev trade and Next
+    // trade): every trade of the test's own list, wherever it is on the candles the desk can read (`listed`); a layer
+    // kept without its list has the ones on the chart (`onChart`) alone.
     const mine = await shownMarks($, view.coin, view.candles)
-    const trades = replayAt > 0 ? [] : heldTrades(mine)
+    const onChart = replayAt > 0 ? [] : heldTrades(mine)
+    const listed = replayAt > 0 ? null : await listTrades($, view.coin, mine)
+    const trades = listed ? listed.trades : onChart
     const pick = await read($, picked)
     const pickedKey = pick && pick.coin === view.coin && pick.interval === view.interval && trades.some(k => tradeKey(k) === pick.key) ? pick.key : null
     const pickedTrade = trades.find(k => tradeKey(k) === pickedKey) ?? null
     const isDaily = /[dw]$/.test(view.interval)
-    const navLabels = [
-      ...PANE_INTERVALS,
-      '<',
-      '>',
-      'Last',
-      ...(replayAt > 0 ? ['Higher', 'Lower', 'Next candle', 'Back to live'] : ['Earlier', 'Later', ...(trades.length > 0 ? ['Prev trade', 'Next trade'] : []), 'Replay']),
-    ]
+    // The terminal's buttons wrap as units: the timeframes, the candle steps with Now, Earlier and Later, Prev trade
+    // and Next trade each stay together on a row (unitRows), and the rows counted here are the very rows drawn.
+    // Compact, live: Now steps aside (the chart sits at the last candle unless moved) and Replay joins Explain/Ask.
+    const isAway = heldBack > 0 || pickedTrade !== null
+    const navUnits = (isTight: boolean): string[][] =>
+      replayAt > 0
+        ? [[...PANE_INTERVALS], ['<', '>', 'Last'], ['Higher', 'Lower'], ['Next candle'], ['Back to live']]
+        : [[...PANE_INTERVALS], ['<', '>', ...(isTight && !isAway ? [] : ['Now'])], ['Earlier', 'Later'], ...(trades.length > 0 ? [['Prev trade', 'Next trade']] : []), ...(isTight ? [] : [['Replay']])]
+    const navOf = (isTight: boolean) => unitRows(navUnits(isTight), cols, label => label.length + 4)
     const sourceLabels = ['Explain chart', replayAt > 0 ? 'Quiz me' : `Ask about ${nameOf(view.coin)}`]
-    const navRows = buttonRows(navLabels, cols)
+    const navRows = navOf(false).length
     const setRows = buttonRows([...PRESET_CHIPS.map(([label]) => label), ...(ids0.length > 0 ? ['Clear'] : [])], cols)
     // A pane narrower than the source line: it wraps on rows of its own under the buttons, never cut.
     const isSourceUnder = SOURCE_LINE.length > cols
     const sourceRowsOf = (labels: readonly string[]) => (isSourceUnder ? buttonRows(labels, cols) + textRows(SOURCE_LINE, cols) : buttonRows(labels, cols, SOURCE_LINE.length))
     const sourceRows = sourceRowsOf(sourceLabels)
-    // Compact, live: Last steps aside (the chart sits at the last candle unless moved) and Replay joins Explain/Ask.
-    const compactNavRows = replayAt > 0 ? navRows : buttonRows(navLabels.filter(l => l !== 'Last' && l !== 'Replay'), cols)
+    const compactNavRows = navOf(true).length
     const compactSourceRows = replayAt > 0 ? sourceRows : sourceRowsOf([...sourceLabels, 'Replay'])
     const isMissing = fcNow !== null && fcNow.coin === view.coin && fcNow.status === 'missing'
+    // No DaviddTech+ yet: the short hint with its link, at every width (Claude reads the full steps with chart_read).
     const hintRows = isMissing
-        ? MISSING_LINES.reduce((n, l) => n + textRows(l, cols), 0)
+        ? MISSING_SHORT.reduce((n, l) => n + textRows(l, cols), 0)
         : fcNow && fcNow.coin === view.coin && (fcNow.status === 'error' || fcNow.status === 'ask')
           ? textRows(fcNow.note, cols) + (fcNow.status === 'ask' ? 1 : 0)
           : fcLines === 2
             ? 2
             : 0
-    // No wallet set: one muted line says where the member's own position would show (live chart only).
+    // No wallet set: one muted line says where the member's own position would show (live chart only). In the terminal
+    // it sits beside READ-ONLY on the foot line when both fit, so it costs the chart no row; else on a row of its own.
     const isWalletless = replayAt === 0 && !tv.wallet && !heldPos
+    const footRange = fan && fundOf(view.coin) ? ` · range from ${fundOf(view.coin)?.symbol}` : ''
+    // With no prices yet: "loading" while they are read, "no candles yet" once the read failed (the line over the
+    // chart says why), never "loading" under an error.
+    const footWait = view.error ? 'no candles yet' : 'loading'
+    const termFoot = fitLine(cols, [
+      `READ-ONLY${footRange} · ${dataAt === null ? footWait : `as of ${fmtClock(dataAt)} UTC`} · ${DATA_LINE}`,
+      `READ-ONLY${footRange} · ${dataAt === null ? footWait : `as of ${fmtClock(dataAt)} UTC`} · Hyperliquid`,
+      `READ-ONLY · ${dataAt === null ? footWait : `${fmtClock(dataAt)} UTC`} · Hyperliquid`,
+    ])
+    const isWalletBeside = isWalletless && termFoot.length + 3 + WALLET_LINE.length <= cols
+    const walletRows = isWalletless && !isWalletBeside ? 1 : 0
+    // The tour, one state with the typed tour and the member's AI (the guide atom): each surface shows its step
+    // (tourOnPane) and makes the step's button the white one. With no step open, the session's one line instead
+    // (tourNote): Tour done once the first test ran, or the return line.
+    const tourAt = await read($, guide)
+    const tourScore = replayAt > 0 ? await read($, practice) : null
+    const isGuessed = !!tourScore && (tourScore.total > 0 || tourScore.last !== null)
+    const note = replayAt === 0 ? await read($, tourNote) : ''
+    // The terminal: one tour row (with Skip) or Tour done (with Close); the return line steps aside when cramped.
+    const termTour = tourOnPane(tourAt, { isPractice: replayAt > 0, isGuessed, isBack: heldBack > 0 })
+    const termNote = termTour.step === 0 ? note : ''
+    const isTermDone = termNote === TOUR_DONE
+    const tourRows = termTour.step > 0 || isTermDone ? 1 : 0
+    const hasNote = termNote !== '' && !isTermDone
     const fullAround =
-      4 + navRows + setRows + sourceRows + hintRows + (isOld ? 3 : 0) + (replayAt > 0 ? 1 : 0) + (heldBack > 0 ? 1 : 0) + (pickedTrade ? 1 : 0) + (heldPos ? 1 : 0) + (isWalletless ? 1 : 0)
-    // A cramped terminal pane keeps the chart big: the set chips step aside (/lab-ind still adds them) and the
-    // connector hint takes two short lines.
+      4 + navRows + setRows + sourceRows + hintRows + (isOld ? 3 : 0) + (replayAt > 0 ? 1 : 0) + (heldBack > 0 || isReaching ? 1 : 0) + (pickedTrade ? 1 : 0) + (heldPos ? 1 : 0) + walletRows + tourRows
+    // A cramped terminal pane keeps the chart big: the set chips step aside (/lab-ind still adds them), and so does
+    // the wallet line when it has no room beside READ-ONLY.
     const isCompact = e.surface === 'terminal' && Math.floor(e.props.scroll.bodyRows) - fullAround < COMPACT_BELOW
+    // The return line never makes the pane compact: it shows only where the chart keeps its full rows with it.
+    const noteRows = hasNote && !isCompact && Math.floor(e.props.scroll.bodyRows) - (fullAround + 1) >= COMPACT_BELOW ? 1 : 0
     const around =
       e.surface !== 'terminal'
         ? 8 + fcLines + (isOld ? 3 : 0) + (replayAt > 0 ? 1 : 0)
         : isCompact
-          ? fullAround - setRows - (isMissing ? hintRows - MISSING_SHORT.reduce((n, l) => n + textRows(l, cols), 0) : 0) - (navRows - compactNavRows) - (sourceRows - compactSourceRows) - (isWalletless ? 1 : 0)
-          : fullAround
+          ? fullAround - setRows - (navRows - compactNavRows) - (sourceRows - compactSourceRows) - walletRows
+          : fullAround + noteRows
     const size = chartSize(e.props.bodyColumns, e.props.scroll.bodyRows, around)
     const isLine = e.surface === 'terminal' && size !== null && size.columns < LINE_BELOW
     const list = await chartStudies($, view)
@@ -6300,13 +8004,19 @@ export const register: Register = (on, rawOptions) => {
     // candles, indicators, axis and readout all end at the last candle in view.
     const termPlot = e.surface === 'terminal' && size ? layoutFor({ ...input, fan: null, ghost: null }, size.columns).plot : 0
     const termAgo = e.surface === 'terminal' ? Math.min(heldBack, Math.max(0, view.candles.length - termPlot)) : 0
+    // A test's jump and a timeframe switch frame a trade for the candles this pane shows (paneCount).
+    if (e.surface === 'terminal' && termPlot > 0 && replayAt === 0) paneCount = termPlot
     const termIn = termAgo > 0 ? pastInput({ ...input, studies: list }, termAgo) : { ...input, studies: list }
     const termFirst = termIn.candles[Math.max(0, termIn.candles.length - termPlot)]
     const termEnd = termIn.candles.at(-1)
-    const termPast =
+    const termPast = pastLineOf(
+      reachNow,
+      view.coin,
+      view.interval,
       termAgo > 0 && termFirst && termEnd
-        ? fitLine(cols, [`Looking back: ${spanWords(termFirst.t, termEnd.t, isDaily)} UTC. Press Last for the live chart.`, 'Looking back. Press Last for the live chart.', 'Looking back. Press Last for live.'])
-        : null
+        ? fitLine(cols, [`Looking back: ${spanWords(termFirst.t, termEnd.t, isDaily)} UTC. Press Now for the live chart.`, 'Looking back. Press Now for the live chart.', 'Looking back. Press Now for live.'])
+        : null,
+    )
     let picture = null
     let axis = null
     if (view.candles.length === 0) {
@@ -6323,17 +8033,17 @@ export const register: Register = (on, rawOptions) => {
     } else if (e.surface === 'terminal') {
       if (size) {
         const { Raster } = $.ui.resolve(e)
-        const cells = isLine ? lineCells(termIn, size.columns, size.rows) : deskCells({ ...termIn, marks: mine, position: posLook }, size.columns, size.rows)
+        const cells = isLine ? lineCells(termIn, size.columns, size.rows) : deskCells({ ...termIn, marks: mine, position: posLook, pickedKey, named: await namedLayers($, view.coin, view.candles) }, size.columns, size.rows)
         picture = <Raster key="chart" columns={size.columns} rows={size.rows} cells={packCells(cells)} />
         axis = <Text dimColor>{timeAxis(termIn, view.interval, size.columns, fanLabel, isLine)}</Text>
       } else {
         picture = <Text dimColor>The pane is too small for the chart; widen it to see candles.</Text>
       }
     }
-    const lastPrice = view.candles[view.candles.length - 1]?.c ?? ctx?.price ?? 0
+    const lastPrice = nowCandles[nowCandles.length - 1]?.c ?? ctx?.price ?? 0
     const caption = fan ? fanCaption(fan, lastPrice, fmtPrice, Math.max(20, Math.floor(e.props.bodyColumns))) : null
     // With the markets read down a fund market still asks at its own price (the chart's last close), never the fund's.
-    const question = nextQuestion(view.coin, desk.options.horizon, ctx?.price ?? (replayAt === 0 ? (view.candles[view.candles.length - 1]?.c ?? null) : null), fmtPrice)
+    const question = nextQuestion(view.coin, desk.options.horizon, ctx?.price ?? (replayAt === 0 ? (nowCandles[nowCandles.length - 1]?.c ?? null) : null), fmtPrice)
     // Into the message box: an empty box takes it, words already there are kept and it goes after them.
     const fillBox = async (text: string) => {
       const draft = (await $.prompt.read().catch(() => null))?.text ?? ''
@@ -6389,55 +8099,91 @@ export const register: Register = (on, rawOptions) => {
       const lowerCount = list.filter(s => s.pane === 'lower').slice(0, 2).length
       // The desktop's frame is as wide as the pane: the chart is drawn at that width and as tall as the pane allows.
       const width = isDesktop ? Math.max(300, Math.round(cols * PX_PER_COL)) : undefined
-      // The chart bar (desktop, never in practice): look back within the candles held, a page at a time (two thirds
-      // of the view), and zoom in four steps from the pane's own fit. A look back is kept by time, so a new candle
-      // leaves it where it was; Now is the live chart again.
+      const isNarrow = width !== undefined && width < 480
+      // The chart bar (desktop, never in practice): look back a page at a time (two thirds of the view), on past the
+      // candles the chart holds, and zoom in four steps from the pane's own fit. A look back is kept by time, so a new
+      // candle leaves it where it was; Now is the live chart again.
       const hasBar = isDesktop && replayAt === 0 && view.candles.length > 0
       const fit = width !== undefined ? autoPitch(width) : (ZOOM_PITCH[await read($, zoom)] ?? 8)
       const dz = hasBar ? await read($, deskZoom) : -1
-      const pitch = dz >= 0 ? (ZOOM_PITCH[dz] ?? fit) : fit
+      // The member's own zoom, and the one a picked long trade is framed at (a step down the same widths; 0: none).
+      const ownPitch = dz >= 0 ? (ZOOM_PITCH[dz] ?? fit) : fit
+      const framed = hasBar && pickedKey !== null ? await read($, framePitch) : 0
+      const pitch = framed > 0 ? framed : ownPitch
       const held = view.candles
       // The chart as drawn. On the desktop its pitch is chosen for the live view as drawn, and once for every page of
       // a look back (wider candles when the full drawing is too big); the bar counts the very candles drawn at it:
       // paging, the farthest look back, the past line and a picked trade in the middle all agree with the chart.
-      const chartIn: DeskInput = { ...input, cursor: 0, studies: list, marks: mine, named: await namedLayers($, view.coin, view.candles), theme: desk.theme, pitch, live: replayAt === 0 && !isOld, width, bare: true, fluid: isDesktop, position: posLook }
-      const fitted = (back: number): DeskInput => ({ ...chartIn, pitch: held.length > 0 ? deskPitch({ ...chartIn, back }, view.interval, view.coin, fanLabel) : pitch, fitted: isDesktop })
+      // The trade in focus goes to the picture by name (pickedKey, framePitch): it draws that one at full strength.
+      const chartIn: DeskInput & TradeFocus = { ...input, cursor: 0, studies: list, marks: mine, named: await namedLayers($, view.coin, view.candles), theme: desk.theme, pitch, live: replayAt === 0 && !isOld, width, bare: true, fluid: isDesktop, position: posLook, pickedKey, ...(framed > 0 ? { framePitch: framed } : {}) }
+      const fitted = (back: number): DeskInput => ({ ...chartIn, pitch: held.length > 0 ? deskPitch({ ...chartIn, back }, view.interval, view.coin, fanLabel) : pitch, framePitch: 0, fitted: isDesktop })
       // Every page of a look back, at its one pitch.
       const pastIn = hasBar ? fitted(1) : chartIn
       const maxAgo = hasBar ? deskFarthest(pastIn) : 0
+      // A test's jump and a timeframe switch frame a trade for the candles a page of a look back shows here, at the
+      // member's own zoom (paneCount), as a pick from Trades does.
+      if (hasBar && framed === 0) paneCount = Math.max(1, deskCount({ ...pastIn, back: 1 }))
       const ago = hasBar ? Math.min(heldBack, maxAgo) : 0
       const drawn = ago > 0 ? pastIn : fitted(0)
       const drawPitch = drawn.pitch ?? pitch
       const nView = deskCount({ ...drawn, back: ago })
       const page = Math.max(1, Math.round((nView * 2) / 3))
-      const outTo = ZOOM_PITCH.findLastIndex(p => p < pitch * 0.9)
-      // In from the pitch drawn, so + always shows bigger candles (a crowded chart may draw wider than its zoom step).
-      const inTo = ZOOM_PITCH.findIndex(p => p > drawPitch * 1.1)
-      const canOut = outTo >= 0 && viewCount(held, width ?? W, drawPitch) < held.length
+      const zoomTo = zoomSteps(pitch, drawPitch, held, width ?? W)
       const viewFrom = held[Math.max(0, held.length - ago - nView)]
       const viewTo = held[held.length - 1 - ago]
-      const pastLine = ago > 0 && viewFrom && viewTo ? `Looking back: ${spanWords(viewFrom.t, viewTo.t, isDaily)} UTC. Press Now for the live chart.` : null
-      const barLabels = width !== undefined && width < 480 ? ['◀', '▶', '−', '+', 'Now'] : ['◀ Earlier', 'Later ▶', '−', '+', 'Now']
-      // An off control says why in a toast: the desk has no greyed-out button.
-      const earlierPress = () =>
-        ago >= maxAgo ? $.ui.toast(maxAgo === 0 ? 'Every candle the desk holds is in view.' : 'This is as far back as the desk holds.') : void lookBack($, view.coin, view.interval, held, Math.min(maxAgo, ago + page))
-      // Later as far as the live chart is Now: no trade stays picked.
-      const laterPress = () => (ago === 0 ? $.ui.toast('The chart is live.') : ago - page <= 0 ? void toLive($) : void lookBack($, view.coin, view.interval, held, ago - page))
-      const outPress = () => (canOut ? void update($, deskZoom, () => outTo) : $.ui.toast(outTo >= 0 ? 'Every candle the desk holds is in view.' : 'This is the widest view.'))
-      const inPress = () => (inTo >= 0 ? void update($, deskZoom, () => inTo) : $.ui.toast('This is the closest view.'))
-      const nowPress = () => (ago === 0 ? $.ui.toast('The chart is live.') : void toLive($))
-      // The Trades menu, newest first: picking one puts it in the middle of the chart.
-      // A narrow pane: the Trades menu's rows drop how each closed when one would not fit (a picker's px, as below).
-      const isTradeShort = width !== undefined && trades.some(k => Math.round((6 + tradeRow(k.info, k.t, isDaily).length) * 7.2 + 52) > width)
-      const tradeOptions = [{ value: 'none', label: 'Pick one' }, ...[...trades].reverse().map(k => ({ value: tradeKey(k), label: tradeRow(k.info, k.t, isDaily, isTradeShort) }))]
-      const pickTrade = async (v: string) => {
-        const k = trades.find(x => tradeKey(x) === v)
-        if (!k) return void (await update($, picked, () => null))
-        await update($, picked, () => ({ coin: view.coin, interval: view.interval, key: v }))
-        // Framed where it is drawn (a 1h trade on 15m sits on the quarters that close with its hours).
-        const [a, b] = tradeDrawn(k)
-        await lookBack($, view.coin, view.interval, held, deskCentre(pastIn, (a + b) / 2, [a, b]))
+      // While a press reads older candles the line says so (pastLineOf), also on the live chart's first Earlier.
+      const pastLine = pastLineOf(hasBar ? reachNow : null, view.coin, view.interval, ago > 0 && viewFrom && viewTo ? `Looking back: ${spanWords(viewFrom.t, viewTo.t, isDaily)} UTC. Press Now for the live chart.` : null)
+      // The bar's labels come from the picture's one source, so its words ("press Earlier", "press ◀") name the very buttons.
+      const barLabels = chartBarLabels(width)
+      // What a press on the bar knows of the chart: the last candle in view (null live), the candles in view, a page.
+      const pagePress: PagePress = { coin: view.coin, interval: view.interval, live: nowCandles, end: ago > 0 && viewTo ? viewTo.t : null, n: nView, page }
+      // Earlier is dim only at the very end: every candle Hyperliquid has for this chart is at hand, the oldest at the
+      // left edge. Before that a press reads on (the desk has no greyed-out button: an off control says why in a toast).
+      const isOldest = ago >= maxAgo && reachNow !== null && reachNow.coin === view.coin && reachNow.interval === view.interval && reachNow.isAll && !reachNow.isLoading && (held[0]?.t ?? Infinity) <= reachNow.from
+      // A picker: its label and value as text, plus its padding and arrow (measured 5 Dec: Coin BTC 98 px).
+      const pickPx = (label: string, value: string) => Math.round((label.length + value.length) * 7.2 + 52)
+      const barPx = barLabels.reduce((s, l) => s + buttonPx(l), 0) + 4 * 8
+      // The Trades menu: every trade of the test's list, newest first, 30 rows a page with "Older trades…" and "Newer
+      // trades…" (menuOf); a row says " · in view" when its trade is on the candles shown. Picking one frames it,
+      // wherever it is. A narrow pane: the rows drop how each closed and "in view" when one would not fit (a picker's px).
+      const inView = new Set(onChart.filter(k => viewFrom !== undefined && viewTo !== undefined && tradeDrawn(k)[0] <= viewTo.t && tradeDrawn(k)[1] >= viewFrom.t).map(tradeKey))
+      const menuPage = listed ? await read($, tradePage) : 0
+      const menuAs = (short: boolean) => (listed ? menuOf(listed.list, { page: menuPage, ...(short ? {} : { inView: (r: TestRow) => inView.has(rowKey(r)) }), chartInterval: view.interval, short, others: listed.others }) : null)
+      const menuFull = menuAs(false)
+      const isTradeShort = width !== undefined && (menuFull ? menuFull.options.some(o => pickPx(PICKER_WORD, o.label) > width) : trades.some(k => pickPx(PICKER_WORD, tradeRow(k.info, k.t, isDaily)) > width))
+      const menu = isTradeShort ? menuAs(true) : menuFull
+      // The menu's first row counts the list ("87 trades · 54 won"); in fewer words where that keeps the picker on the
+      // bar's own row ("87 · 54 won", "87").
+      const menuHead = listed && menu ? ([menu.header, `${listed.list.rows.length} · ${menu.header.split(' · ')[1] ?? ''}`, String(listed.list.rows.length)].find(h => width === undefined || barPx + 16 + pickPx(PICKER_WORD, h) <= width) ?? String(listed.list.rows.length)) : 'Pick one'
+      // The picked trade's own row comes first when the page shown does not hold it (the page was turned, or the
+      // timeframe changed), so the closed picker always names the trade the chart shows.
+      const pickedRow = listed && menu && pickedKey !== null && !menu.options.some(o => o.value === pickedKey) ? listed.list.rows.find(r => rowKey(r) === pickedKey) : undefined
+      const tradeOptions = menu
+        ? [
+            { value: MENU.none as string, label: menuHead },
+            ...(listed && pickedRow ? [{ value: rowKey(pickedRow), label: menuRow(pickedRow, /[dwM]$/.test(listed.list.interval), !isTradeShort && inView.has(rowKey(pickedRow)), isTradeShort) }] : []),
+            ...menu.options.slice(1),
+          ]
+        : [{ value: 'none', label: 'Pick one' }, ...[...trades].reverse().map(k => ({ value: tradeKey(k), label: tradeRow(k.info, k.t, isDaily, isTradeShort) }))]
+      const tradeValue = pickedKey !== null && tradeOptions.some(o => o.value === pickedKey) ? pickedKey : 'none'
+      // Candles a page of a look back draws at a zoom step, as the chart counts them: a picked trade is framed for those.
+      const countAt = (p: number, back = 1) => deskCount({ ...chartIn, pitch: held.length > 0 ? deskPitch({ ...chartIn, pitch: p, framePitch: 0, back }, view.interval, view.coin, fanLabel) : p, framePitch: 0, fitted: isDesktop, back })
+      // Whether the chart at a zoom step, its view ending at `end`, still draws in full: the page a pick would show,
+      // built from the candles at hand as this render builds its own (nothing is read).
+      const drawsFull = async (p: number, end: number | null): Promise<boolean> => {
+        const win = windowOf({ coin: view.coin, interval: view.interval, candles: nowCandles }, end === null ? null : { coin: view.coin, interval: view.interval, end }, { warm: candlesWanted(await read($, studies), view.interval) - CANDLES_WANTED })
+        const cs = win.candles
+        const page: DeskInput = { ...chartIn, candles: cs, studies: await chartStudies($, { ...view, candles: cs as Candle[] }), marks: await shownMarks($, view.coin, cs), named: await namedLayers($, view.coin, cs), pitch: p, framePitch: 0 }
+        const at: DeskInput = { ...page, pitch: deskPitch({ ...page, back: win.back }, view.interval, view.coin, fanLabel), fitted: isDesktop }
+        return deskSvgAt(win.back > 0 ? pastInput(at, win.back) : at, view.interval, view.coin, fanLabel, 'full').length <= FULL_SVG
       }
+      const pickTrade = (v: string) =>
+        listed
+          ? pressTrade($, v, { coin: view.coin, interval: view.interval, live: nowCandles, n: countAt(ownPitch), pitch: ownPitch, pitches: ZOOM_PITCH, countAt, liveCount: p => countAt(p, 0), drawsFull })
+          : // Framed where it is drawn (a 1h trade on 15m sits on the quarters that close with its hours).
+            pressHeldTrade($, view, trades, v, k => deskCentre(pastIn, (tradeDrawn(k)[0] + tradeDrawn(k)[1]) / 2, tradeDrawn(k)))
+      // The chart bar as the chart tool's view and trade fields press it (barLast): the same press, zoom and Trades ask.
+      if (hasBar) barLast = { stamp: await barStamp($), surface: 'desktop', press: pagePress, zoom: zoomTo, showsMore: to => countAt(ZOOM_PITCH[to] ?? pitch, ago > 0 ? 1 : 0) > nView, trade: () => ({ coin: view.coin, interval: view.interval, live: nowCandles, n: countAt(ownPitch), pitch: ownPitch, pitches: ZOOM_PITCH, countAt, liveCount: p => countAt(p, 0) }), heldBack: k => deskCentre(pastIn, (tradeDrawn(k)[0] + tradeDrawn(k)[1]) / 2, tradeDrawn(k)) }
       const setNow = ids.length === 0 ? 'none' : (PRESET_CHIPS.find(([, set]) => { const m = PRESETS[set] ?? []; return m.length === ids.length && m.every(id => ids.includes(id)) })?.[1] ?? 'mine')
       const mixText = listText(ids)
       const showOptions = [
@@ -6465,10 +8211,13 @@ export const register: Register = (on, rawOptions) => {
               ? `✓ Right! It closed ${moveWord}, at ${fmtPrice(lastGuess.close)}. Score: ${scoreWords(score)}.${score.isBest === true ? ' New best!' : ''}`
               : `✗ Not this time: it closed ${moveWord}, at ${fmtPrice(lastGuess.close)}. Score: ${scoreWords(score)}.`
       const resultTone = !lastGuess || lastGuess.move === 'flat' ? undefined : lastGuess.isRight ? 'success' : 'error'
-      // The chart at a glance, from the candles on screen (in practice the hidden ones stay hidden).
-      const tiles = glanceOf(view.candles)
-      const tileText = (t: { label: string; value: string }) => `${t.label} ${t.value}`
-      const tileLine = tiles ? tiles.map(tileText).join('   ') : ''
+      // The chart at a glance, from the chart's own candles (in practice the hidden ones stay hidden). A narrow pane
+      // says each reading in fewer words, so the three share one line.
+      const tiles = glanceOf(nowCandles)
+      const tileValue = (t: { value: string }) => (isNarrow ? shortReading(t.value) : t.value)
+      const tileText = (t: { label: string; value: string }) => `${t.label} ${tileValue(t)}`
+      // The lines the readings take as one line of words: each reading stays whole, so they wrap reading by reading.
+      const tileLines = tiles && width !== undefined ? wrapRows(tiles.map(t => Math.ceil(tileText(t).length * 6.8)), Math.max(100, width), Math.ceil(READING_GAP.length * 6.8)) : 1
       // Wide enough: the three readings as plain words in one row, their question at its end; else one line of words,
       // and the question joins the buttons. No frame and no dots: an outline made the readings look like a button.
       const tilesInRow = tiles !== null && width !== undefined && wrapRows([...tiles.map(t => Math.round(tileText(t).length * PX_PER_COL)), buttonPx(TILES_WHY)], width, READING_GAP_PX) === 1
@@ -6476,30 +8225,40 @@ export const register: Register = (on, rawOptions) => {
       const tilesAsk = tiles
         ? `In plain words, what do the three readings over my Lab desk chart (${chartWords}) mean right now? ${tiles.map(t => `${t.label}: ${t.value.replace(/ [▲▼]$/, '')}, because ${t.why}`).join('. ')}. Explain each one for a beginner in a sentence or two, then say what I could look at next on the chart.`
         : ''
-      // The first-run guide: live chart only, and not while a tour step waits (one guide at a time).
-      const guideStep = replayAt === 0 && ago === 0 && (await read($, tour)) === 0 ? await read($, guide) : 0
-      // A young coin has too few candles for the readings: step 1 then leaves out the sentence about them.
-      const stepText = guideStep > 0 ? (GUIDE_STEPS[guideStep - 1] ?? null) : null
-      const guideText = stepText !== null && guideStep === 1 && !tiles ? stepText.replace(/ Trend, Mood and Range say what it shows\.$/, '') : stepText
-      const showSetup = isMissing && !guideText
-      const isNarrow = width !== undefined && width < 480
+      // The tour card: the step's words, live and in practice, never while looking back (tourOnPane). With no step
+      // open, out of practice: Tour done (one row with Close; a test's jump to its trades keeps it) or the return line.
+      const deskTour = tourOnPane(tourAt, { isPractice: replayAt > 0, isGuessed, isBack: ago > 0 })
+      const guideStep = deskTour.step
+      const guideText = deskTour.text
+      const deskNote = guideStep === 0 ? note : ''
+      const isDoneNote = deskNote === TOUR_DONE
+      const backLine = deskNote !== '' && !isDoneNote ? deskNote : null
+      // Tour done points at one next thing while the test's trades are on the chart: the Trades picker.
+      const doneHint = isDoneNote && trades.length > 0
+      const showSetup = isMissing && !guideText && !isDoneNote
       // Two footer lines: plain words for where the prices come from, then the source.
       // The alerts still waiting, so a set alert is never out of mind (checked while Claude Code is open, said once).
       const waitingCount = ((await read($, alerts)) ?? []).length
       const waitingWords = waitingCount === 0 ? '' : ` ${waitingCount} ${waitingCount === 1 ? 'alert' : 'alerts'} waiting.`
       const fund = fan ? fundOf(view.coin) : null
       const fundWords = fund ? ` The DaviddTech+ range is read from ${fund.symbol}, ${fund.what}.` : ''
-      const footLine = `READ-ONLY. Prices from Hyperliquid, ${dataAt === null ? 'loading.' : `updated ${fmtClock(dataAt).slice(0, 5)} UTC.`}${onMarket ? ` ${coinName} trades round the clock here, also when its home market is closed.` : ''}${fundWords}${waitingWords}`
+      // Before the first candles come the foot says so: "no prices yet", or "no candles yet" once the header has a price.
+      const footLine = `READ-ONLY. ${dataAt === null ? (headPrice !== null && ctx ? 'Prices from Hyperliquid; no candles yet.' : 'No prices yet from Hyperliquid.') : `Prices from Hyperliquid, updated ${fmtClock(dataAt).slice(0, 5)} UTC.`}${onMarket ? ` ${coinName} trades round the clock here, also when its home market is closed.` : ''}${fundWords}${waitingWords}`
       const setupWords = isNarrow ? 'DaviddTech+ forecast range:' : 'Add the DaviddTech+ forecast range to this chart:'
       const setupLink = isNarrow ? 'Set it up (2 min)' : 'Set it up (2 minutes)'
+      // The three pickers. A narrow pane names them in fewer words ("Time 1h", "Show"), so they share a row from 400 px.
+      const ivs = [...new Set<string>([...DESK_INTERVALS, view.interval])]
+      const ivName = isNarrow ? 'Time' : 'Timeframe'
+      const ivLabel = (iv: string) => (isNarrow ? iv : (IV_WORDS[iv] ?? iv))
+      const showName = showPickerLabel(width)
+      const showLabel = showOptions.find(o => o.value === setNow)?.label ?? ''
+      // From 900 px the timeframes are buttons, one press each, where the row has room for them; else the picker.
+      const { px: ivButtonsPx, isButtons: hasIvButtons } = timeframeRow(width, pickPx('Coin', coinName), pickPx(showName, showLabel), ivs)
       // The chart takes what the pane has left: the px of everything around it, counting the rows that wrap.
       let priceH: number | undefined
       let lowerH: number | undefined
       if (width !== undefined) {
-        const showLabel = showOptions.find(o => o.value === setNow)?.label ?? ''
-        // A picker: its label and value as text, plus its padding and arrow (measured 5 Dec: Coin BTC 98 px).
-        const pickPx = (label: string, value: string) => Math.round((label.length + value.length) * 7.2 + 52)
-        const pickRows = wrapRows([pickPx('Coin', coinName), pickPx('Timeframe', IV_WORDS[view.interval] ?? view.interval), pickPx('Show on chart', showLabel)], width, 16)
+        const pickRows = wrapRows([pickPx('Coin', coinName), hasIvButtons ? ivButtonsPx : pickPx(ivName, ivLabel(view.interval)), pickPx(showName, showLabel)], width, 16)
         const buttons: [string, boolean][] =
           replayAt > 0
             ? [['Higher ▲', false], ['Lower ▼', false], ['Next candle', false], ['Quiz me', false], ['Back to live', false]]
@@ -6518,14 +8277,18 @@ export const register: Register = (on, rawOptions) => {
         around += block(pickRows, CTRL_PX) + block(buttonRowsPx, CTRL_PX) + GAP_PX
         // The chart bar, and the past line under it while looking back.
         if (hasBar) {
-          const tradePick = tradeOptions.find(o => o.value === (pickedKey ?? 'none'))?.label ?? ''
-          around += block(wrapRows([barLabels.reduce((s, l) => s + buttonPx(l), 0) + 4 * 8, ...(trades.length > 0 ? [pickPx('Trades', tradePick)] : [])], width, 16), CTRL_PX)
+          const tradePick = tradeOptions.find(o => o.value === tradeValue)?.label ?? ''
+          around += block(wrapRows([barPx, ...(trades.length > 0 ? [pickPx(PICKER_WORD, tradePick)] : [])], width, 16), CTRL_PX)
         }
         if (pastLine) around += block(textLinesPx(pastLine.length, width), LINE_PX)
-        // The readings: one row of words with their question button (as tall as a button), or a line of words in a narrow pane.
-        if (tiles) around += tilesInRow ? block(1, CTRL_PX) : block(textLinesPx(tileLine.length, width), LINE_PX)
-        // The guide card: outline, its title row with the buttons, the step in words.
+        // The readings: one row of words with their question button (as tall as a button), or lines of words in a
+        // narrower pane, counted as they wrap.
+        if (tiles) around += tilesInRow ? block(1, CTRL_PX) : block(tileLines, LINE_PX)
+        // The tour card: outline, its title row with Skip, the step in words. Tour done: one row with Close (two in a
+        // narrow pane). The return line: dim words.
         if (guideText) around += GUIDE_PAD_PX + CTRL_PX + GAP_PX + textLinesPx(guideText.length, width - 24) * LINE_PX + GAP_PX
+        if (isDoneNote) around += GUIDE_PAD_PX + block(wrapRows([Math.ceil(TOUR_DONE.length * 7.2), ...(doneHint ? [Math.min(width - 24, Math.ceil(TOUR_DONE_HINT.length * 6.8))] : []), buttonPx('Close')], width - 24, 16), CTRL_PX)
+        if (backLine) around += block(textLinesPx(backLine.length, width), LINE_PX)
         if (caption) around += block(2, LINE_PX)
         if (showSetup) around += block(textLinesPx(setupWords.length + setupLink.length + 1, width), LINE_PX)
         if (fcNow && fcNow.coin === view.coin && fcNow.status === 'error') around += block(textLinesPx(fcNow.note.length, width), LINE_PX)
@@ -6552,20 +8315,22 @@ export const register: Register = (on, rawOptions) => {
       const own = source === null ? {} : svgSize(source)
       // Desktop: the height alone, so the frame spans the pane; elsewhere the chart's own size.
       const frame = isDesktop && 'height' in own ? { height: own.height } : own
-      // Before the candles come, or when they could not: a blank frame the chart's own height, so the pane does not
-      // jump, with the words (and after a failed load, Try again) over its top left.
+      // Before the candles come, or when they could not: the picture's skeleton (skeletonSvg), the chart's own frame as
+      // tall as the chart, its words centred in it, so the pane does not jump; after a failed load Try again sits over
+      // its top left.
       const waitH = svgHeight(lowerCount, priceH, lowerH)
       const waitWords = view.error ? chartTrouble(view.error, period, false) : 'Loading candles…'
+      const canRetry = source === null && !!view.error && !/^Hyperliquid sent no candles/.test(view.error)
       const chartPic =
         source === null ? (
           <Box key="chart-wait" flexDirection="column">
-            <Svg source={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${waitH}"></svg>`} alt={waitWords} {...(isDesktop ? { height: waitH } : { width: W, height: waitH })} />
-            <Box key="chart-wait-words" position="absolute" top={1} left={1} flexDirection="column" rowGap={1} alignItems="flex-start">
-              <Text dimColor wrap="wrap">
-                {waitWords}
-              </Text>
-              {view.error && !/^Hyperliquid sent no candles/.test(view.error) && <Button key="retry" label="Try again" onPress={() => void refreshChart($)} />}
-            </Box>
+            <Svg source={skeletonSvg({ words: waitWords, isError: !!view.error, theme: desk.theme, width, priceH, lowerH, lower: lowerCount, fluid: isDesktop })} alt={waitWords} {...(isDesktop ? { height: waitH } : { width: W, height: waitH })} />
+            {/* The chart could not load: Try again is the one white button, the next thing to press. */}
+            {canRetry && (
+              <Box key="chart-wait-words" position="absolute" top={1} left={1} flexDirection="column" alignItems="flex-start">
+                <Button key="retry" label="Try again" variant="primary" onPress={() => void refreshChart($)} />
+              </Box>
+            )}
           </Box>
         ) : (
           <Svg source={source} alt={deskAlt(view.coin, view.interval, held.slice(0, held.length - ago), fan !== null && ago === 0, list)} {...frame} isInteractive />
@@ -6582,13 +8347,9 @@ export const register: Register = (on, rawOptions) => {
         const gap = '\u00a0\u00a0'
         return `${nameOf(c)}${gap}${fmtPrice(x.price)}${ch === null ? '' : `${gap}${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)}%`}`
       }
-      const ivs = [...new Set<string>([...DESK_INTERVALS, view.interval])]
       const likeAsk = `When did ${chartWords} last look like it does now, and what came after? Use the Lab desk's history and tell me in plain words.`
       // The Lab's honest test, one press away: Claude offers simple ideas, the person picks, the test says what held.
       const testAsk = `Suggest three simple ideas I could test on my Lab desk chart (${chartWords})${onMarket ? ', on its price and indicators' : ''}, one plain line each, and ask me which one to try. Then run the honest test on it${onMarket ? '' : ' with deep on (years of history)'} and tell me the unseen part first and the luck line word for word, in plain words for a beginner, and where its picture is.`
-      // One price on screen: the header says the last candle's close, the same number as the chart's price tag.
-      const headPrice = view.candles.at(-1)?.c ?? ctx?.price ?? null
-      const headChange = ctx && ctx.prevDay !== null && ctx.prevDay > 0 && headPrice !== null ? ((headPrice - ctx.prevDay) / ctx.prevDay) * 100 : dayChange
       const arrow = headChange === null ? '' : headChange >= 0 ? '▲' : '▼'
       const head =
         replayAt > 0 ? (
@@ -6627,30 +8388,46 @@ export const register: Register = (on, rawOptions) => {
       return (
         <Box flexDirection="column" rowGap={1}>
           {head}
+          {/* The tour card: no Next button, a step moves on when the member does it (by press, typing or their AI). Skip ends it for good. */}
           {guideText && (
             <Box key="guide" flexDirection="column" rowGap={1} borderStyle="round" borderColor="inactive" paddingX={1}>
               <Box key="guide-top" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap={2}>
-                <Text weight="bold">{`New here? Step ${guideStep} of ${GUIDE_STEPS.length}`}</Text>
-                <Box key="guide-buttons" flexDirection="row" columnGap={1}>
-                  {guideStep < GUIDE_STEPS.length ? (
-                    [
-                      <Button key="guide-next" label="Next" variant={guideStep === 1 ? 'primary' : undefined} onPress={() => void update($, guide, n => (n > 0 ? Math.min(n + 1, GUIDE_STEPS.length) : 0))} />,
-                      <Button key="guide-skip" label="Skip" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_OFF))} />,
-                    ]
-                  ) : (
-                    <Button key="guide-done" label="Got it" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_DONE))} />
-                  )}
-                </Box>
+                <Text weight="bold">{tourTitle(guideStep)}</Text>
+                <Button key="guide-skip" label="Skip" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_OFF))} />
               </Box>
               <Text wrap="wrap">{guideText}</Text>
             </Box>
           )}
+          {isDoneNote && (
+            <Box key="guide" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap={2} rowGap={1} borderStyle="round" borderColor="inactive" paddingX={1}>
+              <Text weight="bold">{TOUR_DONE}</Text>
+              {doneHint && (
+                <Text key="guide-hint" dimColor wrap="wrap">
+                  {TOUR_DONE_HINT}
+                </Text>
+              )}
+              <Button key="guide-skip" label="Close" onPress={() => void update($, tourNote, () => '')} />
+            </Box>
+          )}
+          {backLine && (
+            <Text key="back-line" dimColor wrap="wrap">
+              {backLine}
+            </Text>
+          )}
           <Box key="pickers" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
-            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c, label: coinLabel(c) }))} value={view.coin} onSelect={v => void showChart($, v, view.interval, false).then(() => guideDid($, 1))} />
-            <Select key="interval" label="Timeframe" options={ivs.map(iv => ({ value: iv, label: IV_WORDS[iv] ?? iv }))} value={view.interval} onSelect={v => void showChart($, view.coin, v, false).then(() => guideDid($, 1))} />
+            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c, label: coinLabel(c) }))} value={view.coin} onSelect={v => void pressTimeframe($, v, view.interval)} />
+            {hasIvButtons ? (
+              <Box key="timeframes" flexDirection="row" columnGap={1}>
+                {ivs.map(iv => (
+                  <Button key={`iv-${iv}`} label={iv} variant={iv === view.interval ? 'primary' : undefined} onPress={() => void pressTimeframe($, view.coin, iv)} />
+                ))}
+              </Box>
+            ) : (
+              <Select key="interval" label={ivName} options={ivs.map(iv => ({ value: iv, label: ivLabel(iv) }))} value={view.interval} onSelect={v => void pressTimeframe($, view.coin, v)} />
+            )}
             <Select
               key="show"
-              label="Show on chart"
+              label={showName}
               options={showOptions}
               value={setNow}
               onSelect={v => {
@@ -6664,7 +8441,7 @@ export const register: Register = (on, rawOptions) => {
               {tiles.flatMap((t, i) => [
                 <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? READING_GAP : ''}${t.label}\u00a0`}</Text>,
                 <Text key={`tv-${t.key}`} weight="bold" color={t.tone ?? undefined}>
-                  {t.value.replace(/ /g, '\u00a0')}
+                  {tileValue(t).replace(/ /g, '\u00a0')}
                 </Text>,
               ])}
             </Text>
@@ -6686,14 +8463,14 @@ export const register: Register = (on, rawOptions) => {
           {hasBar && (
             <Box key="chart-bar" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap={2} rowGap={1}>
               <Box key="moves" flexDirection="row" columnGap={1}>
-                <Button key="earlier" label={barLabels[0] as string} dimColor={ago >= maxAgo} onPress={earlierPress} />
-                <Button key="later" label={barLabels[1] as string} dimColor={ago === 0} onPress={laterPress} />
-                <Button key="zoom-out" label="−" dimColor={!canOut} onPress={outPress} />
-                <Button key="zoom-in" label="+" dimColor={inTo < 0} onPress={inPress} />
-                {/* Looking back, Now is the one white button: the way back to the live chart. */}
-                <Button key="now" label="Now" variant={ago > 0 ? 'primary' : undefined} dimColor={ago === 0} onPress={nowPress} />
+                <Button key="earlier" label={barLabels[0] as string} dimColor={isOldest} onPress={() => void pressEarlier($, pagePress)} />
+                <Button key="later" label={barLabels[1] as string} dimColor={ago === 0} onPress={() => void pressLater($, pagePress)} />
+                <Button key="zoom-out" label="−" dimColor={!zoomTo.canOut} onPress={() => void pressZoom($, 'out', zoomTo, to => countAt(ZOOM_PITCH[to] ?? pitch, ago > 0 ? 1 : 0) > nView)} />
+                <Button key="zoom-in" label="+" dimColor={zoomTo.inTo < 0} onPress={() => void pressZoom($, 'in', zoomTo)} />
+                {/* Looking back, Now is the one white button: the way back to the live chart. With a trade picked it is not dim: it drops the pick and its frame. */}
+                <Button key="now" label="Now" variant={ago > 0 ? 'primary' : undefined} dimColor={ago === 0 && pickedKey === null} onPress={() => void pressNow($, pagePress)} />
               </Box>
-              {trades.length > 0 && <Select key="trades" label="Trades" options={tradeOptions} value={pickedKey ?? 'none'} onSelect={v => void pickTrade(v)} />}
+              {trades.length > 0 && <Select key="trades" label={PICKER_WORD} options={tradeOptions} value={tradeValue} onSelect={v => void pickTrade(v)} />}
             </Box>
           )}
           {pastLine && (
@@ -6711,24 +8488,27 @@ export const register: Register = (on, rawOptions) => {
             {replayAt > 0
               ? [
                   // The game: a guess shows the next candle and keeps score. Next candle shows one without a guess.
-                  // Higher and Lower are one choice, so the pair is the one white action, set a little apart from the rest.
+                  // Higher and Lower are one choice, so the pair is the one white action, set a little apart from the rest;
+                  // at tour step 2, once a guess is in, Back to live is (the step ends there).
                   <Box key="guess" flexDirection="row" columnGap={1} marginRight={1}>
-                    <Button key="guess-up" label="Higher ▲" variant="primary" onPress={() => void guessNext($, 'up')} />
-                    <Button key="guess-down" label="Lower ▼" variant="primary" onPress={() => void guessNext($, 'down')} />
+                    <Button key="guess-up" label="Higher ▲" variant={deskTour.isBackWhite ? undefined : 'primary'} onPress={() => void guessNext($, 'up')} />
+                    <Button key="guess-down" label="Lower ▼" variant={deskTour.isBackWhite ? undefined : 'primary'} onPress={() => void guessNext($, 'down')} />
                   </Box>,
                   // No key letters on the buttons here: in this pane they read as stray letters. The terminal keeps its keys.
                   <Button key="replay-next" label="Next candle" onPress={() => void nextPress($)} />,
                   <Button key="quiz" label="Quiz me" onPress={() => void ask(quiz)} />,
-                  <Button key="replay-off" label="Back to live" onPress={() => void livePress()} />,
+                  <Button key="replay-off" label="Back to live" variant={deskTour.isBackWhite ? 'primary' : undefined} onPress={() => void livePress()} />,
                 ]
               : [
-                  // One white button, the next thing to press: Explain this chart, except at guide steps 1 (Next) and 3 (Practice).
-                  <Button key="explain" label="Explain this chart" variant={ago === 0 && (!guideText || guideStep === 2) ? 'primary' : undefined} onPress={() => void guideDid($, 2).then(() => ask(explain))} />,
+                  // One white button, the next thing to press: Explain this chart, except at tour steps 2 (Practice) and 3 (Test
+                  // an idea); Now while looking back, Try again when the chart could not load.
+                  <Button key="explain" label="Explain this chart" variant={ago === 0 && !canRetry && guideStep <= 1 ? 'primary' : undefined} onPress={() => void guideDid($, 2).then(() => ask(explain))} />,
                   // Only where DaviddTech+ is connected: without it Claude has nothing to answer with, and the set-up link shows below.
                   ...(isMissing || question === null ? [] : [<Button key="next" label={`Where could ${coinName} go?`} onPress={() => void ask()} />]),
                   <Button key="like" label="Similar times in the past" onPress={() => void ask(likeAsk)} />,
-                  <Button key="replay" label="Practice" variant={guideText && guideStep === GUIDE_STEPS.length ? 'primary' : undefined} onPress={() => void practicePress()} />,
-                  <Button key="test" label="Test an idea" onPress={() => void ask(testAsk)} />,
+                  <Button key="replay" label="Practice" variant={ago === 0 && !canRetry && guideStep === 2 ? 'primary' : undefined} onPress={() => void practicePress()} />,
+                  // At step 3 (looking back too) it asks for the starter test, not deep, with the try line first.
+                  <Button key="test" label="Test an idea" variant={ago === 0 && !canRetry && guideStep === 3 ? 'primary' : undefined} onPress={() => void ask(tourAt === 3 ? TOUR_TEST_ASK : testAsk)} />,
                   ...(tiles && !tilesInRow ? [<Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />] : []),
                 ]}
           </Box>
@@ -6756,7 +8536,7 @@ export const register: Register = (on, rawOptions) => {
               <Text dimColor wrap="wrap">
                 {fcNow.note}
               </Text>
-              <Button key="range" label="Show range (1 request)" onPress={() => void loadForecast($, view.coin, true)} />
+              <Button key="range" label="Show forecast range (1 request)" onPress={() => void loadForecast($, view.coin, true)} />
             </Box>
           )}
           <Box key="foot" flexDirection="column">
@@ -6784,26 +8564,51 @@ export const register: Register = (on, rawOptions) => {
           ? `${scoreWords(termGame)} · `
           : ''
         : `${termLast.move === 'flat' ? 'same price, no score' : termLast.isRight ? '✓ right' : '✗ not this time'}${termGame.total > 0 ? `, ${scoreWords(termGame)}` : ''} · `
-    // Earlier (b) and Later (f) page by two thirds of the candles in view; Prev trade (p) and Next trade (t) step
-    // through the trades on the chart, each put in the middle of the view with the readout on its entry candle. The
+    // Earlier (b) and Later (f) page by two thirds of the candles in view, on past the candles the chart holds, as
+    // the desktop's bar does (pressEarlier, pressLater); Prev trade (p) and Next trade (t) step through every trade of
+    // the test's list, each put in the middle of the view with the readout on its entry candle (pressTradeStep). The
     // engine takes only a digit or a lowercase letter as a key, so the spec's [ ] , . are b f p t.
     const termStep = Math.max(1, Math.round((termPlot * 2) / 3))
-    const termMost = Math.max(0, view.candles.length - termPlot)
-    // Later as far as the live chart is Last: no trade stays picked.
-    const termPage = (by: number) => {
-      const to = Math.max(0, Math.min(termMost, termAgo + by))
-      return by < 0 && to === 0 && termAgo > 0 ? toLive($) : lookBack($, view.coin, view.interval, view.candles, to)
-    }
-    const stepTrade = async (dir: 1 | -1) => {
-      const at = trades.findIndex(k => tradeKey(k) === pickedKey)
-      const m = trades[at < 0 ? trades.length - 1 : Math.max(0, Math.min(trades.length - 1, at + dir))]
-      if (!m) return
-      const to = Math.min(termMost, backFor(view.candles, m, termPlot))
-      await update($, picked, () => ({ coin: view.coin, interval: view.interval, key: tradeKey(m) }))
-      await lookBack($, view.coin, view.interval, view.candles, to)
-      // The readout goes on the candle the entry is drawn on.
-      const entry = view.candles.findLastIndex(k => k.t <= tradeDrawn(m)[0])
-      await update($, cursor, () => Math.max(0, view.candles.length - 1 - to - entry))
+    const termPress: PagePress = { coin: view.coin, interval: view.interval, live: nowCandles, end: termAgo > 0 && termEnd ? termEnd.t : null, n: termPlot, page: termStep }
+    const stepTrade = (dir: 1 | -1) =>
+      listed
+        ? pressTradeStep($, dir, { coin: view.coin, interval: view.interval, live: nowCandles, n: Math.max(1, termPlot), liveCount: () => (size ? layoutFor(input, size.columns).plot : termPlot) })
+        : stepHeldTrade($, view, trades, pickedKey, dir, termPlot)
+    // The terminal's keys as the chart tool's view and trade fields press them (barLast).
+    if (termPlot > 0 && replayAt === 0) barLast = { stamp: await barStamp($), surface: 'terminal', press: termPress, zoom: null, trade: () => ({ coin: view.coin, interval: view.interval, live: nowCandles, n: Math.max(1, termPlot), liveCount: () => (size ? layoutFor(input, size.columns).plot : termPlot) }), heldBack: k => backFor(view.candles, k, termPlot) }
+    // The buttons by their labels, drawn row by row as navOf wrapped them.
+    const navButton = (label: string) => {
+      const iv = (PANE_INTERVALS as readonly string[]).indexOf(label)
+      if (iv >= 0) return <Button key={`iv-${label}`} label={label} hotkey={String(iv + 1)} variant={label === view.interval ? 'primary' : 'secondary'} onPress={() => void showChart($, view.coin, label, false)} />
+      switch (label) {
+        case '<':
+          return <Button key="back" label="<" hotkey="h" onPress={() => void moveCursor(1)} />
+        case '>':
+          return <Button key="fwd" label=">" hotkey="l" onPress={() => void moveCursor(-1)} />
+        // "Now" is the live chart again. In practice the same button only puts the readout back on the last candle
+        // shown ("Last"): Back to live is the way out there.
+        case 'Now':
+        case 'Last':
+          return <Button key="last" label={label} onPress={() => void pressNowQuiet($)} />
+        case 'Earlier':
+          return <Button key="page-back" label="Earlier" hotkey="b" onPress={() => void pressEarlier($, termPress)} />
+        case 'Later':
+          return <Button key="page-fwd" label="Later" hotkey="f" onPress={() => void (termAgo > 0 ? pressLater($, termPress) : undefined)} />
+        case 'Prev trade':
+          return <Button key="trade-prev" label="Prev trade" hotkey="p" onPress={() => void stepTrade(-1)} />
+        case 'Next trade':
+          return <Button key="trade-next" label="Next trade" hotkey="t" onPress={() => void stepTrade(1)} />
+        case 'Higher':
+          return <Button key="guess-up" label="Higher" hotkey="u" variant={termTour.isBackWhite ? undefined : 'primary'} onPress={() => void guessNext($, 'up')} />
+        case 'Lower':
+          return <Button key="guess-down" label="Lower" hotkey="d" variant={termTour.isBackWhite ? undefined : 'primary'} onPress={() => void guessNext($, 'down')} />
+        case 'Next candle':
+          return <Button key="replay-next" label="Next candle" hotkey="n" onPress={() => void nextPress($)} />
+        case 'Back to live':
+          return <Button key="replay-off" label="Back to live" hotkey="x" variant={termTour.isBackWhite ? 'primary' : undefined} onPress={() => void livePress()} />
+        default:
+          return <Button key="replay" label="Replay" hotkey="r" variant={termTour.step === 2 ? 'primary' : undefined} onPress={() => void practicePress()} />
+      }
     }
     return (
       <Box flexDirection="column">
@@ -6814,9 +8619,25 @@ export const register: Register = (on, rawOptions) => {
             {posPct !== '' && <Text color={posTone}>{posPct}</Text>}
           </Text>
         )}
-        {isWalletless && !isCompact && (
-          <Text key="no-wallet" dimColor wrap="truncate-end">
-            {WALLET_LINE}
+        {termTour.step > 0 && (
+          <Box key="guide" flexDirection="row" columnGap={1}>
+            <Text key="guide-words" bold wrap="truncate-end">
+              {fitLine(Math.max(1, cols - 9), tourTermForms(termTour.step, { isPractice: replayAt > 0, isGuessed }))}
+            </Text>
+            <Button key="guide-skip" label="Skip" onPress={() => void guideEnd($).then(() => $.ui.toast(GUIDE_OFF))} />
+          </Box>
+        )}
+        {isTermDone && (
+          <Box key="guide" flexDirection="row" columnGap={1}>
+            <Text key="guide-words" bold wrap="truncate-end">
+              {fitLine(Math.max(1, cols - 10), trades.length > 0 ? TOUR_DONE_TERM : [TOUR_DONE])}
+            </Text>
+            <Button key="guide-skip" label="Close" onPress={() => void update($, tourNote, () => '')} />
+          </Box>
+        )}
+        {noteRows > 0 && (
+          <Text key="back-line" dimColor wrap="truncate-end">
+            {fitLine(Math.max(1, cols), sinceForms(termNote))}
           </Text>
         )}
         {replayAt > 0 && (
@@ -6853,37 +8674,11 @@ export const register: Register = (on, rawOptions) => {
             <Text wrap="truncate-end">{staleRow}</Text>
           </Box>
         )}
-        <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
-          {PANE_INTERVALS.map((iv, i) => (
-            <Button
-              key={`iv-${iv}`}
-              label={iv}
-              hotkey={String(i + 1)}
-              variant={iv === view.interval ? 'primary' : 'secondary'}
-              onPress={() => void showChart($, view.coin, iv, false)}
-            />
-          ))}
-          <Button key="back" label="<" hotkey="h" onPress={() => void moveCursor(1)} />
-          <Button key="fwd" label=">" hotkey="l" onPress={() => void moveCursor(-1)} />
-          {!(isCompact && replayAt === 0 && termAgo === 0 && !pickedTrade) && <Button key="last" label="Last" onPress={() => void update($, cursor, () => 0).then(() => toLive($))} />}
-          {replayAt === 0 && [
-            <Button key="page-back" label="Earlier" hotkey="b" onPress={() => void termPage(termStep)} />,
-            <Button key="page-fwd" label="Later" hotkey="f" onPress={() => void termPage(-termStep)} />,
-            ...(trades.length > 0
-              ? [<Button key="trade-prev" label="Prev trade" hotkey="p" onPress={() => void stepTrade(-1)} />, <Button key="trade-next" label="Next trade" hotkey="t" onPress={() => void stepTrade(1)} />]
-              : []),
-          ]}
-          {replayAt > 0 ? (
-            [
-              <Button key="guess-up" label="Higher" hotkey="u" variant="primary" onPress={() => void guessNext($, 'up')} />,
-              <Button key="guess-down" label="Lower" hotkey="d" variant="primary" onPress={() => void guessNext($, 'down')} />,
-              <Button key="replay-next" label="Next candle" hotkey="n" onPress={() => void nextPress($)} />,
-            ]
-          ) : (
-            !isCompact && <Button key="replay" label="Replay" hotkey="r" onPress={() => void practicePress()} />
-          )}
-          {replayAt > 0 && <Button key="replay-off" label="Back to live" hotkey="x" onPress={() => void livePress()} />}
-        </Box>
+        {navOf(isCompact).map((row, i) => (
+          <Box key={`nav-${i}`} flexDirection="row" columnGap={1}>
+            {row.map(navButton)}
+          </Box>
+        ))}
         {!isCompact && (
         <Box key="sets" flexDirection="row" flexWrap="wrap" columnGap={1}>
           {PRESET_CHIPS.map(([label, set]) => {
@@ -6917,7 +8712,7 @@ export const register: Register = (on, rawOptions) => {
             </Text>
           ))}
         {isMissing &&
-          (isCompact ? MISSING_SHORT : MISSING_LINES).map((line, i) => (
+          MISSING_SHORT.map((line, i) => (
             <Text key={`hint-${i}`} dimColor wrap="wrap">
               {line}
             </Text>
@@ -6932,24 +8727,37 @@ export const register: Register = (on, rawOptions) => {
             <Text dimColor wrap="wrap">
               {fcNow.note}
             </Text>
-            <Button key="range" label="Show range (1 request)" onPress={() => void loadForecast($, view.coin, true)} />
+            <Button key="range" label="Show forecast range (1 request)" onPress={() => void loadForecast($, view.coin, true)} />
           </Box>
         )}
-        <Text dimColor wrap="truncate-end">
-          {fitLine(cols, [
-            `READ-ONLY${fan && fundOf(view.coin) ? ` · range from ${fundOf(view.coin)?.symbol}` : ''} · ${dataAt === null ? 'loading' : `as of ${fmtClock(dataAt)} UTC`} · ${DATA_LINE}`,
-            `READ-ONLY${fan && fundOf(view.coin) ? ` · range from ${fundOf(view.coin)?.symbol}` : ''} · ${dataAt === null ? 'loading' : `as of ${fmtClock(dataAt)} UTC`} · Hyperliquid`,
-            `READ-ONLY · ${dataAt === null ? 'loading' : `${fmtClock(dataAt)} UTC`} · Hyperliquid`,
-          ])}
-        </Text>
+        {isWalletBeside ? (
+          <Box key="foot" flexDirection="row" columnGap={1}>
+            <Text dimColor wrap="truncate-end">
+              {termFoot}
+            </Text>
+            <Text dimColor>·</Text>
+            <Text key="no-wallet" dimColor wrap="truncate-end">
+              {WALLET_LINE}
+            </Text>
+          </Box>
+        ) : (
+          <Text dimColor wrap="truncate-end">
+            {termFoot}
+          </Text>
+        )}
+        {isWalletless && !isWalletBeside && !isCompact && (
+          <Text key="no-wallet" dimColor wrap="truncate-end">
+            {WALLET_LINE}
+          </Text>
+        )}
         <Box key="source-row" flexDirection="row" flexWrap="wrap" columnGap={1}>
-          <Button key="explain" label="Explain chart" onPress={() => void ask(explain)} />
+          <Button key="explain" label="Explain chart" variant={termTour.step === 1 && replayAt === 0 ? 'primary' : undefined} onPress={() => void guideDid($, 2).then(() => ask(explain))} />
           {replayAt > 0 ? (
             <Button key="quiz" label="Quiz me" onPress={() => void ask(quiz)} />
           ) : (
             !isMissing && question !== null && <Button key="next" label={`Ask about ${coinName}`} onPress={() => void ask()} />
           )}
-          {isCompact && replayAt === 0 && <Button key="replay" label="Replay" hotkey="r" onPress={() => void practicePress()} />}
+          {isCompact && replayAt === 0 && <Button key="replay" label="Replay" hotkey="r" variant={termTour.step === 2 ? 'primary' : undefined} onPress={() => void practicePress()} />}
           {!isSourceUnder && (
             <Text key="source" dimColor wrap="truncate-end">
               {SOURCE_LINE}

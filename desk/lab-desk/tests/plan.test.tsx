@@ -145,7 +145,7 @@ const climb = series(
   }),
 )
 const tagRects = (svg: string) =>
-  [...svg.matchAll(/<rect (?:class="k" )?x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="16" rx="3"/g)].map(m => ({ x: Number(m[1]), y: Number(m[2]), w: Number(m[3]) }))
+  [...svg.matchAll(/<rect (?:class="ko?" )?x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="16" rx="3"/g)].map(m => ({ x: Number(m[1]), y: Number(m[2]), w: Number(m[3]) }))
 
 test('a plan that reached a side ends there, as a test\'s trade: the dot and dashed line, its lines and zones stop at that candle', () => {
   // The stop just under the flat lows (never reached), so all three lines are on the scale.
@@ -220,10 +220,16 @@ test('a plan beside the open position at near the same prices: "Plan entry", and
   for (const width of [720, 480, 400])
     for (const theme of ['dark', 'light'] as const) {
       const svg = deskSvg({ candles: climb, cursor: 0, fan: null, marks: [m], position, theme, width, live: true }, '1h', 'BTC', null)
-      expect(svg).toContain('>Plan entry 47,120<')
       expect(svg).toContain('>Entry 47,180<')
-      expect(svg).toContain('>Your stop 45,300<')
-      expect(svg).toMatch(/>Stop 45,235( · −4\.0%)?</)
+      if (width < 480) {
+        // Under 480 px (1.5.5) the position's entry is the one label in the plot; every other price is on the price scale.
+        for (const p of ['47,120', '45,300', '49,060', '45,235', '49,005']) expect(svg).toContain(`>${p}<`)
+        expect(svg).not.toMatch(/>(Plan entry|Your stop|Stop|Take profit|Your take profit) /)
+      } else {
+        expect(svg).toContain('>Plan entry 47,120<')
+        expect(svg).toContain('>Your stop 45,300<')
+        expect(svg).toMatch(/>Stop 45,235( · −4\.0%)?</)
+      }
       const boxes = tagRects(svg)
       expect(boxes.length).toBeGreaterThanOrEqual(7)
       for (const [i, a] of boxes.entries())

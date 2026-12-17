@@ -45,6 +45,8 @@ test('a plan drawn just after the newest candle held closed is on the chart, des
     await term.press({ key: 'page-back' })
     const past = (await rasterOf(term)).join('\n')
     expect([iv, /Take profit [\d,]+/.test(past) || /Stop [\d,]+/.test(past)]).toEqual([iv, false])
+    // 1.5.5: a timeframe switch keeps a looked-back place, so the terminal goes back to the live chart first.
+    await term.press({ key: 'last' })
     await term.unmount()
     await $.command.run(typed('lab-chart', `BTC ${iv}`))
   }
@@ -151,7 +153,8 @@ test('desktop, a 1h test on 5m and 15m: picking a trade shows the way in, a long
     await $.command.run(typed('lab-chart', `BTC ${iv}`))
     const desk = await mountOf($, 'desktop', cols(width), 34)
     const menu = await desk.find({ type: 'Select', key: 'trades' })
-    const options = ((menu?.props?.options ?? []) as { value: string }[]).filter(o => o.value !== 'none')
+    // 1.5.5: the menu's rows are the trades (their keys); "Newest trade" and the page turns are not trades.
+    const options = ((menu?.props?.options ?? []) as { value: string }[]).filter(o => /^\d+:\d+:\d+$/.test(o.value))
     expect(options.length).toBeGreaterThan(0)
     const held = barsOf(iv)
     let picks = 0
@@ -214,9 +217,11 @@ test('a 1h test on 15m and 5m at 1400 px: no dot in the left margin, the words s
   const d15 = await mountOf($, 'desktop', cols(1400), 34)
   const s15 = await svgOf(d15)
   await d15.unmount()
-  // Every entry dot sits on a candle shown: none left of the first one's column.
+  // Every entry dot sits on a candle shown: none left of the first one's column. 1.5.5 draws each trade's readout
+  // once, so this width holds the 130 candles (1.5.4: 108) and the first column starts at the left edge.
   const first = shownOf(s15)[0]?.x ?? NaN
-  expect(first).toBeGreaterThan(5)
+  expect(first).toBeGreaterThanOrEqual(0)
+  expect(shownOf(s15).length).toBeGreaterThanOrEqual(108)
   expect(hollows(s15).filter(x => x < first)).toEqual([])
   // The hover: the interval once a line, never on the way in alone.
   expect(s15).toMatch(/Trade \d+ on 1h · in \d+ Nov \d\d:00 at [\d,]+ · (out|now) /)
@@ -290,7 +295,7 @@ test('the open position: the member\'s fill label never covers a tag of the posi
       await desk.unmount()
       // The fill's label, and every tag of the position: a knockout or filled box 16 high with its words.
       const lab = /<text class="t" x="([\d.]+)" y="([\d.]+)" fill="#[0-9a-f]{6}" font-size="12" text-anchor="(middle|start|end)"[^>]*>(long 0\.250)<\/text>/.exec(svg)
-      const tags = [...svg.matchAll(/<rect (?:class="k" )?x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="3"(?: fill="#[0-9a-f]{6}")?\/>(?:<path [^>]*\/>)?<text [^>]*>([^<]+)<\/text>/g)].map(x => ({ x: Number(x[1]), y: Number(x[2]), w: Number(x[3]), s: x[4] as string }))
+      const tags = [...svg.matchAll(/<rect (?:class="ko?" )?x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="3"(?: fill="#[0-9a-f]{6}")?\/>(?:<path [^>]*\/>)?<text [^>]*>([^<]+)<\/text>/g)].map(x => ({ x: Number(x[1]), y: Number(x[2]), w: Number(x[3]), s: x[4] as string }))
       expect([iv, rows, tags.some(t => /^Liquidation /.test(t.s)), tags.some(t => /^Entry /.test(t.s))]).toEqual([iv, rows, true, true])
       if (!lab) continue
       seen++

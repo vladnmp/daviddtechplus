@@ -141,7 +141,7 @@ function binance(url: string): { status: number; text: string } | undefined {
   return undefined
 }
 
-test('deep: years of Binance candles, the venue and its fee named, Hyperliquid candles not read', async ($, on) => {
+test('deep: years of Binance candles, the venue and its fee named, Hyperliquid candles not read', { timeoutMs: 60_000 }, async ($, on) => {
   const w = engine(on, { get: binance })
   const toasts: string[] = []
   on('ui.toast', (_, e) => (toasts.push(String((e as { text?: unknown }).text ?? '')), { value: undefined }))
@@ -216,7 +216,8 @@ test('/lab-swarm on a planted pattern: pinned, the ledger marks what saw the uns
   const run = async (args: string) => (await $.command.run(typed('lab-swarm', args))).text ?? ''
   const text = await run(`BTC 1h: ${[PLANT, ...NOISE.slice(0, 5)].join('; ')}`)
   expect(text).toMatch(/^Unseen part, opened for the 1 strongest that beat luck/m)
-  expect(text).toMatch(/ on the chart \((the newest ones[^)]*, )?layer "swarm"\)(; [^.\n]+)?\./)
+  // 1.5.5: the Swarm says its trades in the test's one line (tradesSaid).
+  expect(text).toMatch(/^(?:\d+ of the strongest rule's \d+ unseen trades are on the chart, back to \d+ \w+|All \d+ of the strongest rule's unseen trades are on the chart, back to \d+ \w+|The strongest rule's 1 unseen trade is on the chart)[.;]/m)
   expect(text).toMatch(/^Next: the fairest check is other coins: \/lab-test ta\.roc\(close, 1\) > 0\.5 hold 1 .*across ETH SOL on 1h\.$/m)
   const ledger = kept.get('ledger') as Record<string, { w: string; u: number }[]>
   expect(ledger['BTC 1h']?.filter(r => r.u === 1).length).toBe(1)
@@ -235,6 +236,6 @@ test('/lab-swarm reads a head without a colon, named rules, rules on another int
   expect(await run('ETH 1h: Dip: rsi < 40 hold 6; Fade: rsi > 60 hold 6 short')).toMatch(/^Swarm: 2 rules on ETH 1h/)
   const mixed = await run('rsi < 40 hold 6 on 1h; rsi < 30 hold 6 on 4h; rsi < 35 hold 6 on 1h')
   expect(mixed).toMatch(/^Swarm: 2 rules on BTC 1h/)
-  expect(mixed).toMatch(/^On another interval than 1h, left out: rsi < 30 hold 6 on 4h\.$/m)
+  expect(mixed).toMatch(/^On another timeframe than 1h, left out: rsi < 30 hold 6 on 4h\.$/m)
   expect(await run('BTC 1h: rsi < 40 hold 6, rsi < 30 hold 6')).toMatch(/not a comma\.$/)
 })

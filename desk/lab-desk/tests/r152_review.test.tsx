@@ -14,7 +14,7 @@ import { honestTest, parseTest } from '../hooks/honest'
 import type { TestSpec } from '../hooks/honest'
 import { compute, specsOf } from '../hooks/indicators'
 import { addLayers, layerMarks, layersLine } from '../hooks/layers'
-import { CHART_TOOL_NAME, TEST_TOOL_NAME, pinnedWords } from '../hooks/register'
+import { CHART_TOOL_NAME, TEST_TOOL_NAME, pinnedWords, tradesSaid } from '../hooks/register'
 import { autoPitch, deskCount, deskFarthest, deskPitch, deskSvg, spanWords, tradeLine } from '../hooks/svg'
 import type { DeskInput } from '../hooks/svg'
 import { testerSvg } from '../hooks/tester'
@@ -153,7 +153,10 @@ test('1: the desktop pane 1400 px wide with six indicators: the past line, pagin
   expect(hits(svg)).toBe((await shown()).count)
   const groups = svg.split('<g class="c">').slice(1)
   const no = mid.label.split(' · ')[0]
-  const inside = groups.flatMap((g, i) => (words(g).includes(`Trade ${no} · `) ? [i] : []))
+  // The candles that show the trade's readout name it in their hover group (q and its readout's number).
+  const read = svg.split('<g class="r r').slice(1).find(r => words(r.split('<g class="r ')[0] ?? '').includes(`Trade ${no} · `)) ?? ''
+  const q = /^\d+/.exec(read)?.[0] ?? 'none'
+  const inside = groups.flatMap((g, i) => (new RegExp(`<g class="h[^"]* q${q}[ "]`).test(g) ? [i] : []))
   expect(inside.length).toBeGreaterThan(1)
   const centre = ((inside[0] as number) + (inside.at(-1) as number)) / 2
   expect(Math.abs(centre - (groups.length - 1) / 2)).toBeLessThanOrEqual(1)
@@ -219,7 +222,8 @@ test('4: the desktop: a picked trade is dropped once Later reaches the live char
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > open', hold: 2 } as never)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const options = ((await pane.find({ type: 'Select', key: 'trades' }))?.props.options ?? []) as { value: string }[]
+  // 1.5.5: the oldest trade on the menu's page (the last option may be "Older trades…").
+  const options = (((await pane.find({ type: 'Select', key: 'trades' }))?.props.options ?? []) as { value: string }[]).filter(o => /^\d+:\d+:\d+$/.test(o.value))
   const oldest = options.at(-1) as { value: string }
   await pane.select({ key: 'trades', value: oldest.value })
   expect(await pane.find({ type: 'Text', text: /^Looking back: / })).toBeDefined()
@@ -365,8 +369,10 @@ test('11: a test\'s pinned line says which trades are on the chart and where to 
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const text = String((await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > open', hold: 2 } as never)).result ?? '')
   expect(text).not.toMatch(/in view/)
-  const said = /^(?:(\d+) of the (\d+) unseen trades are on the chart \(the newest ones, on its last \d+ candles, layer "test"\)|(\d+) unseen trades are on the chart \(layer "test"\)); (pick one from Trades above the chart to see it up close|the newest 20 are in Trades above the chart, to see one up close)\.$/m.exec(text)
+  // 1.5.5: one line, "N of the M … back to <day>; the other K are in Trades above the chart." or "All M … pick one from Trades …".
+  const said = /^(?:(\d+) of the (\d+) unseen trades are on the chart, back to \d+ \w+; the other \d+ (?:is|are) in Trades above the chart|All (\d+) unseen trades are on the chart, back to \d+ \w+; pick one from Trades above the chart to see it up close)\.$/m.exec(text)
   expect(said).not.toBeNull()
+  expect(text.split('\n').filter(l => /unseen trades? (?:is|are) (?:not )?on the (?:live )?chart|pinned on the chart/.test(l)).length).toBe(1)
   expect(text).not.toMatch(BANNED)
   // The legend counts the same trades in all, and the Trades menu lists the ones the line says.
   const onChart = Number(said?.[1] ?? said?.[3])
@@ -374,25 +380,35 @@ test('11: a test\'s pinned line says which trades are on the chart and where to 
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const legend = /Past test trades · \d+ of (\d+) in view/.exec(words(await svgOf(pane)))
   expect(Number(legend?.[1])).toBe(total)
-  const options = ((await pane.find({ type: 'Select', key: 'trades' }))?.props.options ?? []) as unknown[]
-  expect(options.length - 1).toBe(Math.min(20, onChart))
-  expect(said?.[4]).toBe(onChart > 20 ? 'the newest 20 are in Trades above the chart, to see one up close' : 'pick one from Trades above the chart to see it up close')
+  // 1.5.5: the Trades menu lists every trade of the test, a page of 30 at a time, and marks the ones on the candles shown.
+  const options = ((await pane.find({ type: 'Select', key: 'trades' }))?.props.options ?? []) as { value: string; label: string }[]
+  const listedRows = options.filter(o => /^\d+:\d+:\d+$/.test(o.value))
+  expect(listedRows.length).toBe(Math.min(30, total))
+  expect(options[0]?.label).toMatch(new RegExp(`^${total} trades · \\d+ won$`))
+  expect(listedRows.filter(o => / · in view$/.test(o.label)).length).toBeGreaterThan(0)
+  expect(listedRows.filter(o => / · in view$/.test(o.label)).length).toBeLessThanOrEqual(onChart)
   await pane.unmount()
 })
 
 test('11: the pinned lines in the terminal, in replay, for history and the Workshop', () => {
   const within = 'the newest ones, on its last 300 candles'
-  const term = (n: number) => `; Prev trade and Next trade under the chart step through ${n > 20 ? 'the newest 20' : 'them'}`
-  const none = () => ''
-  expect(pinnedWords('Luck: x.\n21 of the 53 unseen trades pinned on the chart, the ones in view (layer "test").', within, term)).toBe(`Luck: x.\n21 of the 53 unseen trades are on the chart (${within}, layer "test"); Prev trade and Next trade under the chart step through the newest 20.`)
-  expect(pinnedWords('12 unseen trades pinned on the chart (layer "test").', within, term)).toBe('12 unseen trades are on the chart (layer "test"); Prev trade and Next trade under the chart step through them.')
-  expect(pinnedWords('1 unseen trade pinned on the chart (layer "test").', within, none)).toBe('1 unseen trade is on the chart (layer "test").')
-  expect(pinnedWords('A.\n40 of the 90 cases pinned on the chart, the ones in view (layer "cases").', within, term)).toBe(`A.\n40 of the 90 cases are pinned on the chart (${within}, layer "cases").`)
-  expect(pinnedWords('Past cases: the open condition turned true 57 times in the history read, the 12 in view pinned on the chart (layer "cases").', within, none)).toBe(
+  const day = Date.UTC(2026, 11, 4, 9)
+  // 1.5.5: the test's own line makes room for the one line tradesSaid gives (all trades are reached, not the newest 20).
+  const term = tradesSaid({ on: 21, total: 53, oldest: day, where: 'terminal' })
+  expect(term).toBe('21 of the 53 unseen trades are on the chart, back to 4 Dec; Prev trade and Next trade under the chart step through all 53.')
+  expect(pinnedWords('Luck: x.\n21 of the 53 unseen trades pinned on the chart, the ones in view (layer "test").', within, term)).toBe(`Luck: x.\n${term}`)
+  expect(pinnedWords('12 unseen trades pinned on the chart (layer "test").', within, tradesSaid({ on: 12, total: 12, oldest: day, where: 'terminal' }))).toBe('All 12 unseen trades are on the chart, back to 4 Dec; Prev trade and Next trade under the chart step through them.')
+  // In replay and where no pane draws them: no place to pick one is named.
+  expect(pinnedWords('1 unseen trade pinned on the chart (layer "test").', within, tradesSaid({ on: 1, total: 1, oldest: day, where: 'none' }))).toBe('The 1 unseen trade is on the chart.')
+  // No trade on the chart: the test said no line, so the one line goes at the end; '' takes the test's line out.
+  expect(pinnedWords('Luck: x.', within, 'None of the 87 unseen trades are on the live chart.')).toBe('Luck: x.\nNone of the 87 unseen trades are on the live chart.')
+  expect(pinnedWords('Luck: x.\n3 unseen trades pinned on the chart (layer "test").', within, '')).toBe('Luck: x.')
+  expect(pinnedWords('A.\n40 of the 90 cases pinned on the chart, the ones in view (layer "cases").', within)).toBe(`A.\n40 of the 90 cases are pinned on the chart (${within}, layer "cases").`)
+  expect(pinnedWords('Past cases: the open condition turned true 57 times in the history read, the 12 in view pinned on the chart (layer "cases").', within)).toBe(
     `Past cases: the open condition turned true 57 times in the history read, the 12 pinned on the chart (${within}, layer "cases").`,
   )
   // Every case on the chart already says so plainly.
-  expect(pinnedWords('9 cases pinned on the chart (layer "cases").', within, term)).toBe('9 cases pinned on the chart (layer "cases").')
+  expect(pinnedWords('9 cases pinned on the chart (layer "cases").', within)).toBe('9 cases pinned on the chart (layer "cases").')
 })
 
 test('11: in the terminal the line points to Prev trade and Next trade; in replay to nothing', { timeoutMs: 30_000 }, async ($, on) => {
@@ -404,7 +420,7 @@ test('11: in the terminal the line points to Prev trade and Next trade; in repla
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const text = String((await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > open', hold: 2 } as never)).result ?? '')
-  expect(text).toMatch(/ on the chart \([^)]*layer "test"\); Prev trade and Next trade under the chart step through (them|the newest 20)\.$/m)
+  expect(text).toMatch(/ on the chart, back to \d+ \w+; Prev trade and Next trade under the chart step through (them|all \d+)\.$/m)
   await $.command.run(typed('lab-chart', 'replay 60'))
   const replay = String((await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > open', hold: 3 } as never)).result ?? '')
   expect(replay).not.toMatch(/Prev trade|Trades above/)
@@ -416,9 +432,9 @@ test('11: in the terminal the line points to Prev trade and Next trade; in repla
 test('12: the layers line says trades as the chart draws them', () => {
   const info: TradeInfo = { no: 1, of: 2, side: 'long', entry: close(20), exit: close(30), ret: 0.01, how: 'closed by the rule', stop: 0.02, take: 0.04 }
   const zones = addLayers([], 'ETH', { name: 'test', spans: [{ from: at(20), to: at(30), trade: 'won', info }, { from: at(40), to: at(45), trade: 'lost', info: { ...info, no: 2, ret: -0.01 } }] }, wave, NOW).next
-  expect(layersLine(zones, 'ETH', [])).toContain('trades as zones: entry, stop, take profit, exit')
+  expect(layersLine(zones, 'ETH', [])).toContain('trades as dashed lines: entry, exit, stop and take profit zones on the trade in focus')
   const plain = addLayers([], 'ETH', { name: 'test', spans: [{ from: at(20), to: at(30), trade: 'won', info: { ...info, stop: undefined, take: undefined } }] }, wave, NOW).next
-  expect(layersLine(plain, 'ETH', [])).toContain('trades as zones: entry, exit')
+  expect(layersLine(plain, 'ETH', [])).toContain('trades as dashed lines: entry, exit')
   const old = addLayers([], 'ETH', { name: 'test', spans: [{ from: at(20), to: at(30), trade: 'won' }] }, wave, NOW).next
   expect(layersLine(old, 'ETH', [])).toContain('trades as boxes from entry to exit close')
   for (const l of [zones, plain, old]) {

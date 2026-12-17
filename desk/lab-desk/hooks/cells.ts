@@ -5,7 +5,7 @@
 import { fmtPrice } from './data'
 import type { ChartInput } from './draw'
 import { DEFAULT, LABEL, PALETTES, candleIndexAt, candleStep, chartCells, layoutFor } from './draw'
-import type { Mark } from '../types'
+import type { Mark, TradeFocus } from '../types'
 import type { Study } from './indicators'
 import { compareStudy, fmtStudy, tail } from './indicators'
 import { fibPrices, fmtMark, noteAt, planOutcome, planSide, planTags, trendAt } from './marks'
@@ -28,8 +28,27 @@ const RIGHT = [0x08, 0x10, 0x20, 0x80] as const
 
 const inkNum = (h: string) => parseInt(h.slice(1), 16)
 
-/** `position`: the member's open position (live chart only, never in practice): four labelled rows, no zones. */
-export type DeskCellsInput = ChartInput & { studies?: readonly Study[]; marks?: readonly Mark[]; position?: PositionLook | null; /** Set by pastInput: the chart ends before the newest candle. */ past?: boolean }
+/**
+ * `position`: the member's open position (live chart only, never in practice): four labelled rows, no zones.
+ * `pickedKey`: the trade stepped to with Prev trade and Next trade (its key: entry time, exit time, number): its exit
+ * gets a cell of its own and a bracket runs under its candles, from the way in to the way out.
+ */
+export type DeskCellsInput = ChartInput &
+  TradeFocus & {
+    studies?: readonly Study[]
+    marks?: readonly Mark[]
+    position?: PositionLook | null
+    /** Set by pastInput: the chart ends before the newest candle. */
+    past?: boolean
+    /** The Lab's layers with the candle length each was made on (`step`) and their marks: arrows of one made on shorter candles than the chart's merge, one a candle ("x3"). */
+    named?: readonly { step?: number; marks?: readonly Mark[] }[]
+  }
+
+/** The terminal legend's glyphs: a line for an indicator drawn as a line, a square for one that fills (a band). */
+export const LEGEND_LINE = 0x2501
+export const LEGEND_FILL = 0x25aa
+/** The stepped trade's way out: a diamond at its exit price. */
+export const EXIT_CELL = 0x25c6
 
 /** How the rows split: legend, candles, lower panes. */
 export function rowPlan(rows: number, studies: readonly Study[], hasCompare = false): { legend: number; price: number; lowers: Study[] } {
@@ -139,6 +158,16 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
   // Marks on a candle find the candle that holds their time (a note made on a shorter interval stays on its candle).
   const stepMs = candleStep(input.candles)
   const shownAt = (t: number | undefined) => (t === undefined ? -1 : candleIndexAt(L.shown, t, stepMs))
+  // Arrows of a layer made on shorter candles than the chart's that land on one candle, pointing one way (a 1h test
+  // on a daily chart): one arrow with how many beside it ("x3"), as the desktop chart merges them (`named` says which
+  // layers those are). Merged in the drawing only: each is still one trade everywhere else.
+  const shorter = new Set((input.named ?? []).filter(e => e.step !== undefined && stepMs > 0 && e.step < stepMs).flatMap(e => (e.marks ?? []).filter(p => p.kind === 'pin').map(p => `${p.t} ${p.ink ?? ''}`)))
+  const merges = (m: Mark) => (m.dir === 'up' || m.dir === 'down') && shorter.has(`${m.t} ${m.ink ?? ''}`)
+  const arrowKey = (m: Mark) => `${m.ink ?? ''} ${shownAt(m.drawT ?? m.t)} ${m.dir}`
+  const arrows = new Map<string, number>()
+  for (const m of marks) if (m.kind === 'pin' && merges(m) && shownAt(m.drawT ?? m.t) >= 0) arrows.set(arrowKey(m), (arrows.get(arrowKey(m)) ?? 0) + 1)
+  const counted = new Set<string>()
+  const counts: { x: number; y: number; text: string; color: number }[] = []
   for (const m of marks) {
     if (m.kind === 'span' || m.kind === 'plan') continue
     if (m.kind === 'pin') {
@@ -147,12 +176,26 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       const i = shownAt(m.drawT ?? m.t)
       const c = L.shown[i]
       if (!c) continue
+      const isArrow = m.dir === 'up' || m.dir === 'down'
+      // One arrow stands for all of its layer's on this candle: the others are counted beside it, not drawn again.
+      if (merges(m) && counted.has(arrowKey(m))) continue
       const under = rowOf(c.l) + 1
       const over = rowOf(c.h) - 1
-      const y = m.dir === 'up' ? (under < plan.price ? under : over) : m.dir === 'down' ? (over >= 0 ? over : under) : rowOf(m.price)
+      let y = m.dir === 'up' ? (under < plan.price ? under : over) : m.dir === 'down' ? (over >= 0 ? over : under) : rowOf(m.price)
       const x = start + i
       const cp = m.dir === 'up' ? 0x25b2 : m.dir === 'down' ? 0x25bc : 0x2022
       let isPut = put(x, y, cp)
+      // The candle's own wick may reach into that row (a candle is drawn in half rows): the arrow then takes the next
+      // row out, else the first free row on the other side, so a trade's way in always shows. A cell another mark
+      // holds is left to it, as before.
+      const held = x >= 0 && x < L.plot && y >= 0 && y < plan.price ? (main[y * columns + x]?.[0] ?? 0) : 0
+      const isWick = held === 0x2502 || held === 0x2503 || (held >= 0x2575 && held <= 0x257f)
+      for (const y2 of isPut || !isArrow || !isWick ? [] : m.dir === 'up' ? [under + 1, over, over - 1] : [over - 1, under, under + 1]) {
+        if (!put(x, y2, cp)) continue
+        ;[y, isPut] = [y2, true]
+        break
+      }
+      if (merges(m) && isPut) counted.add(arrowKey(m))
       // A dot at a price inside its candle (a trade's close) would always be hidden: it takes that one cell instead.
       if (!isPut && m.dir === 'dot' && x >= 0 && x < L.plot && y >= 0 && y < plan.price) {
         const cur = main[y * columns + x]
@@ -165,6 +208,9 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
         const cur = main[y * columns + x]
         if (cur) main[y * columns + x] = [cur[0], inkNum(m.ink), cur[2]]
       }
+      // How many arrows this one stands for, said once beside it (below, after every mark has its cell).
+      const n = merges(m) ? (arrows.get(arrowKey(m)) ?? 1) : 1
+      if (isPut && n > 1) counts.push({ x, y, text: `x${n}`, color: m.ink ? inkNum(m.ink) : MARK })
       continue
     }
     if (m.kind === 'fib') {
@@ -297,6 +343,69 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       if (row.isLine) for (let x = x0; x < xEnd; x++) if ((best < 0 || x < best || x >= best + text.length) && !isWord(x - 1) && !isWord(x + 1)) putC(x, y, row.cp, row.color)
     }
   }
+  // "x3" beside an arrow that stands for three: right of it where the cells are free, else left of it, else left out.
+  for (const c of counts) {
+    const fits = (x0: number) => x0 >= 0 && x0 + c.text.length <= L.plot && [...c.text].every((_, k) => isFree(x0 + k, c.y))
+    const x0 = fits(c.x + 1) ? c.x + 1 : fits(c.x - c.text.length) ? c.x - c.text.length : -1
+    if (x0 >= 0) [...c.text].forEach((ch, k) => (main[c.y * columns + x0 + k] = [ch.charCodeAt(0), c.color, DEFAULT]))
+  }
+
+  // The trade stepped to (Prev trade, Next trade): a diamond at its exit price on the candle it closed on, in the
+  // colour of its result, and a bracket under its candles from the way in to the way out. A side that is off the chart
+  // leaves its corner out, so the bracket runs to that edge.
+  const stepped = input.pickedKey ? marks.find(m => m.kind === 'span' && m.info !== undefined && m.t !== undefined && m.t2 !== undefined && `${m.t}:${m.t2}:${m.info.no}` === input.pickedKey) : undefined
+  if (stepped && stepped.info && stepped.t !== undefined && stepped.t2 !== undefined && L.shown.length > 0) {
+    const [a, b] = [stepped.drawT ?? stepped.t, stepped.drawT2 ?? stepped.t2]
+    const firstT = (L.shown[0] as { t: number }).t
+    const lastT = (L.shown[L.shown.length - 1] as { t: number }).t
+    const isOn = b >= firstT && a < lastT + Math.max(1, stepMs)
+    const i1 = a < firstT ? -1 : shownAt(a)
+    const i2 = b >= lastT + Math.max(1, stepMs) ? -1 : shownAt(b)
+    if (isOn) {
+      const tone = stepped.info.ret > 0 ? pal.up : stepped.info.ret < 0 ? pal.down : MARK
+      if (i2 >= 0) {
+        const y = Math.max(0, Math.min(plan.price - 1, rowOf(stepped.info.exit)))
+        const cur = main[y * columns + start + i2]
+        if (cur) main[y * columns + start + i2] = [EXIT_CELL, tone, cur[2]]
+      }
+      const from = i1 < 0 ? 0 : i1
+      const to = i2 < 0 ? L.shown.length - 1 : Math.max(from, i2)
+      let low = -Infinity
+      for (let i = from; i <= to; i++) {
+        const c = L.shown[i]
+        if (c) low = Math.max(low, rowOf(c.l))
+      }
+      // The first row clear under the candles (an arrow may sit right under them); where they reach the bottom of the
+      // chart, the bottom row, in the cells they leave free.
+      const y = [low + 2, low + 1].find(r => r < plan.price) ?? plan.price - 1
+      if (Number.isFinite(low)) {
+        for (let i = from; i <= to; i++) {
+          const isIn = i === i1
+          const isOut = i === i2
+          const cp = isIn && isOut ? 0x2534 : isIn ? 0x2514 : isOut ? 0x2518 : 0x2500
+          if (put(start + i, y, cp)) {
+            const cur = main[y * columns + start + i]
+            if (cur) main[y * columns + start + i] = [cp, tone, cur[2]]
+          }
+        }
+      }
+    }
+  }
+
+  // A trade whose way in is left of the chart (a narrow terminal shows few candles) has no arrow here: the same diamond
+  // marks its way out at its exit price, in the colour of its result, so a trade in view never goes unmarked.
+  const firstShown = L.shown[0]
+  if (firstShown) {
+    for (const m of marks) {
+      if (m.kind !== 'span' || !m.info || m.t === undefined || m.t2 === undefined || m === stepped || (m.drawT ?? m.t) >= firstShown.t) continue
+      const i = shownAt(m.drawT2 ?? m.t2)
+      if (i < 0) continue
+      const y = Math.max(0, Math.min(plan.price - 1, rowOf(m.info.exit)))
+      const cur = main[y * columns + start + i]
+      if (cur) main[y * columns + start + i] = [EXIT_CELL, m.info.ret > 0 ? pal.up : m.info.ret < 0 ? pal.down : MARK, cur[2]]
+    }
+  }
+
   // The open position first: a plan's words take the room it leaves.
   if (input.position) drawLook(input.position)
   for (const m of marks) {
@@ -316,7 +425,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
   }
 
   const out: Cell[] = []
-  // Legend row: "▪EMA 20 64,210 ▪BB 20 2 64,900/63,300", whole entries only.
+  // Legend row: "━EMA 20 64,210  ▪BB 20 2 64,900/63,300", whole entries only: a line for a line, a square for a band.
   if (plan.legend) {
     const row: Cell[] = Array.from({ length: columns }, (): Cell => [0x20, DEFAULT, DEFAULT])
     let x = 0
@@ -330,7 +439,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
         .map(v => fmtStudy(s, v, fmtPrice))
       const text = `${s.label} ${vals.length > 0 ? vals.join('/') : '…'}`
       if (x + text.length + 1 > columns) break
-      row[x] = [0x25aa, color, DEFAULT]
+      row[x] = [s.fill ? LEGEND_FILL : LEGEND_LINE, color, DEFAULT]
       for (let k = 0; k < text.length; k++) row[x + 1 + k] = [text.charCodeAt(k), k < s.label.length ? LABEL : color, DEFAULT]
       x += text.length + 3
     }

@@ -49,6 +49,42 @@ export function buttonRows(labels: readonly string[], columns: number, tail = 0)
   return rows
 }
 
+/**
+ * A row of terminal buttons wrapped as units: buttons that belong together (the timeframes, Earlier and Later, Prev
+ * trade and Next trade) stay on one row. A unit that does not fit in what is left of the row starts the next one; a
+ * unit wider than the pane wraps button by button. Each button is as wide as `widthOf` says ("[ label ]": its label
+ * and 4), one column apart. Returns the rows, each the items on it in order, so the pane draws the very rows it counts.
+ */
+export function unitRows<T>(units: readonly (readonly T[])[], columns: number, widthOf: (item: T) => number): T[][] {
+  const rows: T[][] = []
+  let row: T[] = []
+  let x = 0
+  const widthAll = (unit: readonly T[]) => unit.reduce((n, item) => n + widthOf(item), 0) + Math.max(0, unit.length - 1)
+  const end = () => {
+    if (row.length > 0) rows.push(row)
+    row = []
+    x = 0
+  }
+  for (const unit of units) {
+    if (unit.length === 0) continue
+    const w = widthAll(unit)
+    if (x > 0 && x + 1 + w > columns) end()
+    if (w <= columns) {
+      row.push(...unit)
+      x += (x > 0 ? 1 : 0) + w
+      continue
+    }
+    for (const item of unit) {
+      const iw = widthOf(item)
+      if (x > 0 && x + 1 + iw > columns) end()
+      row.push(item)
+      x += (x > 0 ? 1 : 0) + iw
+    }
+  }
+  end()
+  return rows
+}
+
 /** How many rows a wrapped line of text takes. */
 export function textRows(text: string, columns: number): number {
   return Math.max(1, Math.ceil(text.length / Math.max(1, columns)))
@@ -97,6 +133,9 @@ export type ChartInput = {
   compare?: { coin: string; candles: readonly Candle[]; from: number } | null
 }
 
+/** Columns left empty between the chart and its price scale. */
+export const AXIS_GAP = 1
+
 export type Layout = {
   axis: number
   fan: number
@@ -106,7 +145,7 @@ export type Layout = {
   hi: number
 }
 
-/** How the width splits: candles, then the forecast zone, then the price axis. */
+/** How the width splits: candles, then the forecast zone, one empty column, then the price axis. */
 /** The price axis's width: none under 30 columns. Room for a price of 1e10 ("10,000,000,000"). */
 function axisWidth(columns: number, lastPrice: number): number {
   return columns >= 30 ? Math.min(16, Math.max(7, fmtPrice(lastPrice).length + 2)) : 0
@@ -187,7 +226,8 @@ export function layoutFor(input: ChartInput, columns: number): Layout {
   const last = input.candles[input.candles.length - 1]
   const lastPrice = last?.c ?? 0
   const axis = axisWidth(columns, lastPrice)
-  const rest = columns - axis
+  // One empty column before the price scale, so the newest candle never touches its rule.
+  const rest = columns - axis - (axis > 0 ? AXIS_GAP : 0)
   const ghost = !input.fan && input.ghost && rest >= 30 ? input.ghost : null
   // The paths ahead take one column a candle, as the candles do, past the last one.
   const ahead = ghost ? ghost.median.length - (input.candles.length - 1 - ghost.anchor) : 0

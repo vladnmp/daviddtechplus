@@ -10,6 +10,7 @@ import { fmtPrice } from './data'
 import type { TestResult, TestSpec, Trade } from './honest'
 import { MIN_UNSEEN, chanceText, stopSaid } from './honest'
 import { conditionSeries } from './history'
+import { dropShort, tradesDrop } from './drawdown_mc'
 import type { Theme } from './svg'
 
 export const TESTER_W = 720
@@ -116,6 +117,13 @@ const hhmm = (t: number) => new Date(t).toISOString().slice(11, 16)
 function commas(v: number, d: number): string {
   const [a = '0', b] = Math.abs(v).toFixed(d).split('.')
   return `${a.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${b !== undefined ? `.${b}` : ''}`
+}
+
+/** A level on the running total, as a signed %: +5%, −2.5%, and the zero line always "0%" (never "0.00000%" when the step is not round). */
+export function levelLabel(v: number, tickStep: number): string {
+  const pct = Number((v * 100).toPrecision(8))
+  if (Math.abs(pct) <= Math.abs(tickStep * 100) * 1e-6) return '0%'
+  return `${pct > 0 ? '+' : '−'}${fmtTick(Math.abs(pct), Number((tickStep * 100).toPrecision(8)))}%`
 }
 
 /** A share as a % with a real minus sign: +32.4%, −24.6%, 0.0%. */
@@ -245,12 +253,13 @@ function stretchWords(a: number, b: number, hours: boolean): string {
 type Tag = { y: number; s: string; ink: string; filled: boolean; arrow?: 'up' | 'down'; isAnchor?: boolean }
 
 /**
- * Tags at least `gap` px apart inside [top, bottom]: the anchor (the entry) stays where it is, the others move away
- * from it in their order; then the whole set moves back inside the bounds when one ran past them. `onlyNeeded`: only
+ * Tags at least `gap` px apart inside [top, bottom], in the order of their own heights (two past the same edge keep
+ * the order of their prices, never the order they were given in): the anchor (the entry) stays where it is, the others
+ * move away from it in their order; then the whole set moves back inside the bounds when one ran past them. `onlyNeeded`: only
  * the tags in the way move back, so one far from the crowded edge stays on its line (the position on the chart).
  */
 export function spreadTags<T extends { y: number; isAnchor?: boolean }>(tags: readonly T[], gap: number, top: number, bottom: number, onlyNeeded = false): T[] {
-  const out = tags.map(t => ({ ...t, y: clamp(t.y, top, bottom) })).sort((p, q) => p.y - q.y)
+  const out = [...tags].sort((p, q) => p.y - q.y).map(t => ({ ...t, y: clamp(t.y, top, bottom) }))
   if (out.length === 0) return out
   const a = Math.max(0, out.findIndex(t => t.isAnchor))
   for (let k = a + 1; k < out.length; k++) (out[k] as T).y = Math.max((out[k] as T).y, (out[k - 1] as T).y + gap)
@@ -419,16 +428,16 @@ export function testerSvg(o: TesterInput): string {
     const xs = (t: number) => L + ((t - r.from) / Math.max(1, r.cutT - r.from)) * (split - L)
     if (!anchored) add(`<line x1="${L}" x2="${split}" y1="${crisp(zeroSeen)}" y2="${crisp(zeroSeen)}" stroke="${C.zero}" stroke-width="1"/>`)
     add(`<path d="${stepPath(sp, xs, ys, split)}" fill="none" stroke="${C.text}" stroke-width="1.5" stroke-linejoin="round"/>`)
-    add(text(L + 8, top + 17, 'Seen part, squeezed', 12, C.text))
+    add(text(L + 8, top + 17, 'Seen part (shrunk)', 12, C.text))
     if (r.seen.n > 0) {
-      // Its end value at the band's edge, above the line or under it, wherever the line leaves room.
+      // Its end value at the band's edge, above the line (6 px clear of it) or under it, wherever the line leaves room.
       const seenEnd = (sp[sp.length - 1] as [number, number])[1]
       const said = resultPct(seenEnd, true)
       const from = split - 8 - textWidth(said, 12) - 4
       const near = sp.map((p, q) => ({ y: ys(p[1]), x2: q + 1 < sp.length ? xs((sp[q + 1] as [number, number])[0]) : split })).filter(p => p.x2 >= from).map(p => p.y)
       const free = (base: number) => base - 10 >= dataTop && base + 3 <= bottom && near.every(v => v < base - 12 || v > base + 5)
       const yEnd = ys(seenEnd)
-      const base = [yEnd - 8, yEnd + 18, yEnd - 22, yEnd + 32].find(free) ?? (yEnd - 8 < dataTop + 10 ? yEnd + 18 : yEnd - 8)
+      const base = [yEnd - 14, yEnd + 18, yEnd - 28, yEnd + 32].find(free) ?? (yEnd - 14 < dataTop + 10 ? yEnd + 18 : yEnd - 14)
       add(text(split - 8, base, said, 12, C.text, `${END}${halo(C.tile)}`))
     }
     add(text(split + 8, top + 17, 'Never seen from here', 12, C.bright))
@@ -485,7 +494,7 @@ export function testerSvg(o: TesterInput): string {
     )
     for (const v of [0, ...ticks]) {
       if (tags.some(t => Math.abs(t.y - yv(v)) < 16)) continue
-      add(text(PR + 8, yv(v) + 4, `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtTick(Math.abs(Number((v * 100).toPrecision(8))), Number((tickStep * 100).toPrecision(8)))}%`, 12, C.text))
+      add(text(PR + 8, yv(v) + 4, levelLabel(v, tickStep), 12, C.text))
     }
     for (const t of tags) add(tagSvg(t, PR + 8, C))
     const long = r.to - r.from > 120 * 86_400_000
@@ -554,7 +563,13 @@ export function testerSvg(o: TesterInput): string {
     add(text(fx, y + 42, value, 22, C.bright, HEAVY))
   })
   if (u.trades.some(t => t.open)) add(text(L + textWidth(facts[0]?.[1] ?? '', 22, true) + 8, y + 42, 'the last still open', 12, C.text))
-  y += 42
+  // Small, under the deepest drop (the fourth fact, from 30 trades on): its middle 90% with the same trades reshuffled.
+  const drop = tradesDrop(u.trades)
+  if (drop) {
+    const fx = L + 3 * ((R - L) / 4)
+    add(text(fx, y + 60, fit(dropShort(drop), 12, R - fx), 12, C.text))
+  }
+  y += drop ? 58 : 42
 
   // ---- Two grey lines: the earlier part, and what the check counted; the source and date at the right.
   const s = r.seen

@@ -115,7 +115,7 @@ test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one
   expect(store.has('fees')).toBe(false)
   expect(await run('reset')).toBe("Back to Hyperliquid's fees: 0.045% a side on crypto coins, and each market by its own rule (NVDA 0.009%). You had set none.\nNext: /lab-fee shows them.")
   // The help names it.
-  expect((await $.command.run(typed('lab', 'help'))).text ?? '').toContain('/lab-fee: the fees the tests use')
+  expect((await $.command.run(typed('lab', 'help all'))).text ?? '').toContain('/lab-fee: the fees the tests use')
 })
 
 test('/lab-fee takes "%", a name before or after the fee and names of several words; out of range or unknown is one line, nothing saved', async ($, on) => {

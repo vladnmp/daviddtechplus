@@ -118,8 +118,8 @@ test('nothing after the replay point, nor the live price, shows anywhere', async
   expect(bandWords).toMatch(/ETH/)
 
   // Switching coin ends the replay and says so.
-  expect((await $.command.run(typed('lab-chart', 'ETH'))).text).toMatch(/Bar replay ended with the switch\./)
-  expect(String((await $.tool.call({ tool: READ_TOOL_NAME })).result ?? '')).not.toMatch(/Bar replay is on/)
+  expect((await $.command.run(typed('lab-chart', 'ETH'))).text).toMatch(/Practice \(Replay\) ended with the switch\./)
+  expect(String((await $.tool.call({ tool: READ_TOOL_NAME })).result ?? '')).not.toMatch(/Bar replay is on|Practice \(Replay\) is on/)
 })
 
 test('a candle still forming when history was read never joins later as closed, with its half-made values', async ($, on) => {

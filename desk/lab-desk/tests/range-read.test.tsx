@@ -40,7 +40,7 @@ function setup(on: On, opts: WorldOptions = {}) {
 }
 
 /** The report's DaviddTech+ range lines (there is one at most). */
-const rangeOf = (text: string) => text.split('\n').filter(l => l.startsWith('DaviddTech+ range'))
+const rangeOf = (text: string) => text.split('\n').filter(l => l.startsWith('DaviddTech+ forecast range'))
 const readText = async ($: Engine, candles = 1) => String((await $.tool.call({ tool: READ_TOOL_NAME, candles } as never)).result ?? '')
 
 test('chart_read says the DaviddTech+ range in the very words under the chart, and ends with its source', async ($, on) => {
@@ -57,7 +57,7 @@ test('chart_read says the DaviddTech+ range in the very words under the chart, a
   const lines = rangeOf(await readText($))
   expect(lines).toHaveLength(1)
   const line = lines[0] ?? ''
-  expect(line.startsWith('DaviddTech+ range on the chart (the shaded band right of the last candle, asked 2026-11-16 12:00 UTC): ')).toBe(true)
+  expect(line.startsWith('DaviddTech+ forecast range on the chart (the shaded band right of the last candle, asked 2026-11-16 12:00 UTC): ')).toBe(true)
   expect(line).toContain(` ${shownA} `)
   expect(line).toContain(` ${shownB}. These are the words under the chart: use them when you explain the band, and end with: `)
   expect(line.endsWith(SOURCE_LINE)).toBe(true)
@@ -95,7 +95,7 @@ test('a terminal-only session still hears the range (the terminal pane draws it)
   const text = await readText($)
   expect(text).not.toMatch(/Readings over the chart/)
   expect(rangeOf(text)).toHaveLength(1)
-  expect(rangeOf(text)[0]).toMatch(/^DaviddTech\+ range on the chart .+: 80% range /)
+  expect(rangeOf(text)[0]).toMatch(/^DaviddTech\+ forecast range on the chart .+: 80% range /)
 })
 
 test('a guest range waiting for its press: the pane\'s own note, and no range numbers', async ($, on) => {
@@ -105,9 +105,9 @@ test('a guest range waiting for its press: the pane\'s own note, and no range nu
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const note = (await term.find({ type: 'Text', text: /^Guest account/ }))?.text ?? ''
   await term.unmount()
-  expect(note).toBe('Guest account: the DaviddTech+ range uses 1 daily request (3 of 5 left today).')
+  expect(note).toBe('Guest account: the DaviddTech+ forecast range uses 1 daily request (3 of 5 left today).')
   const text = await readText($)
-  expect(rangeOf(text)).toEqual([`DaviddTech+ range: not drawn. The pane says: ${note}`])
+  expect(rangeOf(text)).toEqual([`DaviddTech+ forecast range: not drawn. The pane says: ${note}`])
   expect(text).not.toMatch(/80% range|Darker shade|50% range/)
   expect(text).not.toContain(SOURCE_LINE)
 })
@@ -117,11 +117,11 @@ test('a DaviddTech+ error: the pane\'s own note, and no range numbers', async ($
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const note = (await term.find({ type: 'Text', text: /^DaviddTech\+ has no range/ }))?.text ?? ''
+  const note = (await term.find({ type: 'Text', text: /^DaviddTech\+ has no forecast range/ }))?.text ?? ''
   await term.unmount()
-  expect(note).toBe('DaviddTech+ has no range for BTC/USD right now: Unknown symbol BTC/USD.')
+  expect(note).toBe('DaviddTech+ has no forecast range for BTC/USD right now: Unknown symbol BTC/USD.')
   const text = await readText($)
-  expect(rangeOf(text)).toEqual([`DaviddTech+ range: not drawn. The pane says: ${note}`])
+  expect(rangeOf(text)).toEqual([`DaviddTech+ forecast range: not drawn. The pane says: ${note}`])
   expect(text).not.toMatch(/80% range|Darker shade|50% range/)
 })
 
@@ -130,7 +130,7 @@ test('no DaviddTech+ connector: chart_read says none is drawn and how to add it'
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const text = await readText($)
-  expect(rangeOf(text)).toEqual([`DaviddTech+ range: not connected, so none is drawn. ${MISSING_LINES.join(' ')}`])
+  expect(rangeOf(text)).toEqual([`DaviddTech+ forecast range: not connected, so none is drawn. ${MISSING_LINES.join(' ')}`])
   expect(text).not.toMatch(/80% range/)
 })
 
@@ -149,9 +149,9 @@ test('in bar replay the range (made at today\'s price) is not said, as the pane 
   await $.command.run(typed('lab-chart', 'replay 40'))
   const text = await readText($)
   expect(text).toMatch(/Bar replay is on/)
-  expect(text).not.toMatch(/DaviddTech\+ range|80% range/)
+  expect(text).not.toMatch(/DaviddTech\+ (?:forecast )?range|80% range/)
   const step = String((await $.tool.call({ tool: CHART_TOOL_NAME, replay: 'next' })).result ?? '')
-  expect(step).not.toMatch(/DaviddTech\+ range|80% range/)
+  expect(step).not.toMatch(/DaviddTech\+ (?:forecast )?range|80% range/)
   await $.command.run(typed('lab-chart', 'replay off'))
   expect(rangeOf(await readText($))).toHaveLength(1)
 })

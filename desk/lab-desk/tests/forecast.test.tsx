@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { CONNECTOR_URL, fanAnchor, fanAt, fanCaption, fanFrom, fanRange, legendLine, MISSING_LINES, nextQuestion, serverCandidates, SERVERS, SOURCE_LINE, symbolFor, tierFrom } from '../hooks/forecast'
+import { CONNECTOR_URL, fanAnchor, fanAt, fanCaption, fanFrom, fanRange, legendLine, MISSING_LINES, MISSING_SHORT, nextQuestion, serverCandidates, SERVERS, SOURCE_LINE, symbolFor, tierFrom } from '../hooks/forecast'
 import { BRIEF_FIXTURE, NOW, PANE, engine, typed } from './fixtures'
 
 /** Within a millionth, relative. */
@@ -46,11 +46,12 @@ test('DaviddTech+ missing: the chart still draws and one line says how to add it
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: surface === 'terminal' ? 'Raster' : 'Svg' })).toBeDefined()
     if (surface === 'terminal') {
-      const hint = await ui.find({ type: 'Text', text: /^Add DaviddTech\+/ })
-      expect(hint?.text).toBe(MISSING_LINES[0])
+      // 1.5.5: the short hint with its link at every width (chart_read still gives Claude the full steps).
+      const hint = await ui.find({ type: 'Text', text: /^Add the forecast range/ })
+      expect(hint?.text).toBe(MISSING_SHORT[0])
       expect(hint?.props.wrap).toBe('wrap')
-      const url = await ui.find({ type: 'Text', text: CONNECTOR_URL })
-      expect(url?.props.wrap).toBe('wrap')
+      expect(await ui.find({ type: 'Text', text: CONNECTOR_URL })).toBeUndefined()
+      expect(MISSING_LINES[1]).toBe(CONNECTOR_URL)
     } else {
       // The desktop: one plain line and a link to the 2-minute setup.
       expect(await ui.find({ type: 'Text', text: /^Add the DaviddTech\+ forecast range/ })).toBeDefined()
@@ -110,8 +111,8 @@ test('a DaviddTech+ error is one dim line; forecast off asks nothing', async ($,
   mock.store(on)
   await $.command.run(typed('lab-chart', 'HYPE'))
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /^DaviddTech\+ has no range/ }))?.text).toBe(
-    'DaviddTech+ has no range for HYPE/USD right now: Unknown symbol HYPE/USD.',
+  expect((await ui.find({ type: 'Text', text: /^DaviddTech\+ has no forecast range/ }))?.text).toBe(
+    'DaviddTech+ has no forecast range for HYPE/USD right now: Unknown symbol HYPE/USD.',
   )
   await ui.unmount()
 })
@@ -123,7 +124,7 @@ test('forecast off: no MCP call at all', { options: { forecast: 'off' } }, async
   await $.command.run(typed('lab-chart', 'BTC'))
   expect(w.mcpCalls).toHaveLength(0)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /^80% range|^Add DaviddTech|has no range/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^80% range|^Add DaviddTech|has no (?:forecast )?range/ })).toBeUndefined()
   expect(w.usageCalls).toHaveLength(0)
   await ui.unmount()
 })
@@ -201,7 +202,7 @@ test('a guest is asked before the range spends a request', async ($, on) => {
   expect(w.usageCalls).toEqual(['claude_ai_DaviddTech_'])
   expect(w.mcpCalls).toHaveLength(0)                     // nothing spent yet
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /^Guest account/ }))?.text).toBe('Guest account: the DaviddTech+ range uses 1 daily request (2 of 3 left today).')
+  expect((await ui.find({ type: 'Text', text: /^Guest account/ }))?.text).toBe('Guest account: the DaviddTech+ forecast range uses 1 daily request (2 of 3 left today).')
   await ui.press({ key: 'range' })
   expect(w.mcpCalls).toHaveLength(1)
   expect(await ui.find({ type: 'Text', text: /^80% range/ })).toBeDefined()

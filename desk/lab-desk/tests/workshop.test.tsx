@@ -364,7 +364,7 @@ test('on noise: the card first (nothing counted), then the run says not passed, 
   expect(JSON.stringify(store.get('triesTotal'))).toBe(JSON.stringify((JSON.parse(tries) as unknown[])[1]))
   expect((JSON.parse(fileOf(files, '/data/lab-desk/workshop/bench.json')) as { since: number }[])[0]?.since).toBe(bench[0]?.since)
   // A desk reset keeps the bench (it lives in the data folder) and says so.
-  const reset = (await $.command.run(typed('lab-chart', 'reset'))).text ?? ''
+  const reset = (await $.command.run(typed('lab-chart', 'reset everything'))).text ?? ''
   expect(reset).toMatch(/ The Workshop bench \(1 rule\) and its try count stay, as they are yours/)
   expect(await call({ action: 'forget', name: 'dip' })).toMatch(/^Workshop: "dip" is off the bench\./)
   expect(await call({ action: 'check' })).toMatch(/^Workshop bench: empty\./)
@@ -417,7 +417,7 @@ test('the Workshop waits in bar replay, says so when Hyperliquid is down, and /l
   expect(w.fills.at(-1)).toMatch(/^Workshop this idea: SOL 4h: drops under the 200 EMA bounce\. Use chart_workshop: write the idea card first/)
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await $.command.run(typed('lab-chart', 'replay'))
-  expect(String((await $.tool.call({ tool: TOOL, action: 'card', name: 'x', rule: 'rsi < 30 hold 6', deep: false } as never)).result)).toMatch(/waits while bar replay is on/)
+  expect(String((await $.tool.call({ tool: TOOL, action: 'card', name: 'x', rule: 'rsi < 30 hold 6', deep: false } as never)).result)).toMatch(/waits while Practice \(Replay\) is on/)
 })
 
 test('Hyperliquid down: a plain line, nothing kept', async ($, on) => {

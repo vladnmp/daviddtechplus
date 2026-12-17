@@ -108,9 +108,9 @@ export function tierFrom(structured: unknown): Tier {
 
 /** The line a guest reads before the desk spends a request on the range. */
 export function guestNote(t: Tier): string {
-  if (t.left !== null && t.left <= 0) return 'Guest account: no requests left today, so no DaviddTech+ range. Market weather is still free.'
+  if (t.left !== null && t.left <= 0) return 'Guest account: no requests left today, so no DaviddTech+ forecast range. Market weather is still free.'
   const left = t.left !== null && t.limit !== null ? ` (${t.left} of ${t.limit} left today)` : ''
-  return `Guest account: the DaviddTech+ range uses 1 daily request${left}.`
+  return `Guest account: the DaviddTech+ forecast range uses 1 daily request${left}.`
 }
 
 /** The question the footer button puts in the prompt box; null where DaviddTech+ has no symbol for the coin. */

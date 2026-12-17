@@ -104,13 +104,17 @@ test('/lab opens the chart with a short welcome; /lab help lists what the desk d
   expect(text).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\./)
   // Short: a few lines, and one next step at the end.
   expect(text.split('\n').length).toBeLessThanOrEqual(8)
-  expect(text.split('\n').at(-1)).toMatch(/^Next: \/lab tour .+ \/lab help\.$/)
-  // The dim suggestion in the empty prompt box is the tour itself.
-  expect(nextSuggestion(text)).toBe('/lab tour')
+  // A new member is on the tour's first step (1.5.5): its ask is the one next step, and the prompt box's dim suggestion.
+  expect(text.split('\n').at(-1)).toBe('Next: ask Claude "explain this chart"')
+  expect(nextSuggestion(text)).toBe('explain this chart')
   expect(w.opens).toEqual(['lab-desk-chart'])
+  // /lab help is the short card (five groups); /lab help all has every command and its words.
   const help = (await $.command.run(typed('lab', 'help'))).text ?? ''
-  expect(help).toMatch(/\/lab-ind ema 50, rsi/)
+  expect(help).toMatch(/^Lab desk · ask in plain words, or type a command\. READ-ONLY\.\n/)
   expect(help.split('\n').filter(l => l.startsWith('Next:')).length).toBe(1)
+  const all = (await $.command.run(typed('lab', 'help all'))).text ?? ''
+  expect(all).toMatch(/\/lab-ind ema 50, rsi/)
+  expect(all.split('\n').filter(l => l.startsWith('Next:')).length).toBe(1)
 })
 
 test('preset chips under the chart add a set, light up, and take it off again', async ($, on) => {

@@ -1,14 +1,16 @@
-// /lab tour: six steps, each one's command put in the prompt box; running it (or one like it) moves the tour on.
+// /lab tour: three steps, Explain, Practice and Test, ending in the member's first honest test. One state for the
+// pane card, the typed tour and the member's AI; each step ticks on what the member did, not on a button press.
 
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { TOUR, TOUR_QUIZ, dropNext, nextSuggestion } from '../hooks/tour'
-import { NOW, engine, typed } from './fixtures'
+import { CHART_TOOL_NAME, READ_TOOL_NAME, warmSettled } from '../hooks/register'
+import { STARTER_ASK, TOUR, TOUR_QUIZ, dropNext, nextSuggestion, tourCardText, tourText } from '../hooks/tour'
+import { NOW, PANE, candlesFixture, engine, typed } from './fixtures'
 
-function memStore(on: On): Map<string, unknown> {
-  const m = new Map<string, unknown>()
+function memStore(on: On, start: Record<string, unknown> = {}): Map<string, unknown> {
+  const m = new Map<string, unknown>(Object.entries(start))
   on('store.get', (_, e) => ({ value: m.get(e.key) }))
   on('store.set', (_, e) => {
     m.set(e.key, e.value)
@@ -22,105 +24,123 @@ function memStore(on: On): Map<string, unknown> {
   return m
 }
 
-const banned = /\b(buy|sell|signals?|targets?|edge)\b/i
+const banned = /\b(buy|sell|signals?|targets?|edge|expected move)\b/i
+const ask = (text: string) => ({ text, origin: { kind: 'composer' }, wait: false }) as never
 
-test('the tour walks chart, set, fib, what RSI means, scan and replay, then hands Claude the quiz', async ($, on) => {
-  const w = engine(on)
+test('a new member: /lab opens BTC 1h on Tour 1 of 3; explain, practice and a real test each tick a step', { timeoutMs: 60_000 }, async ($, on) => {
+  engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
-  memStore(on)
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const store = memStore(on)
+  const context: string[][] = []
+  on('prompt.submit', (_, e) => (context.push([...(e.context ?? [])]), { text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const said: string[] = []
-  const start = (await $.command.run(typed('lab', 'tour'))).text ?? ''
-  said.push(start)
-  expect(start).toBe('Tour 1/6 · /lab-chart ETH 4h: a coin and timeframe; the chart beside the chat opens or changes. It is in the prompt box: press Enter. (/lab tour off stops the tour.)')
-  expect(w.fills.at(-1)).toBe('/lab-chart ETH 4h')
-  // Something off the tour leaves it where it is.
-  const off = (await $.command.run(typed('lab-ind', 'list'))).text ?? ''
-  expect(off).not.toMatch(/Tour \d/)
-  // Each step: run what is in the box (the person may change the coin), and the next one comes.
-  expect(TOUR.map(s => s.fill)).toEqual(['/lab-chart ETH 4h', '/lab-ind trend', '/lab-mark fib', '/lab-ind what rsi', '/lab-scan oversold', '/lab-chart replay'])
-  const runs = ['SOL 4h', 'trend', 'fib', 'what rsi', 'oversold', 'replay']
-  for (const [i, step] of TOUR.entries()) {
-    const [command, ...rest] = (i === 0 ? `/lab-chart ${runs[0]}` : step.fill).slice(1).split(' ')
-    const text = (await $.command.run(typed(command ?? '', i === 0 ? (runs[0] ?? '') : rest.join(' ')))).text ?? ''
-    said.push(text)
-    // One guide at a time: the tour says what comes next, so the reply keeps no "Next:" step of its own.
-    expect(text).not.toMatch(/Next: /)
-    if (i + 1 < TOUR.length) {
-      expect(text).toMatch(new RegExp(`\\n\\nTour ${i + 2}/6 · .+ It is in the prompt box: press Enter\\.$`))
-      expect(w.fills.at(-1)).toBe(TOUR[i + 1]?.fill)
-    } else {
-      expect(text).toMatch(/\n\nTour done\. Last one: ask Claude to quiz you on your practice chart\. It is in the prompt box: Enter sends it to Claude\. From now on you can also just ask Claude, e\.g\. "show ETH on 4 hours"\. Then the honest test: \/lab-test rsi < 30 exit rsi > 50 stop 4% take profit 10% on 4h deep\. Everything else: \/lab help\.$/)
-      expect(w.fills.at(-1)).toBe(TOUR_QUIZ)
-    }
-  }
-  // Each step in plain words; "just ask Claude" comes once, at the end (asking Claude never moves a step on).
-  expect(said[1]).toContain('\n\nTour 2/6 · /lab-ind trend: three averages, EMA 20, 50 and 200. After the tour, picking Trend under Show on chart in the pane paints the same three. It is in the prompt box: press Enter.')
-  expect(said[2]).toContain('\n\nTour 3/6 · /lab-mark fib: a Fibonacci retracement over the recent swing. It is in the prompt box: press Enter.')
-  expect(said[3]).toContain('\n\nTour 4/6 · /lab-ind what rsi: what RSI measures and how people read it, in plain words, with its value on your chart now. It is in the prompt box: press Enter.')
-  expect(said[4]).toMatch(/^RSI 14: .+\nHow people read it: .+\nWatch: .+\nSOL 4h now: [^\n]+\n\nTour 5\/6 · /)
-  expect(said[4]).toContain('\n\nTour 5/6 · /lab-scan oversold: checks your coins on the latest candle; oversold means RSI under 30. Join up to 4 with "and", e.g. oversold and uptrend. It is in the prompt box: press Enter.')
-  expect(said[5]).toMatch(/^Scan: oversold/)
-  // Done: commands no longer carry tour words.
-  expect((await $.command.run(typed('lab-chart', 'replay off'))).text).not.toMatch(/Tour/)
+  const welcome = (await $.command.run(typed('lab', ''))).text ?? ''
+  said.push(welcome)
+  expect(welcome).toBe('Lab desk is open: BTC 1 hour, live prices, read-only.\nTour 1 of 3: press Explain this chart, or ask for it here.\nNext: ask Claude "explain this chart"')
+  expect(store.get('tourStep')).toBe(1)
+  // Step 1: the member asks Claude about the chart; the chart and the next step ride along for Claude.
+  await $.prompt.submit(ask('explain this chart'))
+  expect(store.get('tourStep')).toBe(2)
+  expect(context.at(-1)?.[0]).toMatch(/^Lab desk chart on screen: BTC 1h, price [\d,]+ · Trend \w+, Mood \w+ \(RSI \d+\), Range .+\. chart_read has the numbers\.$/)
+  expect(context.at(-1)?.[1]).toBe('Tour: step 2 of 3 (Practice) is open for the member: press Practice and guess Higher or Lower for the next candle, then press Back to live. Their next step: /lab-chart practice.')
+  // Step 2: practice alone does not tick; one guess and back to live does.
+  const practice = (await $.command.run(typed('lab-chart', 'practice 20'))).text ?? ''
+  said.push(practice)
+  expect(practice).toMatch(/^Practice \(Replay\) from the /)
+  expect(store.get('tourStep')).toBe(2)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'guess-up' })
+  await pane.unmount()
+  const live = (await $.command.run(typed('lab-chart', 'practice off'))).text ?? ''
+  said.push(live)
+  // 1.5.5 (stream P): practice off says the score after a guess, as the pane's Back to live does.
+  expect(live).toBe(`Practice done: ${/Practice done: (\d) of 1 right/.exec(live)?.[1] ?? '?'} of 1 right. The chart is live again.\n\nTour 3 of 3: your first test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`)
+  expect(store.get('tourStep')).toBe(3)
+  // Step 3: the try line came before the test; a test that ran ends the tour, one try used.
+  await warmSettled()
+  const ran = (await $.command.run(typed('lab-test', 'rsi < 35 hold 24 stop 2% take profit 3%'))).text ?? ''
+  said.push(ran)
+  expect(ran).toMatch(/^Test: BTC 1h on Hyperliquid, long, enter when rsi < 35, exit after 24 candles, stop 2%, take profit 3%\./)
+  expect(ran).toMatch(/\(30 needed; 1 try on BTC 1h so far\)/)
+  expect(ran).toMatch(/\nTour done\. You ran your first test\.\nNext: /)
+  expect(store.get('tourStep')).toBe(0)
+  expect(store.get('lastVisit')).toEqual({ at: NOW, coin: 'BTC', tf: '1h', test: 'rsi < 35 hold 24 stop 2% take profit 3%', testOn: 'BTC 1h' })
+  // Done: replies carry no tour words, and /lab gives the return line instead of the welcome.
+  expect((await $.command.run(typed('lab-ind', 'ema 20'))).text).not.toMatch(/Tour/)
+  const back = (await $.command.run(typed('lab', ''))).text ?? ''
+  expect(back).not.toMatch(/Tour \d/)
+  expect(back).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\.\nOn the chart: EMA 20\.\nSince last time: last test BTC 1h: rsi < 35 hold 24 stop 2% take profit 3% \(1 try there so far\)\.\nNew in 1\.5\.5: /)
   for (const t of said) expect(t).not.toMatch(banned)
-  for (const t of said) expect(t).not.toMatch(/expected move/i)
 })
 
-test('a step that did not work keeps the tour where it is; a new tour starts live', async ($, on) => {
-  const w = engine(on)
-  mock.clock(on, { now: NOW })
-  memStore(on)
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.command.run(typed('lab-chart', 'BTC 1h'))
-  await $.command.run(typed('lab-chart', 'replay 20'))
-  const start = (await $.command.run(typed('lab', 'tour'))).text ?? ''
-  expect(start).toMatch(/^Tour 1\/6/)
-  // The tour turned replay off, so the scan step reads live candles later.
-  expect((await $.command.run(typed('lab-scan', 'rsi < 30'))).text).toMatch(/^Scan:/)
-  // A coin it does not know, with a chart already open: the tour waits on step 1.
-  const nope = (await $.command.run(typed('lab-chart', 'NOPEZZ 4h'))).text ?? ''
-  expect(nope).toMatch(/^No perp named NOPEZZ/)
-  expect(nope).not.toMatch(/Tour \d/)
-  expect(w.fills.at(-1)).toBe(TOUR[0]?.fill)
-  expect((await $.command.run(typed('lab-chart', 'BTC 1h'))).text ?? '').toMatch(/\n\nTour 2\/6 · /)
-  await $.command.run(typed('lab-ind', 'trend'))
-  await $.command.run(typed('lab-mark', 'fib'))
-  // An indicator it does not know: no card, so the tour waits on step 4 and the box keeps its command.
-  const bad = (await $.command.run(typed('lab-ind', 'what xyz'))).text ?? ''
-  expect(bad).not.toMatch(/Tour \d/)
-  expect(bad).not.toContain('How people read it:')
-  expect(w.fills.at(-1)).toBe(TOUR[3]?.fill)
-  // Your own formula is no longer the step: it paints, and the tour still waits.
-  const plot = (await $.command.run(typed('lab-ind', 'plot ta.mom(close, 10)'))).text ?? ''
-  expect(plot).not.toMatch(/Tour \d/)
-  expect(w.fills.at(-1)).toBe(TOUR[3]?.fill)
-  // Another indicator's card counts.
-  const good = (await $.command.run(typed('lab-ind', 'what macd'))).text ?? ''
-  expect(good).toMatch(/\nHow people read it: /)
-  expect(good).toMatch(/\n\nTour 5\/6 · \/lab-scan oversold/)
-  expect(good).not.toMatch(/Next: /)
-  expect(w.fills.at(-1)).toBe('/lab-scan oversold')
-  // A scan it cannot read starts with "Scan:" too, but says what to type: the tour waits on step 5.
-  const typo = (await $.command.run(typed('lab-scan', 'oversold and'))).text ?? ''
-  expect(typo).toMatch(/^Scan: say a condition on each side of "and"/)
-  expect(typo).not.toMatch(/Tour \d/)
-  expect(w.fills.at(-1)).toBe('/lab-scan oversold')
-  expect((await $.command.run(typed('lab-scan', 'oversold and uptrend'))).text ?? '').toMatch(/^Scan: [^\n]+\n[\s\S]*\n\nTour 6\/6 · /)
-})
-
-test('/lab tour off stops it, and the /lab menu offers it', async ($, on) => {
+test('any key a member kept before 1.5.5 counts as the tour done: no "Tour 1 of 3", and /lab tour still starts it', async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
-  memStore(on)
+  const store = memStore(on, { watch: ['BTC', 'ETH'] })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run(typed('lab', ''))).text).toMatch(/\/lab tour shows you around in 2 minutes/)
-  await $.command.run(typed('lab', 'tour'))
-  expect((await $.command.run(typed('lab', 'tour off'))).text).toBe('Tour off. /lab tour starts it again.')
+  expect(store.get('tourStep')).toBe(0)
+  const open = (await $.command.run(typed('lab', ''))).text ?? ''
+  expect(open).not.toMatch(/Tour \d/)
+  expect(open).toMatch(/\nMore: \/lab help · \/lab tour · \/lab new\n/)
+  // The tour is one typed word away, in practice too; it starts live, on BTC 1h. /lab guide is the same.
+  await $.command.run(typed('lab-chart', 'ETH 4h'))
+  await $.command.run(typed('lab-chart', 'practice 20'))
+  const tour = (await $.command.run(typed('lab', 'guide'))).text ?? ''
+  expect(tour).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\.\nTour 1 of 3: [^\n]*Explain this chart[^\n]*\.\nNext: ask Claude "explain this chart"$/)
+  expect(store.get('tourStep')).toBe(1)
+  // Off for good, and it says how to start it again.
+  expect((await $.command.run(typed('lab', 'tour off'))).text).toBe('Tour off. /lab tour starts it again.\nNext: /lab help')
+  expect(store.get('tourStep')).toBe(0)
   expect((await $.command.run(typed('lab-chart', 'ETH 1h'))).text).not.toMatch(/Tour/)
 })
 
-test('off the tour, the reply names its next step and the empty prompt box shows it dim', async ($, on) => {
+test('the terminal tour names the keys that exist there; the welcome\'s Next is an ask and step 3 names the full starter rule', () => {
+  expect(TOUR.map(s => s.title)).toEqual(['Explain', 'Practice', 'Test'])
+  expect(tourText(1)).toBe('Tour 1 of 3: press Explain this chart, or ask for it here.\nNext: ask Claude "explain this chart"')
+  expect(tourText(2, true)).toBe('Tour 2 of 3: press r for Practice (Replay), guess with u or d, then x for Back to live.\nNext: /lab-chart practice')
+  expect(tourText(3)).toBe(`Tour 3 of 3: your first test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`)
+  expect(STARTER_ASK).toBe('test going long on BTC 1h when RSI is under 35, hold 24 candles, stop 2%, take profit 3%')
+  // The card stream D draws: step 2 follows the practice, step 3 waits for the live chart.
+  expect(tourCardText(2, { isPractice: false, guesses: 0 })).toBe('Press Practice and guess: Higher or Lower? Then press Back to live.')
+  expect(tourCardText(2, { isPractice: true, guesses: 0 })).toBe('Guess Higher or Lower for the next candle.')
+  expect(tourCardText(2, { isPractice: true, guesses: 1 })).toBe('Press Back to live, or guess again.')
+  expect(tourCardText(3, { isPractice: true, guesses: 1 })).toBeNull()
+  expect(tourCardText(3, { isPractice: false, guesses: 1 })).toBe('Press Test an idea. Each different test is counted, so luck is judged fairly.')
+  for (const s of TOUR) for (const t of [s.card, s.typed, s.terminal, s.next]) expect(t).not.toMatch(banned)
+  // Every Next runs as typed or is an ask.
+  for (const s of TOUR) expect(s.next).toMatch(/^Next: (\/lab[a-z-]* [^<>]+|ask Claude "[^"]+")$/)
+  expect(TOUR_QUIZ).toMatch(/chart_read/)
+})
+
+test('the member\'s AI reads the step in chart_read and can start or skip the tour with the chart tool', async ($, on) => {
+  engine(on)
+  mock.clock(on, { now: NOW })
+  const store = memStore(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed('lab', 'tour'))
+  await settle()
+  // chart_read says the step for the member's AI and never moves it (fix 2b, owner decision: it is read-only); it
+  // writes nothing. The tour line sits before the candles' CSV, and the data line stays last.
+  const before = JSON.stringify([...store.entries()])
+  const read = String((await $.tool.call({ tool: READ_TOOL_NAME, candles: 1 })).result ?? '')
+  const rows = read.split('\n')
+  const csvAt = rows.findIndex(l => /^Last 1 candles?:$/.test(l))
+  expect(csvAt).toBeGreaterThan(0)
+  expect(rows[csvAt - 1]).toMatch(/^Tour: step 1 of 3 \(Explain\) is open for the member: press Explain this chart, or ask for it here\. Their next step: ask Claude "explain this chart"\.$/)
+  expect(rows.at(-1)).toMatch(/^Market data: /)
+  expect(JSON.stringify([...store.entries()])).toBe(before)
+  expect(store.get('tourStep')).toBe(1)
+  const skip = String((await $.tool.call({ tool: CHART_TOOL_NAME, tour: 'skip' } as never)).result ?? '')
+  expect(skip).toMatch(/^Tour off for good; \/lab tour starts it again\./)
+  expect(store.get('tourStep')).toBe(0)
+  const start = String((await $.tool.call({ tool: CHART_TOOL_NAME, tour: 'start' } as never)).result ?? '')
+  expect(start).toMatch(/^The tour is on\. Tour: step 1 of 3 \(Explain\) is open for the member: /)
+  expect(start).toMatch(/\nChart: BTC 1h, /)
+  expect(store.get('tourStep')).toBe(1)
+})
+
+test('off the tour, the reply names its next step and the empty prompt box shows it dim, at most 3 times', async ($, on) => {
   const suggested: string[] = []
   on('prompt.suggest', (_, e) => {
     suggested.push(e.text)
@@ -128,20 +148,32 @@ test('off the tour, the reply names its next step and the empty prompt box shows
   })
   engine(on)
   mock.clock(on, { now: NOW })
-  memStore(on)
+  const store = memStore(on, { guideDone: true })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
+  await settle()
   expect(suggested.at(-1)).toMatch(/^\/lab-watch/)
   await $.command.run(typed('lab-ind', 'what rsi'))
+  await settle()
   expect(suggested.at(-1)).toMatch(/^\/lab-ind rsi( 14)?$/)
-  await $.command.run(typed('lab-scan', 'close > 1'))
-  expect(suggested.at(-1)).toMatch(/^\/lab-chart [A-Z]+ 1h$/)
-  // In the tour the box holds the tour's own step instead.
-  const n = suggested.length
+  // The same tip shows 3 times at most (kept in the store), and one the member ran is retired.
+  for (let i = 0; i < 4; i++) {
+    await $.command.run(typed('lab-ind', 'what macd'))
+    await settle()
+  }
+  const macd = suggested.filter(s => /^\/lab-ind macd/.test(s)).length
+  expect(macd).toBe(3)
+  const tips = store.get('tips') as Record<string, number>
+  expect(Object.values(tips).every(n => n <= 3)).toBe(true)
+  // The tour puts its own step in the box: the welcome's ask.
   await $.command.run(typed('lab', 'tour'))
-  await $.command.run(typed('lab-chart', 'BTC 1h'))
-  expect(suggested.length).toBe(n)
+  await settle()
+  expect(suggested.at(-1)).toBe('explain this chart')
 })
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 50; i++) await Promise.resolve()
+}
 
 test('nextSuggestion reads the command or the question from a "Next:" line', () => {
   expect(nextSuggestion('Scan: x\nNext: /lab-chart SOL 4h opens it, or /lab-watch changes the coins scanned.')).toBe('/lab-chart SOL 4h')
@@ -189,14 +221,24 @@ test('dropNext cuts the reply\'s last "Next:" step and nothing else', () => {
   expect(dropNext('A. Next: /lab-ind lists values.\nB.\nNext: /lab-chart SOL 1h opens it.\n\n')).toBe('A. Next: /lab-ind lists values.\nB.')
 })
 
-test('/lab help lists your own formula in Pine and the honest test, as the tour\'s last line says', async ($, on) => {
+test('/lab help is five groups in under 80 characters a line; help all lists every command and every word', async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const help = (await $.command.run(typed('lab', 'help'))).text ?? ''
-  expect(help).toContain('· /lab-ind plot ta.ema(close, 20) - ta.ema(close, 50): your own indicator, a formula in Pine')
-  expect(help).toMatch(/· \/lab-test rsi < 30 exit rsi > 50 stop 4% take profit 10%: the honest test, .+ saved as one picture; add deep for years of history/)
-  expect(help.split('\n').filter(l => l.startsWith('Next:')).length).toBe(1)
+  const lines = help.split('\n')
+  expect(lines.filter(l => l !== '').length).toBeLessThanOrEqual(9)
+  for (const l of lines) expect(l.length).toBeLessThan(80)
+  for (const g of ['See', 'Watch', 'Look back', 'Test', 'Your trades']) expect(lines.some(l => l.startsWith(`${g} `))).toBe(true)
+  expect(lines.filter(l => l.startsWith('Next:'))).toEqual(['Next: /lab-chart BTC 1h'])
+  const all = (await $.command.run(typed('lab', 'help all'))).text ?? ''
+  expect(all.startsWith('Long list. Most people need /lab help.')).toBe(true)
+  expect(all).toContain('· /lab-ind plot ta.ema(close, 20) - ta.ema(close, 50): your own indicator, a formula in Pine')
+  expect(all).toContain('· /lab-test ... deep: on years of history')
+  for (const c of ['lab', 'lab-chart', 'lab-ind', 'lab-mark', 'lab-watch', 'lab-alert', 'lab-scan', 'lab-tv', 'lab-after', 'lab-like', 'lab-test', 'lab-swarm', 'lab-workshop', 'lab-fee', 'lab-trades', 'lab-second-look', 'lab-rules']) {
+    expect(all).toMatch(new RegExp(`(^|\\n)· /${c}[: ]`))
+  }
   expect(help).not.toMatch(banned)
+  expect(all).not.toMatch(banned)
 })

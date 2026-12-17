@@ -118,7 +118,7 @@ test('#1 in bar replay on a 1m chart, too few candles point to replay off (no sh
   await run($, 'lab-chart', 'BTC 1m')
   expect(await run($, 'lab-chart', 'replay')).toMatch(/UTC:/)
   const t = await run($, 'lab-after', 'rsi < 40')
-  expect(t).toMatch(/^History: BTC 1m has only \d+ closed candles so far, too few to ask \(50 needed\)\.\nNext: \/lab-chart replay off, then the same ask reads up to now\.$/)
+  expect(t).toMatch(/^History: BTC 1m has only \d+ closed candles so far, too few to ask \(50 needed\)\.\nNext: \/lab-chart practice off, then the same ask reads up to now\.$/)
   await settle($)
 })
 

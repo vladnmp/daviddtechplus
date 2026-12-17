@@ -455,12 +455,12 @@ test('store: step, anchor, byCandle, isResult and why survive addLayers and the 
 test('layersLine says "made on 1h, shown on 15m" only when the intervals differ', () => {
   const layers = testLayer([[38, 40]])
   const own = layersLine(layers, 'BTC', [])
-  expect(own).toBe('Layers: test (1 pin, trades as zones: entry, exit).')
+  expect(own).toBe('Layers: test (1 pin, trades as dashed lines: entry, exit).')
   expect(layersLine(layers, 'BTC', [], TF.h1)).toBe(own)
-  expect(layersLine(layers, 'BTC', [], TF.m15)).toBe('Layers: test (1 pin, trades as zones: entry, exit, made on 1h, shown on 15m).')
-  expect(layersLine(layers, 'BTC', [], TF.h4)).toBe('Layers: test (1 pin, trades as zones: entry, exit, made on 1h, shown on 4h).')
+  expect(layersLine(layers, 'BTC', [], TF.m15)).toBe('Layers: test (1 pin, trades as dashed lines: entry, exit, made on 1h, shown on 15m).')
+  expect(layersLine(layers, 'BTC', [], TF.h4)).toBe('Layers: test (1 pin, trades as dashed lines: entry, exit, made on 1h, shown on 4h).')
   // A 1.5.3 layer whose hold trade tells its interval says it too.
-  expect(layersLine(testLayer([[38, 40]], {}, {}), 'BTC', [], TF.m15)).toBe('Layers: test (1 pin, trades as zones: entry, exit, made on 1h, shown on 15m).')
+  expect(layersLine(testLayer([[38, 40]], {}, {}), 'BTC', [], TF.m15)).toBe('Layers: test (1 pin, trades as dashed lines: entry, exit, made on 1h, shown on 15m).')
   // A layer that does not know its interval, and Claude's own pins by time (moments): nothing added.
   expect(layersLine(testLayer([[38, 40]], tradeItems(h1, [[38, 40]], undefined, () => 'closed by the rule'), {}), 'BTC', [], TF.m15)).toBe(own)
   expect(layersLine(testLayer([[38, 40]], tradeItems(h1, [[38, 40]], undefined, () => 'closed by the rule'), { step: TF.h1 }), 'BTC', [], TF.m15)).toBe(own)

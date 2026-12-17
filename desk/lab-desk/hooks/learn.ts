@@ -42,7 +42,7 @@ export const LEARN: Readonly<Record<Kind, { reads: string; watch: string }>> = {
   },
   stochrsi: {
     reads: 'Where RSI sits in its own recent range, 0 to 100, so it moves fast. People watch %K crossing %D near 20 and 80.',
-    watch: 'It is noisy: many crossings on short intervals.',
+    watch: 'It is noisy: many crossings on short timeframes.',
   },
   stoch: {
     reads: 'Where the close sits between the recent high and low: above 80 near the top of the range, under 20 near the bottom.',

@@ -62,11 +62,14 @@ test('/lab-chart reset stops reading TradingView alerts and forgets the link, th
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-tv', `link ${hook}`))
   await $.command.run(typed('lab-trades', `0x${'cd'.repeat(20)}`))
-  expect((await $.command.run(typed('lab-chart', 'reset'))).text ?? '').toMatch(/^Desk reset: /)
+  expect((await $.command.run(typed('lab-chart', 'reset everything'))).text ?? '').toMatch(/^Desk reset: /)
   const before = w.fetches.filter(f => f.includes('/tv/')).length
   await clock.advance(5 * 61_000)
   expect(w.fetches.filter(f => f.includes('/tv/')).length).toBe(before)
   expect((await $.command.run(typed('lab-tv', ''))).text ?? '').toMatch(/^TradingView alerts: off\./)
   expect((await $.command.run(typed('lab-trades', ''))).text ?? '').toMatch(/^Your trades on the chart: \/lab-trades 0x…/)
-  expect([...store.keys()]).toEqual([])
+  // Only the count of dim tips shown since (1.5.5) and, once the desk is used again after the wipe, the tour's first
+  // step for the next session (fix 2b: a reset member is a new member whatever is typed after); none of what was forgotten.
+  expect([...store.keys()].filter(k => k !== 'tips' && k !== 'tourStep')).toEqual([])
+  expect(store.get('tourStep')).toBe(1)
 })

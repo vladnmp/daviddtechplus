@@ -90,7 +90,7 @@ test('/lab-scan checks the chart coin and the watchlist and names the matches', 
   expect(r).toMatch(/^Scan: close > ta\.ema\(close, 20\) on 4h/)
   // In bar replay the scan waits: live candles would give it away.
   await $.command.run(typed('lab-chart', 'replay 10'))
-  expect((await $.command.run(typed('lab-scan', 'rsi < 30'))).text).toMatch(/^The scan waits while bar replay is on/)
+  expect((await $.command.run(typed('lab-scan', 'rsi < 30'))).text).toMatch(/^The scan waits while Practice \(Replay\) is on/)
   expect(text + r).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
 })
 

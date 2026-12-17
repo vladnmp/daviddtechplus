@@ -46,7 +46,7 @@ test('Hyperliquid funding is kept on the PC: a later session reads only the hour
   expect(saved.from).toBe(NOW - 1000 * H)
   expect((saved.rows.at(-1) as [number, number])[0]).toBeGreaterThan(last)
   // /lab-chart reset empties the file and forgets the session's copy, so the next read starts over and never writes the old rows back.
-  expect((await $.command.run(typed('lab-chart', 'reset'))).text ?? '').toMatch(/^Desk reset: .*1 deep history file emptied/)
+  expect((await $.command.run(typed('lab-chart', 'reset everything'))).text ?? '').toMatch(/^Desk reset: .*1 deep history file emptied/)
   expect(m.get('/data/lab-desk/deep/HL_BTC_funding.json')).toBe('')
   await $.command.run(typed('lab-after', 'funding < 0'))
   expect(starts.length).toBe(2)

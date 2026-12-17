@@ -97,7 +97,7 @@ test('/lab-mark draws, lists and clears on the open chart, and the marks come ba
   const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
   expect(svg).toContain('>resistance<')
   await pane.unmount()
-  expect((await $.command.run(typed('lab-mark', 'clear'))).text).toBe('Marks cleared on BTC.')
+  expect((await $.command.run(typed('lab-mark', 'clear'))).text).toBe('Marks cleared on BTC.\nNext: /lab-mark undo brings them back.')
   expect(store.get('marks')).toEqual([])
 })
 

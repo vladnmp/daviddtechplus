@@ -136,7 +136,7 @@ test('#4 in bar replay a test, across, history question or swarm on another coin
   const started = await run($, 'lab-chart', 'replay')
   const at = /it is (\d{4}-\d\d-\d\d \d\d:\d\d) UTC:/.exec(started)?.[1] ?? 'none'
   expect(at).not.toBe('none')
-  const line = `Bar replay is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart replay off, then the same ask reads up to now.`
+  const line = `Practice (Replay) is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart practice off, then the same ask reads up to now.`
   const once = (t: string) => {
     expect(t).toContain(line)
     expect(t.split('Next: ').length).toBe(2)
@@ -152,11 +152,11 @@ test('#4 in bar replay a test, across, history question or swarm on another coin
   once(await call($, HISTORY_TOOL_NAME, { mode: 'like', coin: 'BTC', interval: '4h' }))
   once(await call($, SWARM_TOOL_NAME, { coin: 'gold', interval: '1h', rules: ['rsi < 30 hold 6', 'rsi > 70 hold 6 short', 'close > ema 50 hold 12'] }))
   // The replay chart's own coin and interval: as before, no such line.
-  expect(await run($, 'lab-test', 'rsi < 35 hold 12')).not.toContain('Bar replay is on')
-  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', when: 'rsi < 40' })).not.toContain('Bar replay is on')
+  expect(await run($, 'lab-test', 'rsi < 35 hold 12')).not.toContain('Practice (Replay) is on')
+  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', when: 'rsi < 40' })).not.toContain('Practice (Replay) is on')
   // Back to live: the same ask reads up to now.
   await run($, 'lab-chart', 'replay off')
-  expect(await run($, 'lab-test', 'gold rsi < 35 hold 12 on 1h')).not.toContain('Bar replay is on')
+  expect(await run($, 'lab-test', 'gold rsi < 35 hold 12 on 1h')).not.toContain('Practice (Replay) is on')
   await settle($)
 })
 
@@ -169,7 +169,7 @@ test('#4 in bar replay, too few candles elsewhere: the replay line in place of "
   await run($, 'lab-chart', 'ETH 4h')
   const started = await run($, 'lab-chart', 'replay')
   const at = /it is (\d{4}-\d\d-\d\d \d\d:\d\d) UTC:/.exec(started)?.[1] ?? 'none'
-  const line = `Bar replay is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart replay off, then the same ask reads up to now.`
+  const line = `Practice (Replay) is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart practice off, then the same ask reads up to now.`
   const once = (t: string, head: RegExp) => {
     expect(t).toMatch(head)
     expect(t).toContain(line)
@@ -188,9 +188,9 @@ test('#4 a market chart in bar replay: a test on that market and interval is the
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await run($, 'lab-chart', 'gold 1h')
-  expect(await run($, 'lab-chart', 'replay')).toMatch(/^Bar replay from/)
-  expect(await run($, 'lab-test', 'rsi < 35 hold 12')).not.toContain('Bar replay is on')
-  expect(await run($, 'lab-test', 'rsi < 35 hold 12 on 4h')).toContain('Bar replay is on (Gold 1h), so this reads only up to ')
+  expect(await run($, 'lab-chart', 'replay')).toMatch(/^Practice \(Replay\) from/)
+  expect(await run($, 'lab-test', 'rsi < 35 hold 12')).not.toContain('Practice (Replay) is on')
+  expect(await run($, 'lab-test', 'rsi < 35 hold 12 on 4h')).toContain('Practice (Replay) is on (Gold 1h), so this reads only up to ')
   await settle($)
 })
 

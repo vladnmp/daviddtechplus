@@ -36,7 +36,7 @@ test('/lab-chart replay hides the later candles, Next walks forward, the end goe
   expect((await $.command.run(typed('lab-chart', 'replay'))).text).toMatch(/^Open a chart first/)
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const start = (await $.command.run(typed('lab-chart', 'replay 10'))).text ?? ''
-  expect(start).toMatch(/^Bar replay from the 2026-11-16 01:00 candle; it is 2026-11-16 02:00 UTC: 10 later candles hidden\./)
+  expect(start).toMatch(/^Practice \(Replay\) from the 2026-11-16 01:00 candle; it is 2026-11-16 02:00 UTC: 10 later candles hidden\./)
 
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const askAt = async () => (await pane.find({ type: 'Text', text: /^It is .+ Will / }))?.text
@@ -52,17 +52,17 @@ test('/lab-chart replay hides the later candles, Next walks forward, the end goe
   expect(await askAt()).not.toBe(ask0)
   await pane.unmount()
 
-  expect((await $.command.run(typed('lab-chart', 'next 3'))).text).toMatch(/^Replay: it is .+ UTC, close [\d,.]+; 6 candles still hidden\.$/)
-  expect((await $.command.run(typed('lab-chart', 'next 50'))).text).toBe('Replay reached the live candle; the chart is live again.')
+  expect((await $.command.run(typed('lab-chart', 'next 3'))).text).toMatch(/^Practice \(Replay\): it is .+ UTC, close [\d,.]+; 6 candles still hidden\.$/)
+  expect((await $.command.run(typed('lab-chart', 'next 50'))).text).toBe('Practice (Replay) reached the live candle; the chart is live again.')
   const live = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await live.find({ type: 'Text', text: /^REPLAY/ })).toBeFalsy()
   expect(await live.find({ type: 'Button', key: 'replay' })).toBeTruthy()
   await live.press({ key: 'replay' })
   expect((await live.find({ type: 'Text', text: /^REPLAY/ }))?.text).toMatch(/candles hidden/)
   await live.unmount()
-  expect((await $.command.run(typed('lab-chart', 'replay off'))).text).toBe('Replay off: the chart is live again.')
-  expect((await $.command.run(typed('lab-chart', 'replay 2026-11-15 18:00'))).text).toMatch(/^Bar replay from the 2026-11-15 18:00 candle; it is 2026-11-15 19:00 UTC: 17 later candles hidden/)
-  expect((await $.command.run(typed('lab-chart', 'replay someday'))).text).toMatch(/^Replay from where\?/)
+  expect((await $.command.run(typed('lab-chart', 'replay off'))).text).toBe('Practice (Replay) off: the chart is live again.')
+  expect((await $.command.run(typed('lab-chart', 'replay 2026-11-15 18:00'))).text).toMatch(/^Practice \(Replay\) from the 2026-11-15 18:00 candle; it is 2026-11-15 19:00 UTC: 17 later candles hidden/)
+  expect((await $.command.run(typed('lab-chart', 'replay someday'))).text).toMatch(/^Practice \(Replay\) from where\? \/lab-chart practice /)
 })
 
 test("Claude's reads stop at the replay point and say not to tell", async ($, on) => {
@@ -72,7 +72,7 @@ test("Claude's reads stop at the replay point and say not to tell", async ($, on
   on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = String((await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'BTC', add: ['rsi'], replay: '12' })).result ?? '')
-  expect(r).toMatch(/Bar replay from the .+ candle; it is .+ UTC: 12 later candles hidden/)
+  expect(r).toMatch(/Practice \(Replay\) from the .+ candle; it is .+ UTC: 12 later candles hidden/)
   expect(r).toMatch(/Bar replay is on: it is .+ UTC on the chart \(the last shown candle opened .+, close [\d,.]+\): the person is practising/)
   expect(r).not.toMatch(/Price 97,123/)
   const read = String((await $.tool.call({ tool: READ_TOOL_NAME, candles: 5 })).result ?? '')
@@ -83,7 +83,7 @@ test("Claude's reads stop at the replay point and say not to tell", async ($, on
   const step = String((await $.tool.call({ tool: CHART_TOOL_NAME, replay: 'next 2' })).result ?? '')
   expect(step).toMatch(/10 candles still hidden/)
   const off = String((await $.tool.call({ tool: CHART_TOOL_NAME, replay: 'off' })).result ?? '')
-  expect(off).toMatch(/Replay off/)
+  expect(off).toMatch(/Practice \(Replay\) off/)
   expect(off).toMatch(/Price 97,123/)
   expect(r + step).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
 })

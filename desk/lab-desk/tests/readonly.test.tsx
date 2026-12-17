@@ -83,10 +83,16 @@ test('/lab-chart reset closes the pane, turns the watchlist off and wipes every 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await $.command.run(typed('lab-watch', 'BTC ETH'))
-  expect([...store.keys()].sort()).toEqual(['forecast:BTC:5', 'watch'])
+  // 1.5.5 keeps the tour's step and how often each dim tip showed.
+  expect([...store.keys()].sort()).toEqual(['forecast:BTC:5', 'tips', 'tourStep', 'watch'])
 
-  const answer = await $.command.run(typed('lab-chart', 'reset'))
-  expect(answer.text).toBe('Desk reset: chart closed, watchlist off, 2 saved items wiped. The desk keeps nothing now.\nNext: /lab-chart BTC 1h opens a fresh chart.')
+  // Reset asks first, naming what goes and what stays; nothing is wiped until "reset everything".
+  const ask = (await $.command.run(typed('lab-chart', 'reset'))).text ?? ''
+  expect(ask).toMatch(/^Reset clears nothing yet\. Reset everything:\n/)
+  expect(ask).toMatch(/\nNext: \/lab-chart reset everything does it\.$/)
+  expect([...store.keys()].sort()).toEqual(['forecast:BTC:5', 'tips', 'tourStep', 'watch'])
+  const answer = await $.command.run(typed('lab-chart', 'reset everything'))
+  expect(answer.text).toBe('Desk reset: chart closed, watchlist off, 4 saved items wiped. The desk keeps nothing now.\nNext: /lab-chart BTC 1h opens a fresh chart.')
   expect(store.size).toBe(0)
   expect(w.closes).toContain('lab-desk-chart')
   expect(w.statuses.at(-1)).toBeUndefined()

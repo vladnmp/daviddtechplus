@@ -2,6 +2,7 @@
 // wallet read straight from Hyperliquid (the address never goes to DaviddTech).
 
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
@@ -212,4 +213,42 @@ test('a wallet with more than 2000 fills: a fill at the same moment as the 2000t
   // 1000 on BTC and the ETH trip that closed at the 2000th fill's moment.
   expect(text).toMatch(/^Trades of 0xcdcd…cdcd over the last 90 days: 1001 finished round trips \(/)
   expect(text).toMatch(/Median time in a trade 1 minute\./)
+})
+
+// 1.5.5 (stream P): chart_alerts on and link are /lab-tv on and /lab-tv link: the same words, the same one link ask,
+// the same feed kept.
+const tvSaid: Record<string, string> = {}
+async function tvDesk($: Engine, on: On) {
+  const w = engine(on, {
+    tools: ['mcp__daviddtech-plus__analyze_asset'],
+    mcpTool: (_, tool) => (tool === 'tv_alerts' ? LINK : null),
+    feed: url => ({ status: 200, body: { ok: true, alerts: url.includes('?after=') ? [] : feedAlerts() } }),
+    candles: () => candlesFixture(400),
+  })
+  mock.clock(on, { now: NOW })
+  const store = memStore(on)
+  quiet(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  return { w, store }
+}
+
+test('typed: /lab-tv on, then /lab-tv link', async ($, on) => {
+  const { w, store } = await tvDesk($, on)
+  tvSaid.on = (await $.command.run(typed('lab-tv', 'on'))).text ?? ''
+  tvSaid.asks = JSON.stringify(w.mcpCalls.filter(c => c.tool === 'tv_alerts'))
+  tvSaid.feed = String(store.get('tvFeed'))
+  await $.command.run(typed('lab-tv', 'off'))
+  tvSaid.link = (await $.command.run(typed('lab-tv', `link ${HOOK}`))).text ?? ''
+  expect(tvSaid.on).toMatch(/^TradingView alerts on: /)
+})
+
+test('chart_alerts on and link say and keep what /lab-tv on and /lab-tv link do', async ($, on) => {
+  const { w, store } = await tvDesk($, on)
+  const said = async (fields: Record<string, unknown>) => String((await $.tool.call({ tool: ALERTS_TOOL_NAME, ...fields } as never)).result ?? '')
+  expect(await said({ action: 'on' })).toBe(tvSaid.on)
+  expect(JSON.stringify(w.mcpCalls.filter(c => c.tool === 'tv_alerts'))).toBe(tvSaid.asks)
+  expect(String(store.get('tvFeed'))).toBe(tvSaid.feed)
+  await said({ action: 'off' })
+  expect(await said({ action: 'on', link: HOOK })).toBe(tvSaid.link)
+  expect(store.get('tvFeed')).toBe(`${HOOK}/recent`)
 })

@@ -76,7 +76,7 @@ test('terminal: the wait holds the chart\'s rows; a busy Hyperliquid says so in 
   await ui.unmount()
 })
 
-test('desktop: the wait is a blank frame filling the chart\'s room, with the words and Try again over it', async ($, on) => {
+test('desktop: the wait is the chart\'s own skeleton filling its room, its words centred in it, and Try again over it', async ($, on) => {
   let status: number | undefined
   engine(on, { candleStatus: (_, iv) => (iv === '4h' ? status : undefined) })
   const clock = mock.clock(on, { now: NOW })
@@ -86,6 +86,7 @@ test('desktop: the wait is a blank frame filling the chart\'s room, with the wor
   let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const height = Number((await ui.find({ type: 'Svg' }))?.props?.height)
   expect(height).toBeGreaterThan(200)
+  const chartW = /viewBox="0 0 ([\d.]+) /.exec(String((await ui.find({ type: 'Svg' }))?.props?.source))?.[1]
   await ui.unmount()
   status = 429
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -100,9 +101,14 @@ test('desktop: the wait is a blank frame filling the chart\'s room, with the wor
   const wait = await ui.find({ type: 'Svg' })
   const waitH = Number(wait?.props?.height)
   expect(waitH).toBeGreaterThanOrEqual(height)
-  expect(String(wait?.props?.source)).toBe(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 ${waitH}"></svg>`)
+  // 1.5.5: the picture's skeleton (skeletonSvg): the chart's frame and grid, as wide and tall, with the words drawn in
+  // it, said once (no line of words laid over it).
+  const source = String(wait?.props?.source)
+  expect(source).toStartWith(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${chartW} ${waitH}" width="100%" height="100%"`)
+  expect(source).toContain('<path d="M0 ')
+  expect(source.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).toBe('Hyperliquid is busy. The chart tries again in 60 s.')
   expect(wait?.props?.alt).toBe('Hyperliquid is busy. The chart tries again in 60 s.')
-  expect((await ui.find({ type: 'Text', text: /Hyperliquid/ }))?.text).toBe('Hyperliquid is busy. The chart tries again in 60 s.')
+  expect(await ui.find({ type: 'Text', text: /Hyperliquid is busy/ })).toBeUndefined()
   expect(await ui.find({ key: 'retry' })).toBeDefined()
   status = undefined
   await ui.press({ key: 'retry' })

@@ -126,7 +126,7 @@ test('#4 test across with a word or a name no read knows: the too-few and the de
   await run($, 'lab-chart', 'BTC 4h')
   for (const tail of ['', ' now', ' for now']) {
     const t = await run($, 'lab-test', `rsi < 30 hold 5 across gold nvda${tail}`)
-    expect(t).toMatch(/^Next: a shorter interval has more candles: \/lab-test rsi < 30 hold 5 across gold nvda on 1h\.$/m)
+    expect(t).toMatch(/^Next: a shorter timeframe has more candles: \/lab-test rsi < 30 hold 5 across gold nvda on 1h\.$/m)
     expect(t).not.toMatch(/BTC ETH SOL/)
   }
   for (const tail of ['', ' now', ' for now']) {
@@ -135,7 +135,7 @@ test('#4 test across with a word or a name no read knows: the too-few and the de
     expect(t).not.toMatch(/BTC ETH SOL|Binance public API/)
   }
   // "coin" in a plain list is the market: the Next line says COIN, never "market" from the markets wording.
-  expect(await run($, 'lab-test', 'rsi < 30 hold 5 across coin mstr hood')).toMatch(/^Next: a shorter interval has more candles: \/lab-test rsi < 30 hold 5 across COIN mstr hood on 1h\.$/m)
+  expect(await run($, 'lab-test', 'rsi < 30 hold 5 across coin mstr hood')).toMatch(/^Next: a shorter timeframe has more candles: \/lab-test rsi < 30 hold 5 across COIN mstr hood on 1h\.$/m)
   expect(ledgerKeys(store)).toEqual([])
   await settle($)
 })

@@ -15,6 +15,7 @@ import {
   WORKSHOP_COMMAND,
   WORKSHOP_TOOL,
 } from '../hooks/register'
+import { pythonScript } from '../hooks/export'
 import { TOUR_QUIZ } from '../hooks/tour'
 import { NOW, engine, typed } from './fixtures'
 
@@ -43,19 +44,26 @@ test('five tools load by name and four stay in front, with every field they had'
   expect(specs.filter(s => s.isDeferred === false).map(s => s.name).sort()).toEqual(['chart', 'chart_history', 'chart_read', 'chart_test'])
   const keys = Object.fromEntries(specs.map(s => [s.name, Object.keys(s.inputSchema.properties).join(',')]))
   expect(keys).toEqual({
-    chart: 'coin,interval,add,remove,clear,marks,clear_marks,remove_alerts,clear_alerts,layout,save_layout,compare,replay,save,layers,remove_layers,clear_layers,alerts',
-    chart_read: 'candles,scan,export',
+    // 1.5.5: tour, view and undo on the chart tool, trades and watchlist on chart_read (what /lab tour, the chart bar's Now,
+    // undo, the Test trades picker and /lab-scan now do, for the member's AI). Stream P: every other pane button, picker,
+    // key, command and setting as a field (trade, guess, readout, show_range, refresh, watchlist, fees, rules, settings,
+    // close, reset, forget_layout; learn on chart_read; on, off, clear and link on chart_alerts; keep on chart_trades).
+    chart: 'coin,interval,add,remove,clear,marks,clear_marks,remove_alerts,clear_alerts,layout,forget_layout,save_layout,compare,replay,save,layers,remove_layers,clear_layers,tour,view,trade,guess,undo,readout,show_range,refresh,watchlist,fees,rules,settings,close,reset,alerts',
+    chart_read: 'candles,scan,export,trades,watchlist,learn,new',
     chart_history: 'mode,when,coin,interval,ahead,window,file,mark,deep',
     chart_test: 'enter,exit,hold,side,fee,stop,take,coin,coins,interval,mark,deep,file',
     chart_swarm: 'rules,coin,interval,deep,fee,mark,file',
     chart_second_look: 'idea,coin,side',
-    chart_alerts: 'action,name,count',
-    chart_trades: 'wallet,position,days,review',
+    chart_alerts: 'action,link,name,count',
+    chart_trades: 'wallet,position,days,keep,review',
     chart_workshop: 'action,name,rule,idea,source,left_out,coin,interval,deep',
   })
   // The chart tool names the five, so an AI on an engine without listing lines still finds them.
   const chart = specs.find(s => s.name === 'chart')
-  expect(chart?.description).toContain('More desk tools load by name: chart_swarm, chart_workshop, chart_second_look, chart_alerts, chart_trades.')
+  // 1.5.5: each with a few words on what it does, and chart_alerts set apart from this tool's own alerts field.
+  const pointer = /More desk tools load by name: .+$/.exec(chart?.description ?? '')?.[0] ?? ''
+  expect(pointer).toMatch(/^More desk tools load by name: chart_swarm \(.+\), chart_workshop \(.+\), chart_second_look \(.+\), chart_alerts \(.+\), chart_trades \(.+\)\.$/)
+  expect(pointer).toMatch(/chart_alerts \(their TradingView alerts[^)]*price and condition alerts are the alerts field here\)/)
 })
 
 test('each tool that loads by name has one plain line on when, and a search hint, within the limits', () => {
@@ -75,14 +83,38 @@ test('each tool that loads by name has one plain line on when, and a search hint
   expect(TRADES_TOOL.whenToUse).toMatch(/open position/)
 })
 
-test('the always-loaded tool words stay under 17 KB, the listing lines counted', async ($, on) => {
+test('the always-loaded tool words stay under 20 KB, the listing lines counted', async ($, on) => {
   const specs = await registered($, on)
   const when = new Map<string, string>(DEFERRED.map(t => [t.name, t.whenToUse]))
   let total = 0
   for (const s of specs) {
     total += s.isDeferred === true ? bytes(`mcp__lab-desk__${s.name}: ${when.get(s.name) ?? ''}\n`) : bytes(JSON.stringify({ name: s.name, description: s.description, input_schema: s.inputSchema }))
   }
-  expect(total).toBeLessThan(17_000)
+  // 1.5.5 raised it from 17 KB: the tour, view, undo, trades and watchlist fields and the pointer line's few words a
+  // tool, about 1 KB in all (17,787 bytes measured; 1.5.4's 16,812 had 188 to spare). Titles are not counted here.
+  // Stream P raised it to 20 KB: every pane button, picker, key, command and setting as a field (trade, guess, readout,
+  // show_range, refresh, watchlist, fees, rules, settings, close, reset, forget_layout and learn on the two tools in
+  // front) and the chart tool's one sentence that says so: about 2 KB (19,877 bytes measured), each field one short line.
+  expect(total).toBeLessThan(20_000)
+})
+
+test('a hint for the AI only: the test\'s trades file can become a full QuantStats report or meet plain statsforecast baselines', async ($, on) => {
+  const specs = await registered($, on)
+  const words = specs.find(s => s.name === 'chart_test')?.description ?? ''
+  const tool = 'Its trades go to lab-charts/<coin>_<tf>_test_<time>_trades.csv, ready for a full QuantStats report or a check against plain statsforecast baselines.'
+  const py = "# A Lab test's trades are in lab-charts/<coin>_<tf>_test_<time>_trades.csv: QuantStats makes a full report of them, statsforecast plain baselines to compare."
+  expect(words).toContain(tool)
+  // In the Python export's header, a comment line after the first, the file's own name still filled in.
+  const script = pythonScript(['ema20'], 'BTC', '1h')
+  expect(script.split('\n')[0]).toBe('# Lab desk indicators: the same math as the chart (TradingView ta.* conventions).')
+  expect(script.split('\n')).toContain(py)
+  expect(script).toContain('Run: python lab_btc_1h.py')
+  // A hint, never steps: one library named for the report, nothing to install or run, no member words.
+  for (const hint of [tool, py]) {
+    expect(hint).not.toMatch(BANNED)
+    expect(hint).not.toMatch(/pip install|import |step|first,|then /i)
+    expect(hint.match(/QuantStats/g)).toHaveLength(1)
+  }
 })
 
 test('the slash commands that hand over to a tool that loads by name say its name', async ($, on) => {

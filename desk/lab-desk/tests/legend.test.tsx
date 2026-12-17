@@ -11,7 +11,7 @@ import { PALETTES } from '../hooks/draw'
 import { compute, specsOf } from '../hooks/indicators'
 import { addLayers, layerMarks } from '../hooks/layers'
 import { CHART_TOOL_NAME, TEST_TOOL_NAME } from '../hooks/register'
-import { autoPitch, deskSvg, viewCount } from '../hooks/svg'
+import { autoPitch, deskSvg, showPickerLabel, viewCount } from '../hooks/svg'
 import { NOW, PANE, TF, candlesFixture, engine, timeframes, tradeItems, typed } from './fixtures'
 
 const HOUR = 3_600_000
@@ -245,7 +245,7 @@ test('two layers of one colour: only the one with a pin on the candles shown is 
   expect(replayed).toContain('<svg')
   expect(count(replayed, 'Look-alikes')).toBe(0)
   expect(count(replayed, 'my look')).toBe(0)
-  expect(String((await $.tool.call({ tool: CHART_TOOL_NAME, replay: 'off' })).result ?? '')).toMatch(/Replay off/)
+  expect(String((await $.tool.call({ tool: CHART_TOOL_NAME, replay: 'off' })).result ?? '')).toMatch(/Practice \(Replay\) off/)
 })
 
 test('a short, crowded chart leaves out the names that would sit on the candles', () => {
@@ -380,5 +380,25 @@ test('end to end: after a 1h test the legend says "1h" on 15m and 4h, the hover 
     expect([iv, /Trade \d+ (on 1h · |· 1h candle of \d+ [A-Z][a-z]{2} \d\d:00)/.test(svg)]).toEqual([iv, true])
   }
   const m1svg = await legendOn('1m')
-  expect(entriesOf(m1svg)).toEqual(['Past test trades · 1h · older than these candles'])
+  // The test's list is at hand, so the legend also says where its trades are reached (checkpoint 2a, fix 2).
+  expect(entriesOf(m1svg)).toEqual(['Past test trades · 1h · older than these candles, pick one in Trades'])
+})
+
+test('1.5.5: plain candles say how to add lines, in the picker button\'s own words; anything on the chart replaces them', () => {
+  const plain = (width: number, extra: Record<string, unknown> = {}) => deskSvg({ candles, cursor: 0, fan: null, bare: true, fluid: true, width, pitch: autoPitch(width), ...extra }, '1h', 'BTC', null)
+  const def = (svg: string) => svg.slice(svg.indexOf('<g class="def">')).replace(/<[^>]+>/g, '')
+  for (const width of [400, 720, 1100]) {
+    const svg = plain(width)
+    expect(svg).toContain(`Plain candles. Add lines with ${showPickerLabel(width)}.`)
+    // Muted words, no swatch: it names nothing on the chart.
+    expect(svg).toMatch(/<text class="t"[^>]*>Plain candles\./)
+  }
+  expect(showPickerLabel(400)).toBe('Show')
+  expect(showPickerLabel(1100)).toBe('Show on chart')
+  // A line, or pins, take its place.
+  expect(def(plain(1100, { studies: trend }))).not.toContain('Plain candles')
+  expect(plain(1100, { studies: trend })).not.toContain('Plain candles')
+  expect(plain(1100, { marks: pinMarks([{ name: 'test', color: '#8bc34a', at: [5] }]) })).not.toContain('Plain candles')
+  // Not on a chart that is not bare (the terminal's, the saved file's).
+  expect(deskSvg({ candles, cursor: 0, fan: null, width: 1100 }, '1h', 'BTC', null)).not.toContain('Plain candles')
 })

@@ -1,52 +1,99 @@
-// "/lab tour": a short guided try-out. Each step says what the next command does and puts it in the prompt box;
-// running it (or one like it) moves the tour on. Pure: no `$`.
+// The tour: three steps, Explain, Practice and Test, ending in the member's first honest test. One state for the pane
+// card, the typed tour and the member's AI (kept in register.tsx, outside the Pane hook); here only its words. Pure: no `$`.
+
+/** What ticks a step: the chart explained, practice left for the live chart after a guess, a test that ran. */
+export type TourKey = 'explain' | 'live' | 'test'
 
 export type TourStep = {
-  /** What goes in the prompt box. */
-  fill: string
-  /** One line on what it does. */
-  say: string
-  /** Whether the person's command counts as this step (they may pick another coin or formula). */
-  done: (command: string, args: string) => boolean
+  key: TourKey
+  /** The step's name on the card: "Tour · 1 of 3 · Explain". */
+  title: string
+  /** The card's line in the pane (stream D draws it). */
+  card: string
+  /** The line said in the chat after "Tour 1 of 3: " (the desktop app's words; `terminal` names the terminal's keys). */
+  typed: string
+  terminal: string
+  /** The one runnable Next line: a command as typed, or ask Claude "...". */
+  next: string
 }
 
-const first = (args: string) => (args.trim().toLowerCase().split(/\s+/)[0] ?? '')
+/** The starter test, by its full rule: BTC 1h, not deep, so its trades land on the chart the member is looking at. */
+export const STARTER_RULE = 'rsi < 35 hold 24 stop 2% take profit 3%'
+export const STARTER_ASK = 'test going long on BTC 1h when RSI is under 35, hold 24 candles, stop 2%, take profit 3%'
+/** Step 1's ask, the words the welcome puts in the prompt box. */
+export const EXPLAIN_ASK = 'explain this chart'
+/** Said before the first test: a try is explained, not just counted. */
+export const TRY_LINE = 'Each different test is counted, so luck is judged fairly.'
 
 export const TOUR: readonly TourStep[] = [
   {
-    fill: '/lab-chart ETH 4h',
-    say: 'a coin and timeframe; the chart beside the chat opens or changes.',
-    done: (c, a) => c === 'lab-chart' && !/^(replay|next|close|reset|save|compare)\b/.test(first(a)),
+    key: 'explain',
+    title: 'Explain',
+    card: 'Press Explain this chart: Claude tells you what the chart shows, in plain words.',
+    typed: 'press Explain this chart, or ask for it here.',
+    terminal: 'type: explain this chart.',
+    next: `Next: ask Claude "${EXPLAIN_ASK}"`,
   },
   {
-    fill: '/lab-ind trend',
-    say: 'three averages, EMA 20, 50 and 200. After the tour, picking Trend under Show on chart in the pane paints the same three.',
-    done: (c, a) => c === 'lab-ind' && a.trim() !== '' && !/^(what|explain|learn|plot|export|remove|clear|list|help)\b/.test(first(a)),
+    key: 'live',
+    title: 'Practice',
+    card: 'Press Practice and guess: Higher or Lower? Then press Back to live.',
+    typed: 'press Practice and guess Higher or Lower for the next candle, then press Back to live.',
+    terminal: 'press r for Practice (Replay), guess with u or d, then x for Back to live.',
+    next: 'Next: /lab-chart practice',
   },
   {
-    fill: '/lab-mark fib',
-    say: 'a Fibonacci retracement over the recent swing.',
-    done: (c, a) => c === 'lab-mark' && a.trim() !== '',
-  },
-  {
-    fill: '/lab-ind what rsi',
-    say: 'what RSI measures and how people read it, in plain words, with its value on your chart now.',
-    // The learn card: the three words the step before leaves out.
-    done: (c, a) => c === 'lab-ind' && /^(what|explain|learn)\b/.test(first(a)),
-  },
-  {
-    fill: '/lab-scan oversold',
-    say: 'checks your coins on the latest candle; oversold means RSI under 30. Join up to 4 with "and", e.g. oversold and uptrend.',
-    done: c => c === 'lab-scan',
-  },
-  {
-    fill: '/lab-chart replay',
-    say: 'practice: the last candles hide. In the pane, guess Higher or Lower for the next candle and keep score; Next candle shows one without a guess.',
-    done: (c, a) => c === 'lab-chart' && first(a) === 'replay',
+    key: 'test',
+    title: 'Test',
+    card: `Press Test an idea. ${TRY_LINE}`,
+    typed: `your first test, on BTC 1h. ${TRY_LINE}`,
+    terminal: `your first test, on BTC 1h. ${TRY_LINE}`,
+    next: `Next: ask Claude "${STARTER_ASK}"`,
   },
 ]
 
-/** The last fill: a question for Claude, not a command. */
+/**
+ * What the pane's Test an idea asks Claude at the tour's step 3: the starter test, not deep, so its trades land on the
+ * chart the member sees, with the try line said first.
+ */
+export const TOUR_TEST_ASK =
+  `Run my first honest test on the Lab desk: ${STARTER_ASK}. Not deep, so its trades land on the chart I see. ` +
+  `Tell me first, in one line, that each different test is counted, so luck is judged fairly; then the unseen part first and the luck line word for word, in plain words for a beginner.`
+
+/** The closing line, once the first test ran: one calm line. */
+export const TOUR_DONE = 'Tour done. You ran your first test.'
+/** Beside it in the pane while the test's trades are on the chart: one next thing to try (the terminal names its key). */
+export const TOUR_DONE_HINT = 'Pick a trade in Trades to see it up close.'
+export const TOUR_DONE_TERM = [`${TOUR_DONE} Press t for the next trade.`, TOUR_DONE]
+/** The step said in the chat: "Tour 2 of 3: press Practice ...\nNext: /lab-chart practice". `step` is 1-based. */
+export function tourText(step: number, isTerminal = false): string {
+  const s = TOUR[step - 1]
+  if (!s) return ''
+  return `Tour ${step} of ${TOUR.length}: ${isTerminal ? s.terminal : s.typed}\n${s.next}`
+}
+
+/** The tour's line for the member's AI (chart_read, the context line): which step is open and what does it. */
+export function tourAiLine(step: number): string {
+  const s = TOUR[step - 1]
+  if (!s) return ''
+  // The test step: the member hears why tests are counted before the first one runs, on every surface.
+  const first = s.key === 'test' ? ' Say that to them in one line before you run it.' : ''
+  return `Tour: step ${step} of ${TOUR.length} (${s.title}) is open for the member: ${s.typed}${first} ${s.next.replace(/^Next: /, 'Their next step: ')}.`.replace(/\.\.$/, '.')
+}
+
+/**
+ * The card's words for stream D: step 2's line turns to "Press Back to live." after one guess, and step 3's card shows
+ * only on the live chart (null in practice).
+ */
+export function tourCardText(step: number, at: { isPractice: boolean; guesses: number }): string | null {
+  const s = TOUR[step - 1]
+  if (!s) return null
+  if (s.key === 'live' && at.isPractice) return at.guesses > 0 ? 'Press Back to live, or guess again.' : 'Guess Higher or Lower for the next candle.'
+  if (s.key === 'test' && at.isPractice) return null
+  return s.card
+}
+
+/** The question for the practice chart (a Next line after practice; the tool words test reads it). */
 export const TOUR_QUIZ =
   "Quiz me on my practice chart: read the Lab desk chart (chart_read), ask me one question about what it shows and what I expect next, and don't say what came next. After I answer, show the next candles with the chart tool and tell me how I did."
 
@@ -99,16 +146,40 @@ export function dropNext(text: string): string {
 }
 
 /** Words that take something away: never offered as the next step. */
-const UNDO_WORD = /^(off|clear|remove|reset|stop|forget|none)$/i
+const UNDO_WORD = /^(off|clear|remove|reset|stop|forget|none|undo)$/i
 
-/** The words for step `i` (0-based), and whether the line went into the prompt box. */
-export function tourText(i: number, isFilled: boolean): string {
-  const total = TOUR.length
-  const step = TOUR[i]
-  if (!step) {
-    const where = isFilled ? 'It is in the prompt box: Enter sends it to Claude.' : `Type it in the chat: ${TOUR_QUIZ}`
-    return `Tour done. Last one: ask Claude to quiz you on your practice chart. ${where} From now on you can also just ask Claude, e.g. "show ETH on 4 hours". Then the honest test: /lab-test rsi < 30 exit rsi > 50 stop 4% take profit 10% on 4h deep. Everything else: /lab help.`
-  }
-  const where = isFilled ? 'It is in the prompt box: press Enter.' : `Type: ${step.fill}`
-  return `Tour ${i + 1}/${total} · ${step.fill}: ${step.say} ${where}${i === 0 ? ' (/lab tour off stops the tour.)' : ''}`
+/**
+ * The tour as a pane shows it: the step whose card shows (0: none), its words, and whether Back to live is the white
+ * button (step 2 in practice, once a guess is in). Looking back the card steps aside (Now is the white button then);
+ * in practice step 1 waits for the live chart, where its Explain button is, and so does step 3 (tourCardText).
+ */
+export function tourOnPane(step: number, at: { isPractice: boolean; isGuessed: boolean; isBack: boolean }): { step: number; text: string | null; isBackWhite: boolean } {
+  const text = at.isBack || (at.isPractice && step === 1) ? null : tourCardText(step, { isPractice: at.isPractice, guesses: at.isGuessed ? 1 : 0 })
+  const shown = text === null ? 0 : step
+  return { step: shown, text, isBackWhite: at.isPractice && shown === 2 && at.isGuessed }
+}
+
+/** The card's heading: "Tour · 1 of 3 · Explain". */
+export function tourTitle(step: number): string {
+  const s = TOUR[step - 1]
+  return s ? `Tour · ${step} of ${TOUR.length} · ${s.title}` : ''
+}
+
+/** The terminal's tour row, longest first (for fitLine): the same step in the keys that work there. */
+export function tourTermForms(step: number, at: { isPractice: boolean; isGuessed: boolean }): string[] {
+  const s = TOUR[step - 1]
+  if (!s) return []
+  const head = `Tour ${step} of ${TOUR.length} · `
+  const short = `Tour ${step}/${TOUR.length} · `
+  if (s.key === 'explain') return [`${head}${s.terminal}`, `${short}explain this chart`]
+  if (s.key === 'live' && at.isPractice) return at.isGuessed ? [`${head}press x for Back to live, or guess again.`, `${head}press x for Back to live.`, `${short}x: Back to live`] : [`${head}guess with u (Higher) or d (Lower).`, `${short}guess: u or d`]
+  if (s.key === 'live') return [`${head}${s.terminal}`, `${head}press r for Practice (Replay), then u or d.`, `${head}press r for Practice (Replay).`, `${short}r: Practice`]
+  // Step 3 says the tests are counted, and why, down to 60 columns (the row has 51 characters there, beside Skip).
+  return [
+    `${head}ask Claude: ${STARTER_ASK}. ${TRY_LINE}`,
+    `${head}ask Claude for your first test. ${TRY_LINE}`,
+    `${short}ask Claude for a test; each counts, to judge luck fairly.`,
+    `${short}ask Claude; tests counted to judge luck`,
+    `${short}ask Claude for a test`,
+  ]
 }

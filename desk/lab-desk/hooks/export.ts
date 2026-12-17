@@ -224,6 +224,7 @@ export function pineScript(ids: readonly string[], coin: string, interval: strin
 const PY_HEAD = `# Lab desk indicators: the same math as the chart (TradingView ta.* conventions).
 # Needs Python 3.9+ and pandas (pip install pandas). Run: python {file}
 # Candles: Hyperliquid public API, read-only. Source: DaviddTech+ (skool.com/daviddtech/about)
+# A Lab test's trades are in lab-charts/<coin>_<tf>_test_<time>_trades.csv: QuantStats makes a full report of them, statsforecast plain baselines to compare.
 import json
 import math
 import time

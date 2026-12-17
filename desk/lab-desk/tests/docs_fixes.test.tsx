@@ -58,7 +58,7 @@ test('/lab-mark says when a 13th mark took the oldest off', async ($, on) => {
   const text = (await $.command.run(typed('lab-mark', '65000 resistance'))).text ?? ''
   expect(text).toMatch(/^Drew level 65,000 resistance on BTC\. BTC keeps 12 marks, so the oldest came off\. \/lab-mark lists them/)
   const room = (await $.command.run(typed('lab-mark', 'clear'))).text
-  expect(room).toBe('Marks cleared on BTC.')
+  expect(room).toBe('Marks cleared on BTC.\nNext: /lab-mark undo brings them back.')
   expect((await $.command.run(typed('lab-mark', '64000 floor'))).text).not.toMatch(/came off/)
 })
 

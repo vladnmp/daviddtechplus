@@ -206,8 +206,8 @@ export type PriceAlert = {
 /** The chart scrolled back: which chart, and the open time (ms) of the last candle in view. */
 export type PastView = { coin: string; interval: string; end: number }
 
-/** A trade picked on a chart: its key (entry time, exit time and number, as tradeKey makes it). */
-export type PickedTrade = { coin: string; interval: string; key: string }
+/** A trade picked on a chart: its key (entry time, exit time and number, as tradeKey makes it), and the layer whose list it is from ("test", "swarm") when picked from a test list (1.5.5). */
+export type PickedTrade = { coin: string; interval: string; key: string; layer?: string }
 
 // ---- 1.5.4 contract (A0) -------------------------------------------------------------------------------------------
 // Names the 1.5.4 streams share. Later streams append inside this block only, through the integrator.
@@ -222,7 +222,7 @@ export type ReachStatus = { coin: string; interval: string; isLoading: boolean; 
  * One test's full list of unseen trades (stream C, hooks/testlist.ts), kept in memory by coin and layer name and as a
  * CSV: `path` is the file's absolute path, `interval` the test's own, `n` its trades and `won` those that won.
  */
-export type TestListEntry = { coin: string; layer: string; interval: string; path: string; n: number; won: number; at: number }
+export type TestListEntry = { coin: string; layer: string; interval: string; path: string; n: number; won: number; at: number; layerAt?: number }
 
 /**
  * The trade in focus on a chart picture: DeskInput (hooks/svg.ts, stream B) and DeskCellsInput (hooks/cells.ts, stream D)
@@ -291,6 +291,9 @@ declare module 'claude-code' {
       framePitch: number
       /** Stream E: the chart rides along with every question (/lab-chart context on|off); a mirror of the store's flag. */
       context: boolean
+      /** Stream D2: the pane's one line when no tour step is open, this session only: "Tour done. ..." once the first
+       * test ran, or the return line ("Since last time: ..."); '' is none. */
+      tourNote: string
       // ---- end of the 1.5.4 contract ----
     }
   }

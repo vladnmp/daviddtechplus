@@ -90,7 +90,8 @@ test('Claude sets alerts through the chart tool and sees them in its report', as
   expect(text).toMatch(/Alert set: BTC above [\d,]+ \(range top\)\./)
   expect(text.split('Told once, also if it got there while Claude Code was closed.')).toHaveLength(2)
   expect(text).toMatch(/BTC is already above [\d,]+/)
-  expect(text).toMatch(/Alerts waiting: BTC above [\d,]+ \(range top\)\./)
+  // 1.5.5 (stream P): the waiting list is numbered, the numbers remove_alerts and /lab-alert remove take.
+  expect(text).toMatch(/Alerts waiting: 1\) BTC above [\d,]+ \(range top\)\./)
 })
 
 test('the desktop footer counts the alerts still waiting, and says nothing when none wait', async ($, on) => {
@@ -294,7 +295,7 @@ test('chart_read says the alerts said lately after one, nothing with none, and r
   const lines = (await readNow()).split('\n')
   expect(lines.filter(l => l.startsWith('Alerts said lately'))).toEqual([`Alerts said lately: ${said}`])
   expect({ said: store.has('alertsSaid'), seen: store.has('alertsSeenAt') }).toEqual({ said: true, seen: true })
-  await $.command.run(typed('lab-chart', 'reset'))
+  await $.command.run(typed('lab-chart', 'reset everything'))
   expect({ said: store.has('alertsSaid'), seen: store.has('alertsSeenAt') }).toEqual({ said: false, seen: false })
 })
 
@@ -364,6 +365,9 @@ test('chart_read tells the alerts said lately even before a chart is open', asyn
   expect(lines).toEqual([
     'No chart is open. Call chart with a coin to open one.',
     'Alerts said lately: SOL got to 200 while the desk was not checking (16 Nov, about 09:00 UTC). Now 182.35. (16 Nov 11:00 UTC)',
+    // The return line /lab says, read from the store only, once a session (1.5.5).
+    'Since last time: 1 alert came true.',
+    expect.stringMatching(/^New in 1\.5\.5: /),
   ])
 })
 

@@ -43,12 +43,15 @@ function candleUnder(svg: string, candles: readonly Candle[], x: number): Candle
 }
 const ENTRY_DOT = /<circle cx="([\d.-]+)" cy="([\d.-]+)" r="3" fill="#16181c" stroke="#d1d4dc" stroke-width="1\.3"\/>/g
 const STROKE = /<line x1="([\d.-]+)" y1="([\d.-]+)" x2="\1" y2="([\d.-]+)" stroke="(#[0-9a-f]{6})" stroke-width="1\.5"\/><circle cx="\1" cy="\3" r="3" fill="\4"\/>/g
-const arrows = (svg: string) => [...svg.matchAll(new RegExp(`<path d="M([\\d.-]+) [\\d.-]+l4 6h-8Z" fill="${INK}"/>`, 'g'))].map(m => Number(m[1]))
+/** The layer's arrows: a trade's own in the neutral ink (1.5.5), any other pin in the layer's colour. */
+const arrows = (svg: string) => [...svg.matchAll(new RegExp(`<path d="M([\\d.-]+) [\\d.-]+l4 6h-8Z" fill="(?:${INK}|#9198a1)"/>`, 'g'))].map(m => Number(m[1]))
 const label = (svg: string, s: string) => svg.split(`>${s}<`).length - 1
-/** The hover group of the candle `k` back from the last one shown. */
+/** The hover of the candle `k` back from the last one shown: its group, then the readouts of the trades it names (q0…). */
 const hoverAt = (svg: string, k: number) => {
   const groups = svg.slice(svg.indexOf('<g class="c">'), svg.indexOf('<g class="def">')).split('<g class="c">').slice(1)
-  return groups[groups.length - 1 - k] ?? ''
+  const group = groups[groups.length - 1 - k] ?? ''
+  const named = (/<g class="h([^"]*)"/.exec(group)?.[1] ?? '').split(' ').filter(c => /^q\d+$/.test(c))
+  return group + named.map(q => svg.split(new RegExp(`<g class="r r${q.slice(1)}[" ]`))[1]?.split('<g class="r ')[0] ?? '').join('')
 }
 const texts = (svg: string) => [...svg.matchAll(/>([^<>]+)</g)].map(m => m[1]).join(' ')
 /** The column of the first cell holding `cp` in a terminal chart `columns` wide, or -1. */
@@ -135,8 +138,10 @@ test('the hover finds a 1h trade under a 4h or 1d candle and says which 1h candl
   // On a daily chart the hour still shows: it is the 1h candle's.
   const day = svgOf(d1, '1d', shown(legs, d1))
   expect(day).toContain(`Trade 1 on 1h · in ${when(H(40).t)} at `)
-  // A narrow chart: the short form names the candle too.
-  expect(svgOf(h4, '4h', shown(legs, h4), 400)).toContain(`Trade 1 · 1h candle of ${when(H(40).t)} · `)
+  // A narrow chart: the short form names the candle too; too wide for one line, the result goes on the next (1.5.5).
+  const narrow = svgOf(h4, '4h', shown(legs, h4), 400)
+  expect(narrow).toContain(`>Trade 1 · 1h candle of ${when(H(40).t)}</text>`)
+  expect(narrow).toMatch(/>(Won|Lost) [\d.]+%<\/tspan> · closed after/)
   // On the test's own interval: no interval words.
   const own = svgOf(h1, '1h', shown(legs, h1))
   expect(own).toContain(`Trade 1 · in ${when(H(40).t)} at `)

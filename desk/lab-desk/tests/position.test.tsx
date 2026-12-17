@@ -8,7 +8,7 @@ import type { On } from 'claude-code'
 
 import type { Candle } from '../types'
 import { deskCells } from '../hooks/cells'
-import { INFO_URL } from '../hooks/data'
+import { INFO_URL, fmtPrice } from '../hooks/data'
 import { PALETTES } from '../hooks/draw'
 import { lookOf, movePct, ordersRequest, parsePosition, positionChip, positionRequest, positionWords, sameCoin } from '../hooks/position'
 import { CHART_TOOL_NAME, READ_TOOL_NAME, TRADES_TOOL_NAME } from '../hooks/register'
@@ -122,7 +122,7 @@ const lo = Math.min(...candles.slice(-60).map(c => c.l))
 const hi = Math.max(...candles.slice(-60).map(c => c.h))
 const round = (v: number) => Math.round(v)
 
-test('drawn in the one trade look on both panels at 720 and 400 px: lines, zones from the open, tags apart, the entry filled', () => {
+test('drawn in the one trade look on both panels at 720 and 400 px: lines, zones from the open, tags apart, the entry filled; under 480 px the prices on the scale', () => {
   // Close to the last price, so every width shows them; the tags are pushed apart.
   const look = { side: 'long' as const, entry: round(lastClose - 40), stops: [round(lastClose - 140)], takes: [round(lastClose + 140)], liquidation: round(lo - (hi - lo)), from: candles[70]?.t ?? null }
   for (const theme of ['dark', 'light'] as const)
@@ -132,6 +132,21 @@ test('drawn in the one trade look on both panels at 720 and 400 px: lines, zones
       const bright = theme === 'dark' ? '#d1d4dc' : '#1f2937'
       // The entry is the one filled tag; the stop and take profit words in text-safe inks on the panel's knockout.
       expect(svg).toMatch(new RegExp(`<rect [^>]*height="16" rx="3" fill="${bright}"/><text [^>]*fill="${panel}" font-weight="600">Entry [\\d,]+</text>`))
+      if (width < 480) {
+        // Under 480 px (1.5.5) the entry is the one label in the plot; the stop, take profit and liquidation are prices
+        // on the price scale, filled in the candle colours, the far liquidation pinned at the bottom with an arrow.
+        expect(svg).not.toMatch(/>(Your stop|Your take profit|Liquidation) /)
+        const scale = [...svg.matchAll(/<rect x="([\d.]+)" y="(-?\d+)" width="[\d.]+" height="16" rx="3" fill="(#[0-9a-f]{6})"\/>(<path [^>]*\/>)?<text [^>]*>([\d,]+)<\/text>/g)]
+        const said = (p: number) => scale.find(m => m[5] === fmtPrice(p))
+        expect(scale.map(m => m[5]).sort()).toEqual([look.stops[0] as number, look.takes[0] as number, look.liquidation].map(fmtPrice).sort())
+        expect(scale.every(m => Number(m[1]) > 300)).toBe(true)
+        expect(said(look.liquidation)?.[4]).toMatch(/l4 -7h-8Z/)
+        expect([said(look.stops[0] as number)?.[3], said(look.takes[0] as number)?.[3], said(look.liquidation)?.[3]]).toEqual(['#ef5350', '#26a69a', '#ef5350'])
+        const ys = scale.map(m => Number(m[2])).sort((a, b) => a - b)
+        for (let k = 1; k < ys.length; k++) expect((ys[k] as number) - (ys[k - 1] as number)).toBeGreaterThanOrEqual(16)
+        expect(svg).not.toMatch(banned)
+        continue
+      }
       expect(svg).toMatch(new RegExp(`<rect class="k" [^>]*height="16" rx="3"/><text [^>]*fill="${theme === 'dark' ? '#ef5350' : '#c62828'}">Your stop [\\d,]+</text>`))
       expect(svg).toMatch(new RegExp(`<rect class="k" [^>]*height="16" rx="3"/><text [^>]*fill="${theme === 'dark' ? '#26a69a' : '#00695c'}">Your take profit [\\d,]+</text>`))
       // The liquidation price is far under the candles: the scale never stretches for it, its tag is pinned at the bottom with an arrow.

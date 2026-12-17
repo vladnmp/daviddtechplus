@@ -445,13 +445,13 @@ export function layersLine(layers: readonly Layer[], coin: string, studies: read
     if (l.pins?.length) bits.push(`${l.pins.length} pin${l.pins.length === 1 ? '' : 's'}`)
     const trades = (l.spans ?? []).filter(s => s.trade)
     const plain = (l.spans?.length ?? 0) - trades.length
-    // No count or tally: in a replay some of these trades end after the candles shown. Drawn as the test picture draws
-    // them: the entry, the stop and take profit when the rule had them, and the exit; older ones without their prices
-    // keep a box between their entry and exit closes.
+    // No count or tally: in a replay some of these trades end after the candles shown. Drawn as the chart draws them: a
+    // dashed line from the entry to the exit, the stop and take profit zones (when the rule had them) on the trade in
+    // focus only; older ones without their prices keep a box between their entry and exit closes.
     if (trades.length > 0) {
       const infos = trades.map(s => tradeInfoOf(s.info))
       const levels = [...(infos.some(i => i?.stop !== undefined) ? ['stop'] : []), ...(infos.some(i => i?.take !== undefined) ? ['take profit'] : [])]
-      bits.push(infos.every(i => i === null) ? 'trades as boxes from entry to exit close' : `trades as zones: entry, ${[...levels, 'exit'].join(', ')}`)
+      bits.push(infos.every(i => i === null) ? 'trades as boxes from entry to exit close' : `trades as dashed lines: entry, exit${levels.length > 0 ? `, ${levels.join(' and ')} zones on the trade in focus` : ''}`)
     }
     if (plain > 0) bits.push(`${plain} span${plain === 1 ? '' : 's'}`)
     const made = madeOn(l)

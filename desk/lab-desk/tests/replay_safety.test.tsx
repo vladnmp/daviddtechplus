@@ -136,7 +136,7 @@ test('on 1d the practice line says when the last shown candle closed, not when i
   await pane.unmount()
   // The last shown daily candle opened 5 Nov 00:00 and closed 6 Nov 00:00: it is 6 Nov, 00:00.
   expect(ask).toBe('It is 6 Nov, 00:00 UTC. Will the next candle close higher or lower?')
-  expect(r).toMatch(/^Bar replay from the 2026-11-05 00:00 candle; it is 2026-11-06 00:00 UTC: 10 later candles hidden\./)
+  expect(r).toMatch(/^Practice \(Replay\) from the 2026-11-05 00:00 candle; it is 2026-11-06 00:00 UTC: 10 later candles hidden\./)
 })
 
 test('the /lab-chart reply and the drawn pane never wait on a slow DaviddTech+ answer', async ($, on) => {

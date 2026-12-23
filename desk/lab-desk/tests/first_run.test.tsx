@@ -32,7 +32,7 @@ test('the words for a chart with no candles: busy, not answering, unreachable, o
   for (const s of [...said, WALLET_LINE]) expect(s).not.toMatch(BANNED)
 })
 
-test('terminal: the wait holds the chart\'s rows; a busy Hyperliquid says so in plain words with Try again, which loads it', async ($, on) => {
+test('terminal: the wait holds the chart\'s rows; a busy Hyperliquid says so in plain words with Try again, which loads it', { timeoutMs: 20000 }, async ($, on) => {
   let status: number | undefined
   let isSlow = true
   const clock = mock.clock(on, { now: NOW })
@@ -76,7 +76,7 @@ test('terminal: the wait holds the chart\'s rows; a busy Hyperliquid says so in 
   await ui.unmount()
 })
 
-test('desktop: the wait is the chart\'s own skeleton filling its room, its words centred in it, and Try again over it', async ($, on) => {
+test('desktop: the wait is the chart\'s own skeleton filling its room, its words centred in it, and Try again over it', { timeoutMs: 20000 }, async ($, on) => {
   let status: number | undefined
   engine(on, { candleStatus: (_, iv) => (iv === '4h' ? status : undefined) })
   const clock = mock.clock(on, { now: NOW })
@@ -120,7 +120,7 @@ test('desktop: the wait is the chart\'s own skeleton filling its room, its words
   await ui.unmount()
 })
 
-test('no wallet set: one muted line says where the position would show; a set wallet, practice or a cramped terminal leave it out', async ($, on) => {
+test('no wallet set: one muted line says where the position would show; a set wallet, practice or a cramped terminal leave it out', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)

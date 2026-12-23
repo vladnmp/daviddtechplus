@@ -5,7 +5,7 @@
 
 import type { Candle } from '../types'
 import { conditionSeries, day, pct } from './history'
-import { MIN_UNSEEN, coinHeld, runningTotal } from './honest'
+import { MIN_UNSEEN, coinHeld, holdMade, runningTotal, stopFill } from './honest'
 import type { CoinRow, TestSpec } from './honest'
 import { MIN_SCORED } from './spa'
 import type { SwarmResult, SwarmRow } from './swarm'
@@ -88,8 +88,11 @@ export function versionsOf(rule: Version): Version[] {
 
 export type VerdictKind = 'passed' | 'home-only' | 'unseen-no' | 'unseen-few' | 'seen-no' | 'few' | 'history'
 export type Other = { coin: string; held: boolean; note: string }
-/** `needs`: for "history", the fewest candles any version needs (its averages' warm-up and room for trades). */
-export type Verdict = { kind: VerdictKind; best: SwarmRow | null; others: Other[]; held: number; needs?: number }
+/**
+ * `needs`: for "history", the fewest candles any version needs (its averages' warm-up and room for trades). `unread`:
+ * for "home-only", the other coins a busy source left unread, when they could still make it OTHER_PASS: not judged yet.
+ */
+export type Verdict = { kind: VerdictKind; best: SwarmRow | null; others: Other[]; held: number; needs?: number; unread?: string[] }
 
 /**
  * Did the home coin's check pass: a rule beat luck on the seen part and held on the unseen part with enough trades,
@@ -140,7 +143,10 @@ export function verdictOf(x: SwarmResult, across: readonly CoinRow[] | null): Ve
   if (!homeHeld(x)) return { kind: 'unseen-no', best, others: [], held: 0 }
   const others = othersOf(across ?? [])
   const held = others.filter(o => o.held).length
-  return { kind: held >= OTHER_PASS ? 'passed' : 'home-only', best, others, held }
+  // A read that a retry may bring back ("just now", "in a minute"), not a coin with too few candles or no such perp.
+  const unread = (across ?? []).filter(x => x.r === null && /just now|in a minute/.test(x.note ?? '')).map(x => x.coin)
+  const isOpen = held < OTHER_PASS && unread.length > 0 && held + unread.length >= OTHER_PASS
+  return { kind: held >= OTHER_PASS ? 'passed' : 'home-only', best, others, held, ...(isOpen ? { unread } : {}) }
 }
 
 /** The other coins to check: the fixed list, without the home coin, only those listed on Hyperliquid. */
@@ -158,21 +164,26 @@ export function caseTimes(spec: TestSpec, candles: readonly Candle[]): number[] 
 
 /**
  * The marker's opens as its Pine code decides them, mirrored here so a test can hold it to the Lab test's own entries:
- * on a closed candle with no trade running, open when the open condition holds; while one runs, close when the close
- * condition holds or `hold` candles on (and open nothing on that candle).
+ * on a closed candle with no trade running, open when the open condition holds; while one runs, close when the candle
+ * reached its stop or take profit, the close condition holds or `hold` candles on (and open nothing on that candle).
  */
 export function markerOpens(spec: TestSpec, candles: readonly Candle[]): number[] {
   const a = conditionSeries(spec.enter, candles)
   const b = spec.exit ? conditionSeries(spec.exit, candles) : null
   const out: number[] = []
+  const s = spec.side === 'long' ? 1 : -1
+  const levels: { stop?: number; take?: number } = {}
   let openedAt: number | null = null
   for (let i = 0; i < candles.length; i++) {
+    const k = candles[i] as Candle
     if (openedAt === null) {
       if (a[i] === true && i >= 1) {
         out.push(i)
         openedAt = i
+        if (spec.stop !== undefined) levels.stop = k.c * (1 - s * spec.stop)
+        if (spec.take !== undefined) levels.take = k.c * (1 + s * spec.take)
       }
-    } else if ((b && b[i] === true) || (spec.hold !== null && i - openedAt >= spec.hold)) openedAt = null
+    } else if (stopFill(spec.side, k, levels.stop, levels.take) || (b && b[i] === true) || (spec.hold !== null && i - openedAt >= spec.hold)) openedAt = null
   }
   return out
 }
@@ -283,13 +294,16 @@ function warmedFrom(r: Run): string {
 export function verdictLine(r: Run): string {
   const v = r.verdict
   const who = !v.best ? '' : r.isRule ? 'your rule' : `the version "${v.best.words.replace(/ fee [\d.]+$/, '')}"`
-  const list = v.others.map(o => `${o.coin} ${o.note}`).join(', ')
+  const unread = v.unread ?? []
+  const read = v.others.filter(o => !unread.includes(o.coin))
+  const list = read.map(o => `${o.coin} ${o.note}`).join(', ')
   switch (v.kind) {
     case 'passed':
       return `Passed the history checks: ${who} beat luck on ${r.coin} across every counted try, held on the unseen part, and held on ${v.held} of ${v.others.length} other coins at ${FEE_TIMES}x the fee (${list}). Still only history.`
     case 'home-only':
-      if (v.others.length === 0) return `Not judged yet: ${who} beat luck on ${r.coin} and held on the unseen part, but the other coins could not be checked just now.`
-      return `Not passed: ${who} held on ${r.coin}, but on only ${v.held} of ${v.others.length} other coins at ${FEE_TIMES}x the fee (${list}); what holds on one coin only is usually luck.`
+      if (read.length === 0) return `Not judged yet: ${who} beat luck on ${r.coin} and held on the unseen part, but the other coins could not be checked just now.`
+      if (unread.length > 0) return `Not judged yet: ${who} beat luck on ${r.coin} and held on the unseen part. It held on ${v.held} of ${read.length} other coins at ${FEE_TIMES}x the fee (${list}); ${unread.join(', ').replace(/, ([^,]+)$/, ' and $1')} could not be checked just now.`
+      return `Not passed: ${who} held on ${r.coin}, but on only ${v.held} of ${v.others.length} other coins at ${FEE_TIMES}x the fee (${list})${v.held > 0 ? '' : '; what holds on one coin only is usually luck'}.`
     case 'unseen-no':
       return `Not passed: ${who} beat luck on the seen part, but the unseen part said no.`
     case 'unseen-few':
@@ -309,7 +323,7 @@ export function nextLine(r: Run, check: string): string {
     case 'passed':
       return `Next: paste ${r.marker ? r.marker.file : 'the rule'} into TradingView and set its alerts, then ${check} in a week: live numbers come at ${MIN_UNSEEN} trades.`
     case 'home-only':
-      if (r.verdict.others.length === 0) return `Next: say go again later and the other coins decide it (the same versions add no tries); ${check} scores the bench meanwhile.`
+      if (r.verdict.others.length === 0 || r.verdict.unread) return `Next: say go again later and the other coins decide it (the same versions add no tries); ${check} scores the bench meanwhile.`
     // falls through
     case 'unseen-no':
     case 'seen-no':
@@ -420,9 +434,9 @@ export function cardSvg(r: Run, card: string): string {
   ].join('\n')
 }
 
-/** The side of a rule in the bench's words ("... short" or "... short fee 0.02"). */
+/** The side of a rule in the bench's words ("... short", "... short stop 4% take profit 9% fee 0.02"). */
 export function sideOfWords(words: string): 'long' | 'short' {
-  return / short( fee [\d.]+)?$/.test(words.trim()) ? 'short' : 'long'
+  return / short( stop [\d.]+%)?( take profit [\d.]+%)?( fee [\d.]+)?$/.test(words.trim()) ? 'short' : 'long'
 }
 
 /**
@@ -439,5 +453,5 @@ export function forwardLine(row: BenchRow, rets: readonly number[], held: number
   for (const x of rets) eq = runningTotal(eq, x)
   const avg = rets.reduce((a, b) => a + b, 0) / n
   const won = rets.filter(x => x > 0).length / n
-  return `${head}: ${n} forward trades, ${Math.round(won * 100)}% won, average ${pct(avg)} a trade, all together ${pct(eq - 1, 1)} (${side === 'short' ? `just staying short: ${pct(-held, 1)}` : `just holding: ${pct(held, 1)}`}).`
+  return `${head}: ${n} forward trades, ${Math.round(won * 100)}% won, average ${pct(avg)} a trade, all together ${pct(eq - 1, 1)} (${side === 'short' ? 'just staying short' : 'just holding'}: ${pct(holdMade(held, side), 1)}).`
 }

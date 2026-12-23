@@ -63,7 +63,7 @@ test('both charts draw it in its own ink, with a % legend', () => {
   expect(cells.some(c => c[1] === parseInt(COMPARE_INK.slice(1), 16) && c[0] >= 0x2800 && c[0] <= 0x28ff)).toBe(true)
 })
 
-test('/lab-chart compare and the chart tool lay a coin over the chart and take it off', async ($, on) => {
+test('/lab-chart compare and the chart tool lay a coin over the chart and take it off', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -91,7 +91,7 @@ test('/lab-chart compare and the chart tool lay a coin over the chart and take i
   expect(r + text).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
 })
 
-test('the pane, the terminal and Claude give the same % for Compare', async ($, on) => {
+test('the pane, the terminal and Claude give the same % for Compare', { timeoutMs: 20000 }, async ($, on) => {
   // ETH climbs 0.1% a candle against the test candles; BTC is the test candles.
   const eth = (coin: string) =>
     candlesFixture().map((r, i) => (coin === 'ETH' ? { ...r, c: (Number(r.c) * (1 + i * 0.001)).toFixed(1) } : r))

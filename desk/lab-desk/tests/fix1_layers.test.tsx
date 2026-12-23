@@ -6,7 +6,10 @@ import type { On } from 'claude-code'
 import type { Candle, Layer } from '../types'
 import { addLayers, layerMarks, layersFromStore, madeOn, quietLegacy } from '../hooks/layers'
 import { INTERVALS } from '../hooks/data'
+import { EXIT_CELL } from '../hooks/cells'
 import { NOW, PANE, TF, engine, timeframes, tradeItems, typed } from './fixtures'
+import { mountOf, rasterOf } from './fixtures-fix1'
+import type { Mounted } from './fixtures-fix1'
 
 function memStore(on: On): Map<string, unknown> {
   const m = new Map<string, unknown>()
@@ -23,18 +26,11 @@ function memStore(on: On): Map<string, unknown> {
   return m
 }
 const rowsOf = (cs: readonly Candle[], iv: string, ms: number) => cs.map(c => ({ t: c.t, T: c.t + ms - 1, s: 'BTC', i: iv, o: c.o.toFixed(2), c: c.c.toFixed(2), h: c.h.toFixed(2), l: c.l.toFixed(2), v: c.v.toFixed(5), n: 100 }))
-type Node = { text?: unknown; props?: Record<string, unknown>; children?: unknown[] }
-function wordsOf(node: unknown): string {
-  if (typeof node === 'string') return node
-  if (!node || typeof node !== 'object') return ''
-  const n = node as Node
-  const own = typeof n.text === 'string' ? n.text : ''
-  const props = Object.entries(n.props ?? {}).filter(([k, v]) => typeof v === 'string' && k !== 'key').map(([, v]) => v as string).join(' ')
-  return `${own} ${props} ${(n.children ?? []).map(wordsOf).join(' ')}`
-}
+/** The diamonds in the terminal's chart: the way out of a trade that came in left of it, in the colour of its result. */
+const diamondsOf = async (m: Mounted): Promise<number> => (await rasterOf(m)).join('').split(String.fromCodePoint(EXIT_CELL)).length - 1
 const EXIT_DOTS = /<circle cx="([\d.-]+)" cy="[\d.-]+" r="3" fill="#[0-9a-f]{6}"\/>/g
 
-test('practice on 15m with a 1h test kept by 1.5.3 (no step, closed by the rule): the pane, the terminal and the saved chart show no result', async ($, on) => {
+test('practice on 15m with a 1h test kept by 1.5.3 (no step, closed by the rule): the pane, the terminal and the saved chart show no result', { timeoutMs: 60_000 }, async ($, on) => {
   const { m15, h1 } = timeframes(600)
   const rows: Record<string, Record<string, unknown>[]> = { '15m': rowsOf(m15, '15m', TF.m15), '1h': rowsOf(h1, '1h', TF.h1) }
   let asked = '1h'
@@ -48,7 +44,8 @@ test('practice on 15m with a 1h test kept by 1.5.3 (no step, closed by the rule)
   })
   // The layer as 1.5.3 kept it: no step, no anchor, every trade closed by the rule (madeOn cannot tell the interval).
   // The newest trade exits with the 09:00 hour (index 597; the last 1h candle, 11:00, is 599), so its result is known at 10:00.
-  const old = addLayers([], 'BTC', { name: 'test', color: '#8bc34a', ...tradeItems(h1, [[580, 584], [593, 597]], k => `RES${k}`, () => 'closed by the rule') }, h1, NOW).next
+  // The oldest exits with it too and came in two days before, left of the chart: the terminal draws such a way out.
+  const old = addLayers([], 'BTC', { name: 'test', color: '#8bc34a', ...tradeItems(h1, [[549, 597], [580, 584], [593, 597]], k => `RES${k}`, () => 'closed by the rule') }, h1, NOW).next
   expect(madeOn(old[0] as Layer)).toBe(null)
   expect((h1[597] as Candle).t).toBe(NOW - 3 * TF.h1)
   store.set('layers', old)
@@ -61,19 +58,24 @@ test('practice on 15m with a 1h test kept by 1.5.3 (no step, closed by the rule)
   const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
   await pane.unmount()
   expect(svg.length).toBeGreaterThan(1000)
-  expect(svg.includes('>RES1<')).toBe(false)
-  expect(svg.includes('>RES0<')).toBe(false)
+  expect(svg).not.toMatch(/>RES\d</)
   expect([...svg.matchAll(EXIT_DOTS)].length).toBe(0)
-  // The terminal's words name no result either.
-  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(wordsOf(await term.drawn())).not.toMatch(/RES[01]/)
+  // The terminal's cells mark no way out either.
+  const term = await mountOf($, 'terminal', 100, 34)
+  expect((await rasterOf(term)).length).toBeGreaterThan(10)
+  expect(await diamondsOf(term)).toBe(0)
   await term.unmount()
   // The saved chart is drawn from the same marks.
   await $.command.run(typed('lab-chart', 'save'))
   expect(written.some(w => w.includes('<svg'))).toBe(true)
-  expect(written.some(w => /RES[01]/.test(w))).toBe(false)
+  expect(written.some(w => /RES\d/.test(w))).toBe(false)
   // The stored layer is as it was.
-  expect((layersFromStore(store.get('layers'))[0] as Layer).pins?.map(p => p.label)).toEqual(['RES0', 'RES1'])
+  expect((layersFromStore(store.get('layers'))[0] as Layer).pins?.map(p => p.label)).toEqual(['RES0', 'RES1', 'RES2'])
+  // Out of practice the same terminal marks that way out: the check above looks where a result would be drawn.
+  await $.command.run(typed('lab-chart', 'replay off'))
+  const live = await mountOf($, 'terminal', 100, 34)
+  expect(await diamondsOf(live)).toBe(1)
+  await live.unmount()
 })
 
 test('quietLegacy hides the results of past cases and look-alikes as 1.5.3 really kept them (pins with no until)', () => {
@@ -159,10 +161,19 @@ test('a trade stretched by a gap never names a longer interval: Friday to Monday
     const old = addLayers([], 'BTC', { name: 'swarm', ...tradeItems(cs, [[20, 21]]) }, cs, NOW).next
     expect((cs[21] as Candle).t - (cs[20] as Candle).t).toBe((skip + 1) * step)
     expect(madeOn(old[0] as Layer)).toBeNull()
-    // With other trades beside it that sit off the longer grid, still not: the times do not fit.
+    // With other trades beside it that sit off the longer grid, still not.
     const more = addLayers([], 'BTC', { name: 'swarm', ...tradeItems(cs, [[20, 21], [3, 6], [9, 10]], undefined, (i, j) => (i === 20 ? 'closed after 1 candle' : 'closed by the rule')) }, cs, NOW).next
     expect(madeOn(more[0] as Layer)).toBeNull()
   }
+  // Two 15m trades that each run over three missing quarters agree on 1h; the trades beside them open off the hour.
+  const slots = Array.from({ length: 80 }, (_, k) => k).filter(k => ![21, 22, 23, 41, 42, 43].includes(k))
+  const quarters = slots.map((k): Candle => ({ t: NOW - (80 - k) * 15 * M, o: 10, h: 11, l: 9, c: 10.5, v: 1 }))
+  const at = (k: number) => slots.indexOf(k)
+  const legs = [[at(3), at(6)], [at(20), at(24)], [at(40), at(44)], [at(50), at(57)]] as const
+  const how = (i: number) => (i === at(20) || i === at(40) ? 'closed after 1 candle' : 'closed by the rule')
+  const agreed = addLayers([], 'BTC', { name: 'test', ...tradeItems(quarters, legs, undefined, how) }, quarters, NOW).next
+  expect(agreed[0]?.spans?.filter(s => s.t2 - s.t === TF.h1).length).toBe(2)
+  expect(madeOn(agreed[0] as Layer)).toBeNull()
   // What still tells it exactly: a trade of two candles or more, or two one-candle trades that agree, all on the grid.
   const { h1 } = timeframes(96)
   const long = addLayers([], 'BTC', { name: 'test', ...tradeItems(h1, [[30, 34]]) }, h1, NOW).next

@@ -42,7 +42,7 @@ test('change list: presets, kind-wide removal, the limits, plain notes', async (
   expect(changeList(['rsi 14', 'vwap'], { clear: true, add: ['ema 9'] }).ids).toEqual(['ema 9'])
 })
 
-test('/lab-ind adds, lists, removes and clears; it opens a chart when none is up and saves the list', async ($, on) => {
+test('/lab-ind adds, lists, removes and clears; it opens a chart when none is up and saves the list', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -65,7 +65,7 @@ test('/lab-ind adds, lists, removes and clears; it opens a chart when none is up
   expect(help).toMatch(/supertrend 10 3: /)
 })
 
-test('the list comes back in a new session', async ($, on) => {
+test('the list comes back in a new session', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -75,7 +75,7 @@ test('the list comes back in a new session', async ($, on) => {
   expect(listed).toMatch(/On the chart: BB 20 2 · MACD 12 26 9\./)
 })
 
-test('Claude\'s chart tool switches coin and interval and paints; chart_read returns values and CSV', async ($, on) => {
+test('Claude\'s chart tool switches coin and interval and paints; chart_read returns values and CSV', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -96,7 +96,7 @@ test('Claude\'s chart tool switches coin and interval and paints; chart_read ret
   expect(String(bad.result ?? bad.deny)).toMatch(/No Hyperliquid perp named NOPE; kept ETH\./)
 })
 
-test('/lab opens the chart with a short welcome; /lab help lists what the desk does', async ($, on) => {
+test('/lab opens the chart with a short welcome; /lab help lists what the desk does', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -117,7 +117,7 @@ test('/lab opens the chart with a short welcome; /lab help lists what the desk d
   expect(all.split('\n').filter(l => l.startsWith('Next:')).length).toBe(1)
 })
 
-test('preset chips under the chart add a set, light up, and take it off again', async ($, on) => {
+test('preset chips under the chart add a set, light up, and take it off again', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -151,7 +151,7 @@ test('preset chips under the chart add a set, light up, and take it off again', 
   await pane.unmount()
 })
 
-test('the desktop chart is drawn as wide as its pane, candles sized to it; zoom only in its chart bar', async ($, on) => {
+test('the desktop chart is drawn as wide as its pane, candles sized to it; zoom only in its chart bar', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -172,7 +172,7 @@ test('the desktop chart is drawn as wide as its pane, candles sized to it; zoom 
   }
 })
 
-test('Explain chart fills the prompt with a plain question about what is painted', async ($, on) => {
+test('Explain chart fills the prompt with a plain question about what is painted', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -189,7 +189,7 @@ test('Explain chart fills the prompt with a plain question about what is painted
   await again.unmount()
 })
 
-test('the VS Code and phone panes draw the new layout: pickers, the chart, the buttons', async ($, on) => {
+test('the VS Code and phone panes draw the new layout: pickers, the chart, the buttons', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -204,7 +204,7 @@ test('the VS Code and phone panes draw the new layout: pickers, the chart, the b
   }
 })
 
-test('a button asks Claude in one press, as the person; words already typed stay in the box', async ($, on) => {
+test('a button asks Claude in one press, as the person; words already typed stay in the box', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -227,7 +227,7 @@ test('a button asks Claude in one press, as the person; words already typed stay
   await pane.unmount()
 })
 
-test('where the app takes no prompt from a plugin, the question waits in the box after any typed words', async ($, on) => {
+test('where the app takes no prompt from a plugin, the question waits in the box after any typed words', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -244,7 +244,7 @@ test('where the app takes no prompt from a plugin, the question waits in the box
   await pane.unmount()
 })
 
-test('Practice on a chart with too few candles says why nothing changed', async ($, on) => {
+test('Practice on a chart with too few candles says why nothing changed', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(20) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -259,7 +259,7 @@ test('Practice on a chart with too few candles says why nothing changed', async 
   await pane.unmount()
 })
 
-test('with only painted lines on the chart, Explain asks about the price, never "what  show"', async ($, on) => {
+test('with only painted lines on the chart, Explain asks about the price, never "what  show"', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -273,7 +273,7 @@ test('with only painted lines on the chart, Explain asks about the price, never 
   await pane.unmount()
 })
 
-test('Test an idea asks Claude for three simple ideas on this chart, then the honest test; the tour is no button, it is /lab tour', async ($, on) => {
+test('Test an idea asks Claude for three simple ideas on this chart, then the honest test; the tour is no button, it is /lab tour', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

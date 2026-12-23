@@ -40,7 +40,7 @@ test('the reset list says what goes in plain words, never the store\'s own names
   expect(ask).toContain('\nIt keeps nothing.\n')
   expect(ask).not.toMatch(/your rules/)
   expect(ask).not.toMatch(BANNED)
-  expect(ask.split('\n').at(-1)).toBe('Next: /lab-chart reset everything does it.')
+  expect(ask.split('\n').at(-1)).toBe('Next: /lab-chart reset everything')
   // The list wiped nothing.
   expect(m.size).toBe(8)
   // The member's AI shows the same list.
@@ -138,7 +138,7 @@ test('chart_read new is /lab new for the member\'s AI: the same words, nothing o
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const before = JSON.stringify([...m.entries()])
   const said = await call($, READ_TOOL_NAME, { new: true })
-  expect(said).toMatch(/^What's new on the Lab desk:\n· 1\.5\.5: /)
+  expect(said).toMatch(/^What's new on the Lab desk:\n· 1\.5\.6: /)
   expect(JSON.stringify([...m.entries()])).toBe(before)
   expect(w.opens).toEqual([])
   expect(said).toBe(await run($, 'lab', 'new'))

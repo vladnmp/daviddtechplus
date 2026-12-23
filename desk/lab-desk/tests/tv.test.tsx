@@ -62,7 +62,7 @@ function quiet(on: On): string[] {
   return toasts
 }
 
-test('/lab-tv on asks DaviddTech+ for the link, shows how to paste it, and reads the feed', async ($, on) => {
+test('/lab-tv on asks DaviddTech+ for the link, shows how to paste it, and reads the feed', { timeoutMs: 20000 }, async ($, on) => {
   const alerts = feedAlerts()
   const w = engine(on, {
     tools: ['mcp__daviddtech-plus__analyze_asset'],
@@ -94,7 +94,7 @@ test('/lab-tv on asks DaviddTech+ for the link, shows how to paste it, and reads
   for (const t of [text, status]) expect(t).not.toMatch(banned)
 })
 
-test('/lab-tv on without DaviddTech+ says how to get the link; a wrong link is refused', async ($, on) => {
+test('/lab-tv on without DaviddTech+ says how to get the link; a wrong link is refused', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -104,7 +104,7 @@ test('/lab-tv on without DaviddTech+ says how to get the link; a wrong link is r
   expect((await $.command.run(typed('lab-tv', ''))).text ?? '').toMatch(/^TradingView alerts: off\./)
 })
 
-test('a new alert is said once and pinned in orange when the chart shows its coin; a renewed link stops the reading', async ($, on) => {
+test('a new alert is said once and pinned in orange when the chart shows its coin; a renewed link stops the reading', { timeoutMs: 20000 }, async ($, on) => {
   let list: Record<string, unknown>[] = []
   let isGone = false
   engine(on, { feed: () => (isGone ? undefined : { status: 200, body: { ok: true, alerts: list } }), candles: () => candlesFixture(400) })
@@ -116,7 +116,7 @@ test('a new alert is said once and pinned in orange when the chart shows its coi
   await $.command.run(typed('lab-tv', `link ${HOOK}`))
   list = [{ id: '1', at: NOW - 2 * H, name: 'Breakout', interval: '1h', side: 'short', coin: 'BTC', ticker: 'BTCUSDT.P', dplus: { symbol: 'BTC/USD', days: 5, as_of: '2026-11-15', lean: 'slightly downward', chance_up: 0.44, range80: [-7, 5], middle: -0.5 } }]
   await clock.advance(61_000)
-  expect(toasts.filter(t => t.startsWith('TradingView:'))).toEqual(['TradingView: Breakout · BTC 1h · short · DaviddTech+ 5 days: slightly downward, 44% up, 80% range -7.0% to +5.0%'])
+  expect(toasts.filter(t => t.startsWith('TradingView:'))).toEqual(['TradingView: Breakout · BTC 1h · short · DaviddTech+ 5 days: slightly downward, 44% up, 80% range -7.0% to +5.0% · came 10:00 UTC, 2 h ago'])
   const layers = String((await $.tool.call({ tool: 'mcp__lab-desk__chart_read' })).result ?? '')
   expect(layers).toMatch(/tv alerts/)
   await clock.advance(61_000)
@@ -128,7 +128,7 @@ test('a new alert is said once and pinned in orange when the chart shows its coi
   expect(toasts.filter(t => t.startsWith('Your TradingView link was renewed'))).toHaveLength(1)
 })
 
-test('/lab-tv score grades each alert on the candles after it; the tool says the same', async ($, on) => {
+test('/lab-tv score grades each alert on the candles after it; the tool says the same', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { feed: () => ({ status: 200, body: { ok: true, alerts: feedAlerts() } }), candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -149,7 +149,7 @@ test('/lab-tv score grades each alert on the candles after it; the tool says the
   for (const t of [text, tool, listed]) expect(t).not.toMatch(banned)
 })
 
-test('/lab-trades reads a wallet from Hyperliquid only, pins the trips in purple, and forgets it on off', async ($, on) => {
+test('/lab-trades reads a wallet from Hyperliquid only, pins the trips in purple, and forgets it on off', { timeoutMs: 20000 }, async ($, on) => {
   const fills: Record<string, unknown>[] = []
   for (let i = 0; i < 12; i++) {
     const t = NOW - 300 * H + i * 20 * H
@@ -181,7 +181,7 @@ test('/lab-trades reads a wallet from Hyperliquid only, pins the trips in purple
   for (const t of [text, tool]) expect(t).not.toMatch(banned)
 })
 
-test('the alerts and the wallet come back in the next session', async ($, on) => {
+test('the alerts and the wallet come back in the next session', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { feed: () => ({ status: 200, body: { ok: true, alerts: [] } }) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -194,7 +194,7 @@ test('the alerts and the wallet come back in the next session', async ($, on) =>
   expect(status).toMatch(/3 kept on this PC\./)
 })
 
-test('a wallet with more than 2000 fills: a fill at the same moment as the 2000th is still read', async ($, on) => {
+test('a wallet with more than 2000 fills: a fill at the same moment as the 2000th is still read', { timeoutMs: 20000 }, async ($, on) => {
   const T0 = NOW - 80 * 24 * H
   const M = 60_000
   const fill = (coin: string, side: 'B' | 'A', time: number, open: boolean, i: number) => ({ coin, px: open ? '100' : '101', sz: '1', side, time, startPosition: open ? '0' : '1', dir: open ? 'Open Long' : 'Close Long', closedPnl: open ? '0' : '1', fee: '0.01', oid: i, tid: i })

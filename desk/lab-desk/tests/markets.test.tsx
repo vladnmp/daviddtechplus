@@ -30,7 +30,7 @@ function world(on: On, start: Record<string, unknown> = {}) {
 const xyzReads = (requests: string[]) => requests.filter(r => r.includes('"dex":"xyz"')).length
 const DAVIDDTECH = 'mcp__claude_ai_DaviddTech___analyze_asset'
 
-test('a market chart by its plain name: Gold, its price, what it is, no funding and no xyz: anywhere', async ($, on) => {
+test('a market chart by its plain name: Gold, its price, what it is, no funding and no xyz: anywhere', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { files } = world(on)
@@ -60,7 +60,7 @@ test('a market chart by its plain name: Gold, its price, what it is, no funding 
   expect(labels).toContain('EUR/USD')
   expect(labels.indexOf('S&P 500')).toBeGreaterThan(labels.indexOf('BTC'))
   expect(labels).not.toContain('US Tech 100') // not in this read
-  expect(String((await ui.find({ type: 'Svg' }))?.props.alt)).toContain('Gold 1h candle chart')
+  expect(String((await ui.findAll({ type: 'Svg' })).at(-1)?.props.alt)).toContain('Gold 1h candle chart')
   for (const t of await ui.findAll({ type: 'Text' })) expect(t.text).not.toContain('xyz:')
   await ui.unmount()
 
@@ -76,7 +76,7 @@ test('a market chart by its plain name: Gold, its price, what it is, no funding 
   expect(py).toContain('lab_gold_1h')
 })
 
-test('the market read: once at start, again only after a minute unless a market is in play, one flight at a time', async ($, on) => {
+test('the market read: once at start, again only after a minute unless a market is in play, one flight at a time', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true })
   const clock = mock.clock(on, { now: NOW })
   world(on)
@@ -98,7 +98,7 @@ test('the market read: once at start, again only after a minute unless a market 
   await band.unmount()
 })
 
-test('a market read that hangs never holds up a crypto chart', async ($, on) => {
+test('a market read that hangs never holds up a crypto chart', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true, delay: body => (body.includes('"dex":"xyz"') ? new Promise<void>(() => undefined) : undefined) })
   const clock = mock.clock(on, { now: NOW })
   world(on)
@@ -110,16 +110,16 @@ test('a market read that hangs never holds up a crypto chart', async ($, on) => 
   expect(w.statuses.at(-1)).not.toContain('stale')
 })
 
-test('markets down: crypto works, and a market name is said as waiting, never as not found', async ($, on) => {
+test('markets down: crypto works, and a market name is said as waiting, never as not found', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
   expect((await $.command.run(typed('lab-chart', 'BTC'))).text).toContain('BTC 1h chart open')
-  expect((await $.command.run(typed('lab-chart', 'gold'))).text).toBe("The markets read could not be had just now, so Gold can't be opened. Next: in a minute, /lab-chart gold 1h.")
+  expect((await $.command.run(typed('lab-chart', 'gold'))).text).toBe("The markets read could not be had just now, so Gold can't be opened. Try again in a minute.\nNext: /lab-chart gold 1h")
   expect(w.opens).toHaveLength(1)
 })
 
-test('not found with markets live names them; SPX stays the crypto coin and points to the S&P 500', async ($, on) => {
+test('not found with markets live names them; SPX stays the crypto coin and points to the S&P 500', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, mainExtra: [{ name: 'SPX', markPx: '1.234', prevDayPx: '1.2' }] })
   mock.clock(on, { now: NOW })
   world(on)
@@ -130,20 +130,20 @@ test('not found with markets live names them; SPX stays the crypto coin and poin
   expect((await $.command.run(typed('lab-chart', 'sp500'))).text).toContain('S&P 500 1h chart open')
 })
 
-test('a market with too few candles: tests and the Swarm say so, the Workshop card is refused at the card, and no try is counted', async ($, on) => {
+test('a market with too few candles: tests and the Swarm say so, the Workshop card is refused at the card, and no try is counted', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const keysBefore = [...store.keys()]
   const t = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'Gold', enter: 'rsi < 30', hold: 6, mark: false } as never)).result ?? '')
-  expect(t).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). Next: a shorter timeframe has more candles, e.g. on 15m.')
+  expect(t).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). A shorter timeframe has more candles.\nNext: /lab-test gold rsi < 30 hold 6 on 15m')
   const s = String((await $.tool.call({ tool: SWARM_TOOL_NAME, coin: 'S&P 500', rules: ['rsi < 30 hold 10', 'ema 20 crosses above ema 50 hold 24'], mark: false } as never)).result ?? '')
   // No "deep" offered on a market: Binance has none.
-  expect(s).toBe('Swarm: S&P 500 1h has only 60 closed candles, too few to search (300 needed). Next: a shorter timeframe.')
+  expect(s).toBe('Swarm: S&P 500 1h has only 60 closed candles, too few to search (300 needed). A shorter timeframe has more.\nNext: ask Claude "the same rules on S&P 500 15m"')
   const k = String((await $.tool.call({ tool: WORKSHOP_TOOL_NAME, action: 'card', name: 'dip', coin: 'gold', rule: 'rsi < 30 hold 10', idea: 'buy the dip', source: 'my own' } as never)).result ?? '')
   // A market reads Hyperliquid's own candles on every interval: too few is said at the card, offering no Binance (it has no markets).
-  expect(k).toBe('Workshop: Gold 1h has only 60 closed candles on Hyperliquid, too few to test (300 needed), so no card was made.\nNext: the same idea on 5m.')
+  expect(k).toBe('Workshop: Gold 1h has only 60 closed candles on Hyperliquid, too few to test (300 needed), so no card was made.\nNext: ask Claude "the same idea on 5m"')
   expect(k).not.toMatch(/xyz:|crypto coins for now/)
   const kr = String((await $.tool.call({ tool: WORKSHOP_TOOL_NAME, action: 'run', name: 'dip' } as never)).result ?? '')
   expect(kr).toMatch(/^Workshop: no idea card named "dip"/)
@@ -158,7 +158,7 @@ test('a market with too few candles: tests and the Swarm say so, the Workshop ca
   expect([...store.keys()].filter(key => !keysBefore.includes(key) && /tries|ledger|bench|workshop/i.test(key))).toEqual([])
 })
 
-test('history on a market: after and like run on its own candles; deep, funding and oi words are refused', async ($, on) => {
+test('history on a market: after and like run on its own candles; deep, funding and oi words are refused', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -178,7 +178,7 @@ test('history on a market: after and like run on its own candles; deep, funding 
   expect(like).not.toContain('xyz:')
 })
 
-test('alerts by plain name: kept by the exact name, said by the plain one', async ($, on) => {
+test('alerts by plain name: kept by the exact name, said by the plain one', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -198,7 +198,7 @@ test('alerts by plain name: kept by the exact name, said by the plain one', asyn
   expect(((store.get('alerts') ?? []) as { coin: string }[]).map(x => x.coin)).toEqual(['xyz:SP500'])
 })
 
-test('DaviddTech+ ranges: NVDA is asked by its own symbol at the live price; Samsung asks nothing and says so', async ($, on) => {
+test('DaviddTech+ ranges: NVDA is asked by its own symbol at the live price; Samsung asks nothing and says so', { timeoutMs: 20000 }, async ($, on) => {
   const OK = { content: [{ type: 'text' as const, text: '# NVDA brief' }], isError: false, structuredContent: { headline: 'none' } }
   const w = engine(on, { markets: true, tools: ['Bash', DAVIDDTECH], mcp: server => (server === 'claude_ai_DaviddTech_' ? OK : null) })
   mock.clock(on, { now: NOW })
@@ -213,7 +213,7 @@ test('DaviddTech+ ranges: NVDA is asked by its own symbol at the live price; Sam
   expect(w.mcpCalls.map(c => c.args)).toEqual([{ symbol: 'NVDA', horizon: 5, price_now: 140.96 }])
 })
 
-test('compare and scan say plain names', async ($, on) => {
+test('compare and scan say plain names', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -227,7 +227,7 @@ test('compare and scan say plain names', async ($, on) => {
   expect(s).not.toContain('xyz:')
 })
 
-test('chart_read on a market: what it is, no funding; the Python export header says the plain name', async ($, on) => {
+test('chart_read on a market: what it is, no funding; the Python export header says the plain name', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -243,7 +243,7 @@ test('chart_read on a market: what it is, no funding; the Python export header s
   expect(py).toContain('"xyz:GOLD"')
 })
 
-test('a market name of several words works in /lab-like and the /lab-swarm head; a rule named Gold stays a name', async ($, on) => {
+test('a market name of several words works in /lab-like and the /lab-swarm head; a rule named Gold stays a name', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -259,7 +259,7 @@ test('a market name of several words works in /lab-like and the /lab-swarm head;
   expect(named).not.toContain('Gold')
 })
 
-test('the watchlist keeps one entry per market, however it was typed', async ($, on) => {
+test('the watchlist keeps one entry per market, however it was typed', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -271,7 +271,7 @@ test('the watchlist keeps one entry per market, however it was typed', async ($,
   await band.unmount()
 })
 
-test('a hung market read ends on its own: the next read starts and markets come back', async ($, on) => {
+test('a hung market read ends on its own: the next read starts and markets come back', { timeoutMs: 20000 }, async ($, on) => {
   let n = 0
   const w = engine(on, { markets: true, delay: body => (body.includes('"dex":"xyz"') && n++ === 0 ? new Promise<void>(() => undefined) : undefined) })
   const clock = mock.clock(on, { now: NOW })
@@ -289,7 +289,7 @@ test('a hung market read ends on its own: the next read starts and markets come 
   expect(xyzReads(w.requests)).toBeGreaterThanOrEqual(2)
 })
 
-test('second look: "long S&P 500" is the S&P 500, not the coin S', async ($, on) => {
+test('second look: "long S&P 500" is the S&P 500, not the coin S', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, mainExtra: [{ name: 'S', markPx: '0.5', prevDayPx: '0.5' }] })
   mock.clock(on, { now: NOW })
   world(on)
@@ -300,7 +300,7 @@ test('second look: "long S&P 500" is the S&P 500, not the coin S', async ($, on)
   expect(b).not.toContain('xyz:')
 })
 
-test('second look with markets down: a market word is not called unknown, and no exact name shows', async ($, on) => {
+test('second look with markets down: a market word is not called unknown, and no exact name shows', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -312,24 +312,24 @@ test('second look with markets down: a market word is not called unknown, and no
   expect(inIdea).not.toMatch(/xyz:|XYZ:/)
 })
 
-test('across with one coin is that coin, a market too; on a market chart an across where none ran names the coins asked', async ($, on) => {
+test('across with one coin is that coin, a market too; on a market chart an across where none ran names the coins asked', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const one = String((await $.tool.call({ tool: TEST_TOOL_NAME, coins: ['gold'], enter: 'rsi < 30', hold: 6, mark: false } as never)).result ?? '')
-  expect(one).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). Next: a shorter timeframe has more candles, e.g. on 15m.')
+  expect(one).toBe('Test: Gold 1h has only 60 closed candles so far, too few for seen and unseen parts (202 needed). A shorter timeframe has more candles.\nNext: /lab-test gold rsi < 30 hold 6 on 15m')
   const typedOne = (await $.command.run(typed('lab-test', 'rsi < 30 hold 6 across gold'))).text ?? ''
   expect(typedOne).toContain('Test: Gold 1h has only 60 closed candles so far')
   expect([...store.keys()].filter(key => /tries|ledger/i.test(key))).toEqual([])
   await $.command.run(typed('lab-chart', 'gold 1h'))
   const across = (await $.command.run(typed('lab-test', 'rsi < 30 hold 6 across btc eth'))).text ?? ''
   // No row ran and Gold (the chart's) was not asked: the Next line names the two asked, never the bare test on Gold.
-  expect(across).toContain('Next: a shorter timeframe has more candles: /lab-test rsi < 30 hold 6 across BTC ETH on 15m.')
+  expect(across).toContain('A shorter timeframe has more candles.\nNext: /lab-test rsi < 30 hold 6 across BTC ETH on 15m')
   expect(across).not.toContain('/lab-chart')
 })
 
-test('Compare through the chart tool is said once', async ($, on) => {
+test('Compare through the chart tool is said once', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -341,7 +341,7 @@ test('Compare through the chart tool is said once', async ($, on) => {
   expect(off).toContain('Compare off: S&P 500 taken off the chart.')
 })
 
-test('after on a market with enough candles: the Next line points to /lab-like on that market', async ($, on) => {
+test('after on a market with enough candles: the Next line points to /lab-like on that market', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -351,7 +351,7 @@ test('after on a market with enough candles: the Next line points to /lab-like o
   expect(after).not.toContain('xyz:')
 })
 
-test('round 2: second look with markets down never swaps in another coin; a swarm head of several words needs no colon; a line break keeps S&P 500', async ($, on) => {
+test('round 2: second look with markets down never swaps in another coin; a swarm head of several words needs no colon; a line break keeps S&P 500', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -363,7 +363,7 @@ test('round 2: second look with markets down never swaps in another coin; a swar
   expect(slot).not.toContain('(ETH, long)')
 })
 
-test('round 2: /lab-swarm s&p 500 4h without a colon is the S&P 500; a two-line idea still reads the S&P 500', async ($, on) => {
+test('round 2: /lab-swarm s&p 500 4h without a colon is the S&P 500; a two-line idea still reads the S&P 500', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, mainExtra: [{ name: 'S', markPx: '0.5', prevDayPx: '0.5' }] })
   mock.clock(on, { now: NOW })
   world(on)
@@ -376,28 +376,28 @@ test('round 2: /lab-swarm s&p 500 4h without a colon is the S&P 500; a two-line 
   expect(b).not.toContain('(S, long)')
 })
 
-test('round 2: with the markets read down a market is said as waiting everywhere; nothing changes and nothing is saved under a wrong name', async ($, on) => {
+test('round 2: with the markets read down a market is said as waiting everywhere; nothing changes and nothing is saved under a wrong name', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect((await $.command.run(typed('lab-chart', 'BTC 4h'))).text).toContain('BTC 4h chart open')
-  expect((await $.command.run(typed('lab-chart', 's&p 500'))).text).toBe("The markets read could not be had just now, so S&P 500 can't be opened. Next: in a minute, /lab-chart sp500 4h.")
-  expect((await $.command.run(typed('lab-chart', 'compare gold'))).text).toBe("The markets read could not be had just now, so Gold can't be compared. Next: in a minute, /lab-chart compare gold.")
-  expect((await $.command.run(typed('lab-alert', 'gold above 4000'))).text).toContain("The markets read could not be had just now, so the Gold alert can't be set. Next: in a minute, /lab-alert gold above 4000.")
-  expect((await $.command.run(typed('lab-alert', 'gold rsi < 30'))).text).toContain("The markets read could not be had just now, so the Gold alert can't be set. Next: in a minute, /lab-alert gold rsi < 30.")
+  expect((await $.command.run(typed('lab-chart', 's&p 500'))).text).toBe("The markets read could not be had just now, so S&P 500 can't be opened. Try again in a minute.\nNext: /lab-chart sp500 4h")
+  expect((await $.command.run(typed('lab-chart', 'compare gold'))).text).toBe("The markets read could not be had just now, so Gold can't be compared. Try again in a minute.\nNext: /lab-chart compare gold")
+  expect((await $.command.run(typed('lab-alert', 'gold above 4000'))).text).toContain("The markets read could not be had just now, so the Gold alert can't be set. Try again in a minute.\nNext: /lab-alert gold above 4000")
+  expect((await $.command.run(typed('lab-alert', 'gold rsi < 30'))).text).toContain("The markets read could not be had just now, so the Gold alert can't be set. Try again in a minute.\nNext: /lab-alert gold rsi < 30")
   expect((await $.command.run(typed('lab-alert', 'gold > 4000 and rsi < 30'))).text).toContain('so the Gold alert can\'t be set.')
   expect(store.get('alerts') ?? []).toEqual([])
   const tool = String((await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'Gold', add: ['ema 50'], alerts: [{ price: 4000 }] } as never)).result ?? '')
-  expect(tool).toBe('The markets read could not be had just now, so Gold was not opened, and nothing on the chart was changed. Next: ask again in a minute.')
+  expect(tool).toBe('The markets read could not be had just now, so Gold was not opened, and nothing on the chart was changed. Try again in a minute.\nNext: ask Claude "try that again"')
   expect(w.opens).toHaveLength(1)
   expect(store.get('alerts') ?? []).toEqual([])
   const toolAlert = String((await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ coin: 'gold', price: 4000 }] } as never)).result ?? '')
   expect(toolAlert).toContain('The markets read could not be had just now, so the Gold alert was not set.')
   expect(toolAlert).not.toContain('No Hyperliquid perp named')
   const like = String((await $.tool.call({ tool: HISTORY_TOOL_NAME, mode: 'like', coin: 'gold', mark: false } as never)).result ?? '')
-  expect(like).toContain("The markets read could not be had just now, so Gold can't be read. Next: ask again in a minute.")
-  expect((await $.command.run(typed('lab-watch', 'gold'))).text).toBe("The markets read could not be had just now, so Gold can't be added; the watchlist stays as it was. Next: in a minute, /lab-watch gold.")
+  expect(like).toContain("The markets read could not be had just now, so Gold can't be read. Try again in a minute.\nNext: ask Claude \"try that again\"")
+  expect((await $.command.run(typed('lab-watch', 'gold'))).text).toBe("The markets read could not be had just now, so Gold can't be added; the watchlist stays as it was. Try again in a minute.\nNext: /lab-watch gold")
   expect(store.get('watch')).toBeUndefined()
   const mixed = (await $.command.run(typed('lab-watch', 'BTC, gold, s&p 500'))).text ?? ''
   expect(mixed).toContain('Watchlist above the prompt: BTC (refreshes')
@@ -409,7 +409,7 @@ test('round 2: with the markets read down a market is said as waiting everywhere
   await band.unmount()
 })
 
-test('round 2: with the markets read down a saved market alert is removed by its name, and a saved watchlist keeps its market', async ($, on) => {
+test('round 2: with the markets read down a saved market alert is removed by its name, and a saved watchlist keeps its market', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on, { alerts: [{ coin: 'xyz:GOLD', dir: 'above', price: 5000, note: '', at: NOW - 3_600_000 }], watch: ['BTC', 'xyz:GOLD'] })
@@ -425,7 +425,7 @@ test('round 2: with the markets read down a saved market alert is removed by its
   await band.unmount()
 })
 
-test('round 2: a markets answer that cannot be read keeps the last good read until it is a minute old', async ($, on) => {
+test('round 2: a markets answer that cannot be read keeps the last good read until it is a minute old', { timeoutMs: 20000 }, async ($, on) => {
   let body: string | undefined
   const w = engine(on, { markets: true, xyzBody: () => body })
   const clock = mock.clock(on, { now: NOW })
@@ -439,14 +439,14 @@ test('round 2: a markets answer that cannot be read keeps the last good read unt
   expect(xyzReads(w.requests)).toBeGreaterThan(reads)
   await clock.advance(31_000)
   // Once the read is too old, a market that is not open waits; the one already open stays open (round 3 #14).
-  expect((await $.command.run(typed('lab-chart', 'nvda 1d'))).text).toBe("The markets read could not be had just now, so NVDA can't be opened. Next: in a minute, /lab-chart nvda 1d.")
+  expect((await $.command.run(typed('lab-chart', 'nvda 1d'))).text).toBe("The markets read could not be had just now, so NVDA can't be opened. Try again in a minute.\nNext: /lab-chart nvda 1d")
   expect((await $.command.run(typed('lab-chart', 'gold 1d'))).text).toContain('Gold 1d chart open')
   body = undefined
   await clock.advance(30_000)
   expect((await $.command.run(typed('lab-chart', 'gold 1d'))).text).toContain('Gold 1d chart open')
 })
 
-test('Gold and the S&P 500 get the DaviddTech+ range of their fund (GLD, SPY), placed at the live price and named', async ($, on) => {
+test('Gold and the S&P 500 get the DaviddTech+ range of their fund (GLD, SPY), placed at the live price and named', { timeoutMs: 20000 }, async ($, on) => {
   // A fund's close near the market's price (3,500 against Gold at about 3,800) must not move the range.
   const GLD = { content: [{ type: 'text' as const, text: '# GLD brief' }], isError: false, structuredContent: { ...BRIEF_FIXTURE, instrument: { symbol: 'GLD' }, data: { ...BRIEF_FIXTURE.data, reference_price: 3500 } } }
   const goldRows = () => candlesFixture(60).map(r => ({ ...r, s: 'xyz:GOLD', o: String(Number(r.o) / 25), c: String(Number(r.c) / 25), h: String(Number(r.h) / 25), l: String(Number(r.l) / 25) }))

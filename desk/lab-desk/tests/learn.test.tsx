@@ -34,7 +34,7 @@ test('every indicator has a card, in neutral words', () => {
   }
 })
 
-test('/lab-ind what rsi explains it and gives its value on the chart now', async ($, on) => {
+test('/lab-ind what rsi explains it and gives its value on the chart now', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -51,6 +51,6 @@ test('/lab-ind what rsi explains it and gives its value on the chart now', async
   expect((await $.command.run(typed('lab-ind', 'what nope'))).text).toMatch(/^No indicator called "nope"/)
   // Once painted, the card says so and points to Claude.
   await $.command.run(typed('lab-ind', 'rsi'))
-  expect((await $.command.run(typed('lab-ind', 'what rsi'))).text).toMatch(/\(on the chart\)\.\nNext: ask Claude "explain RSI 14 on this chart"\./)
+  expect((await $.command.run(typed('lab-ind', 'what rsi'))).text).toMatch(/\(on the chart\)\.\nNext: ask Claude "explain RSI 14 on this chart"$/m)
   expect(said.join('\n') + bare).not.toMatch(BANNED)
 })

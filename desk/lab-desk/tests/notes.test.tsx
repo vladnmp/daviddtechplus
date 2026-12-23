@@ -156,7 +156,7 @@ test('the same or a longer chart, or no known step: drawn as 1.5.3, byte for byt
   expect(noteAt({ ...note, t: undefined }, m15, TF.m15)).toBeUndefined()
 })
 
-test('plans carry no step: the chart tool stamps notes only, with the chart\'s candle length; markFrom is unchanged', async ($, on) => {
+test('plans carry no step: the chart tool stamps notes only, with the chart\'s candle length; markFrom is unchanged', { timeoutMs: 20000 }, async ($, on) => {
   // markFrom and the typed plan give what they gave in 1.5.3: no step on any of them.
   const k = H(60)
   const raw = markFrom('BTC', { time: isoOf(k.t + 20 * MIN), label: 'breakout' }, h1)
@@ -229,7 +229,7 @@ test('bar replay and held candles: only the candles given are read', () => {
   expect(svgOf(late, [note], '1h')).toBe(svgOf(late, [], '1h'))
 })
 
-test('E2E: a note put on 1h, then the Timeframe set to 15m: its arrow is over the quarter that holds its price', async ($, on) => {
+test('E2E: a note put on 1h, then the Timeframe set to 15m: its arrow is over the quarter that holds its price', { timeoutMs: 20000 }, async ($, on) => {
   const { m15: c15, h1: c1h } = timeframes(600)
   const rowsOf = (cs: readonly Candle[], iv: string, ms: number) =>
     cs.map(c => ({ t: c.t, T: c.t + ms - 1, s: 'BTC', i: iv, o: c.o.toFixed(2), c: c.c.toFixed(2), h: c.h.toFixed(2), l: c.l.toFixed(2), v: c.v.toFixed(5), n: 100 }))

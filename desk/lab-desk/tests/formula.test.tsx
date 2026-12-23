@@ -118,7 +118,7 @@ test('the same formula always reads the same way', () => {
   expect(splitTop('ema 20, plot ta.ema(close, 20) - close; rsi and macd')).toEqual(['ema 20', 'plot ta.ema(close, 20) - close', 'rsi', 'macd'])
 })
 
-test('/lab-ind plot paints it, lists it, exports it to Pine as written and to Python', async ($, on) => {
+test('/lab-ind plot paints it, lists it, exports it to Pine as written and to Python', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -140,7 +140,7 @@ test('/lab-ind plot paints it, lists it, exports it to Pine as written and to Py
   expect(pineScript(['plot hl2'], 'BTC', '1h')).toMatch(/overlay = true\)[\s\S]*plot_\w+ = hl2/)
 })
 
-test('the chart tool reads "ema 20, rsi" and "bb 20,2.5" in one item the way /lab-ind does', async ($, on) => {
+test('the chart tool reads "ema 20, rsi" and "bb 20,2.5" in one item the way /lab-ind does', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

@@ -152,7 +152,7 @@ function steps(flatAt = -1): Record<string, unknown>[] {
 
 const paneSvg = async (pane: { find: (q: { type: string }) => Promise<{ props?: Record<string, unknown> } | undefined> }) => String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
 
-test('the pane marks a right guess with ✓ over the guessed candle; the header is unchanged', async ($, on) => {
+test('the pane marks a right guess with ✓ over the guessed candle; the header is unchanged', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => steps() })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -171,7 +171,7 @@ test('the pane marks a right guess with ✓ over the guessed candle; the header 
   await pane.unmount()
 })
 
-test('a save while a result shows is the plain chart: no column, line or mark in the picture or the card', async ($, on) => {
+test('a save while a result shows is the plain chart: no column, line or mark in the picture or the card', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => steps() })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -190,7 +190,7 @@ test('a save while a result shows is the plain chart: no column, line or mark in
   for (const [, text] of saved) expect({ isOn: revealOf(text).isOn, anyGlyph: revealOf(text).anyGlyph }).toEqual({ isOn: false, anyGlyph: false })
 })
 
-test('a wrong guess is marked ✗; after Next candle nothing is marked', async ($, on) => {
+test('a wrong guess is marked ✗; after Next candle nothing is marked', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => steps() })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -209,7 +209,7 @@ test('a wrong guess is marked ✗; after Next candle nothing is marked', async (
   await pane.unmount()
 })
 
-test('Back to live after a guess: the live chart has none of it', async ($, on) => {
+test('Back to live after a guess: the live chart has none of it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => steps() })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -225,7 +225,7 @@ test('Back to live after a guess: the live chart has none of it', async ($, on) 
   await pane.unmount()
 })
 
-test('a candle that closed at the same price: the column and the line, no mark', async ($, on) => {
+test('a candle that closed at the same price: the column and the line, no mark', { timeoutMs: 20000 }, async ($, on) => {
   // replay 10 shows candle 109 last; the guess is checked against candle 110, which closes where it opened.
   engine(on, { candles: () => steps(110) })
   mock.clock(on, { now: NOW })

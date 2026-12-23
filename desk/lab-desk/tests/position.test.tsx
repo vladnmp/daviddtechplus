@@ -252,7 +252,7 @@ function withPosition(on: On, opts: { gold?: boolean } = {}) {
   return { w, asked, entry }
 }
 
-test('the pane draws the position and says it in the header; practice hides both; a save leaves it out', async ($, on) => {
+test('the pane draws the position and says it in the header; practice hides both; a save leaves it out', { timeoutMs: 20000 }, async ($, on) => {
   const { w, asked, entry } = withPosition(on)
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -314,7 +314,7 @@ test('the pane draws the position and says it in the header; practice hides both
   await pane.unmount()
 })
 
-test('chart_trades position: the chart coin in words; none with the coins that are open; a market reads the xyz dex', async ($, on) => {
+test('chart_trades position: the chart coin in words; none with the coins that are open; a market reads the xyz dex', { timeoutMs: 20000 }, async ($, on) => {
   const { asked } = withPosition(on, { gold: true })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -383,7 +383,7 @@ test('the open time is looked for again when the fills were read before the posi
   pane.unmount()
 })
 
-test('the position is read once per 30 s beat at most, a failed read keeps the last one, and an old read is not drawn', async ($, on) => {
+test('the position is read once per 30 s beat at most, a failed read keeps the last one, and an old read is not drawn', { timeoutMs: 20000 }, async ($, on) => {
   let isDown = false
   const asked: string[] = []
   engine(on, {

@@ -7,7 +7,7 @@ import type { Candle } from '../types'
 import { INTERVALS } from './data'
 import { day, pct, spread, wilson, MIN_CASES } from './history'
 import type { TvAlert } from './live'
-import { alertInterval } from './live'
+import { alertInterval, isBefore } from './live'
 
 /** Purple that reads on the dark and the light panel alike (about 3.5:1 or more on both). */
 export const TRADE_INK = '#ab47bc'
@@ -17,9 +17,18 @@ export const FILLS_DAYS = 90
 /** An alert counts as taken when a trip opens its way within this many of its candles. */
 export const TAKEN_WITHIN = 3
 
-export type Fill = { coin: string; px: number; sz: number; side: 'B' | 'A'; time: number; start: number; dir: string; closedPnl: number; fee: number }
+/**
+ * One fill. The last six are kept when Hyperliquid sends them (1.5.6, for the 1:1 read): `oid` the order, `tid` the
+ * trade (one per fill in a 1:1 read; an aggregated row carries the tid of one of the fills it joins), `hash` the
+ * transaction, `builderFee` (absent when 0; `fee` already holds it), `crossed` (true: it took from the book), `feeToken`.
+ */
+export type Fill = { coin: string; px: number; sz: number; side: 'B' | 'A'; time: number; start: number; dir: string; closedPnl: number; fee: number; oid?: number; tid?: number; hash?: string; builderFee?: number; crossed?: boolean; feeToken?: string }
 
-export type Trip = { coin: string; side: 'long' | 'short'; open: number; close: number | null; entry: number; exit: number | null; size: number; net: number; fees: number; fills: number }
+/** `size` is all that was ever added to the trip; `left`, on a trip still open, is what is still open of it. */
+export type Trip = { coin: string; side: 'long' | 'short'; open: number; close: number | null; entry: number; exit: number | null; size: number; net: number; fees: number; fills: number; left?: number }
+
+/** A fill on a position opened before the fills read: an add, or a close with what it realised (before fees). */
+export type OlderFill = { coin: string; time: number; isClose: boolean; pnl: number }
 
 /** A 0x address, 40 hex digits; null if it isn't one. */
 export function walletOf(text: string): string | null {
@@ -30,9 +39,12 @@ export function walletOf(text: string): string | null {
 /** "0x12ab…9f3c": how the desk shows an address. */
 export const shortWallet = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`
 
-/** The request body for one window of fills. */
-export function fillsRequest(user: string, startTime: number, endTime: number) {
-  return { type: 'userFillsByTime', user, startTime, endTime, aggregateByTime: true }
+/**
+ * The request body for one window of fills. `aggregate` true (the trips' read): the parts of one order filled at one
+ * moment come as one row; false (the 1:1 read): one row per fill. The two kinds of rows never go in one list.
+ */
+export function fillsRequest(user: string, startTime: number, endTime: number, aggregate = true) {
+  return { type: 'userFillsByTime', user, startTime, endTime, aggregateByTime: aggregate }
 }
 
 const num = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN)
@@ -49,25 +61,48 @@ export function parseFills(raw: unknown): Fill[] {
     if (![f.px, f.sz, f.time, f.start].every(Number.isFinite) || f.px <= 0 || f.sz <= 0) continue
     if (!Number.isFinite(f.closedPnl)) f.closedPnl = 0
     if (!Number.isFinite(f.fee)) f.fee = 0
+    // Kept only when sent; an id that is not a whole number JavaScript holds exactly is left out (it could match another).
+    const oid = num(o.oid)
+    const tid = num(o.tid)
+    const builderFee = num(o.builderFee)
+    if (Number.isSafeInteger(oid)) f.oid = oid
+    if (Number.isSafeInteger(tid)) f.tid = tid
+    if (typeof o.hash === 'string' && o.hash !== '') f.hash = o.hash
+    if (o.builderFee !== undefined && o.builderFee !== null && Number.isFinite(builderFee)) f.builderFee = builderFee
+    if (typeof o.crossed === 'boolean') f.crossed = o.crossed
+    if (typeof o.feeToken === 'string' && o.feeToken !== '') f.feeToken = o.feeToken
     out.push(f)
   }
   return out.sort((a, b) => a.time - b.time)
 }
 
-/** Fills joined to the kept ones with no repeats (same coin, time, side, price and size). */
+/**
+ * Fills joined to the kept ones with no repeats. Two rows that both carry a trade id are the same fill when the id and
+ * side match (both sides of one trade share an id); otherwise when coin, time, side, price and size match. Only fresh
+ * rows are checked against the kept ones, as before 1.5.6. The newest 10,000 stay.
+ */
 export function keepFills(kept: readonly Fill[], fresh: readonly Fill[]): Fill[] {
-  const key = (f: Fill) => `${f.coin}|${f.time}|${f.side}|${f.px}|${f.sz}`
-  const seen = new Set(kept.map(key))
-  return [...kept, ...fresh.filter(f => !seen.has(key(f)))].sort((a, b) => a.time - b.time).slice(-10_000)
+  const value = (f: Fill) => `${f.coin}|${f.time}|${f.side}|${f.px}|${f.sz}`
+  const trade = (f: Fill) => `${f.tid}|${f.side}`
+  const tids = new Set<string>()
+  const values = new Set<string>()
+  const untagged = new Set<string>()
+  for (const f of kept) {
+    values.add(value(f))
+    if (f.tid === undefined) untagged.add(value(f))
+    else tids.add(trade(f))
+  }
+  const isRepeat = (f: Fill) => (f.tid === undefined ? values.has(value(f)) : tids.has(trade(f)) || untagged.has(value(f)))
+  return [...kept, ...fresh.filter(f => !isRepeat(f))].sort((a, b) => a.time - b.time).slice(-10_000)
 }
 
 /**
  * Round trips per coin: a trip opens when the position leaves zero and ends when it is back at zero; a fill that
  * flips the position ends one trip and opens the next (its fee split by size). Net = closed PnL minus fees; funding is
  * not in fills and not counted. A trip still open has close null. The first fills of a coin may start mid-position
- * (startPosition not zero): that part is left out, as its opening is older than the window read.
+ * (startPosition not zero): that part is left out, as its opening is older than the window read, and put in `older`.
  */
-export function roundTrips(fills: readonly Fill[]): Trip[] {
+export function roundTrips(fills: readonly Fill[], older: OlderFill[] = []): Trip[] {
   const byCoin = new Map<string, Fill[]>()
   for (const f of fills) {
     const list = byCoin.get(f.coin)
@@ -82,10 +117,12 @@ export function roundTrips(fills: readonly Fill[]): Trip[] {
     // The exit is the size-weighted price of the closing fills, as the entry is of the opening ones.
     let outSz = 0
     let outPx = 0
+    let held = 0
     for (const f of list) {
       const start = f.start
       const signed = f.side === 'B' ? f.sz : -f.sz
       const after = start + signed
+      held = Math.abs(after)
       // Hyperliquid's startPosition is the truth: a trip that doesn't match it had fills outside the window.
       if (cur && (flat(start) || Math.sign(start) !== (cur.side === 'long' ? 1 : -1))) cur = null
       if (flat(start)) {
@@ -115,24 +152,54 @@ export function roundTrips(fills: readonly Fill[]): Trip[] {
           trips.push(cur)
           cur = null
         }
-      }
+      } else older.push({ coin, time: f.time, isClose: !adds, pnl: f.closedPnl })
       if (crosses) {
         cur = open(coin, f, Math.abs(after), after > 0 ? 'long' : 'short', 1 - closeShare)
         outSz = 0
         outPx = 0
       }
     }
-    if (cur) trips.push(cur)
+    if (cur) trips.push({ ...cur, left: held })
   }
   return trips.sort((a, b) => a.open - b.open)
 }
+
+/** The fills roundTrips leaves out: on a position opened before the first fill read, until it is flat or flips. */
+export function olderFills(fills: readonly Fill[]): OlderFill[] {
+  const older: OlderFill[] = []
+  roundTrips(fills, older)
+  return older
+}
+
+/** Those fills in one line, per coin; `when` is what they were opened before ("these 90 days"). '' when there are none. */
+export function olderText(older: readonly OlderFill[], when: string): string {
+  if (older.length === 0) return ''
+  const coins = new Map<string, OlderFill[]>()
+  for (const x of older) {
+    const list = coins.get(x.coin)
+    if (list) list.push(x)
+    else coins.set(x.coin, [x])
+  }
+  const rows = [...coins.entries()].sort((a, b) => b[1].length - a[1].length)
+  const parts = rows.slice(0, 5).map(([coin, list]) => {
+    const closes = list.filter(x => x.isClose)
+    const adds = list.length - closes.length
+    const words = [adds ? `${adds} add${adds === 1 ? '' : 's'}` : '', closes.length ? `${closes.length} close${closes.length === 1 ? '' : 's'}, realised ${usd(closes.reduce((a, x) => a + x.pnl, 0))} before fees` : '']
+    return `${coin} ${words.filter(x => x !== '').join(' and ')}`
+  })
+  if (rows.length > 5) parts.push(`${rows.length - 5} more coin${rows.length === 6 ? '' : 's'}`)
+  return `On positions opened before ${when}, so not counted here: ${parts.join(' · ')}.`
+}
+
+/** The size still open of a trip in words ("1.00"), when it is open and not the whole of it; else null. */
+const leftOf = (t: Trip) => (t.close === null && t.left !== undefined && round(t.left) !== round(t.size) ? round(t.left) : null)
 
 /** Pins for one coin: ▲ a long opening, ▼ a short opening, • a close at its price. The newest `max`. */
 export function tripPins(trips: readonly Trip[], coin: string, max = 200): { t: number; dir: 'up' | 'down' | 'dot'; price?: number; label: string }[] {
   const out: { t: number; dir: 'up' | 'down' | 'dot'; price?: number; label: string }[] = []
   for (const tr of trips) {
     if (tr.coin !== coin) continue
-    out.push({ t: tr.open, dir: tr.side === 'long' ? 'up' : 'down', label: `${tr.side} ${round(tr.size)}` })
+    out.push({ t: tr.open, dir: tr.side === 'long' ? 'up' : 'down', label: leftOf(tr) ? `${tr.side} ${leftOf(tr)} open` : `${tr.side} ${round(tr.size)}` })
     if (tr.close !== null && tr.exit !== null) out.push({ t: tr.close, dir: 'dot', price: tr.exit, label: `${tr.net >= 0 ? '+' : '-'}$${Math.abs(tr.net).toFixed(0)}` })
   }
   return out.sort((a, b) => a.t - b.t).slice(-max)
@@ -217,16 +284,16 @@ function dayName(t: number, end: number, clock = false): string {
  * The trips closed in the last `days` days up to `end` (now, or bar replay's point), for "how did my week go?": count,
  * net after fees and the fees, the best and worst trip, per coin, the share that made money only from MIN_CASES trips,
  * and the trips still open. Each closed trip counts whole (its opening fee too), so nets and fees add up. `since` when
- * the read does not reach back to the window's start.
+ * the read does not reach back to the window's start. `older` is olderText's line for the window, if any.
  */
-export function windowText(trips: readonly Trip[], wallet: string, days: number, end: number, since?: string): string {
+export function windowText(trips: readonly Trip[], wallet: string, days: number, end: number, since?: string, older = ''): string {
   const span = since ? `since ${since}` : days === 1 ? 'in the last day' : `in the last ${days} days`
   const done = tripsIn(trips, end - days * DAY, end)
   const open = trips.filter(t => t.close === null)
   const count = (n: number) => `${n} trip${n === 1 ? '' : 's'}`
   const netOf = (list: readonly Trip[]) => list.reduce((a, t) => a + t.net, 0)
   const lines: string[] = []
-  if (done.length === 0) lines.push(`No trades closed ${span}.`)
+  if (done.length === 0) lines.push(older === '' ? `No trades closed ${span}.` : `No round trip finished ${span}.`)
   else {
     const fees = done.reduce((a, t) => a + t.fees, 0)
     lines.push(`Trades of ${shortWallet(wallet)} closed ${span}: ${done.length} round trip${done.length === 1 ? '' : 's'}, net ${usd(netOf(done))} after fees (fees ${usd(-fees)}); funding not counted.`)
@@ -250,6 +317,7 @@ export function windowText(trips: readonly Trip[], wallet: string, days: number,
     const won = done.filter(t => t.net > 0).length
     lines.push(done.length >= MIN_CASES ? `Made money: ${won} of ${done.length} trips (${share(won / done.length)}).` : `Under ${MIN_CASES} trips in this window, so no made-money share yet.`)
   }
+  if (older !== '') lines.push(older)
   if (open.length) lines.push(`Still open: ${open.slice(0, 5).map(t => `${t.side} ${t.coin} since ${dayName(t.open, end, true)} UTC`).join(', ')}${open.length > 5 ? ` and ${open.length - 5} more` : ''}.`)
   return lines.join('\n')
 }
@@ -273,22 +341,29 @@ export function alertHabits(alerts: readonly TvAlert[], trips: readonly Trip[], 
 
 /**
  * The alerts you took against the ones you skipped: how many, how late, and what each kind did 20 candles on (the
- * move in the alert's direction from `moveOf`, which reads the candles).
+ * move in the alert's direction from `moveOf`, which reads the candles). One trade counts once: of several alerts it
+ * answered, the first.
  */
 export function habitsText(h: readonly Habit[], moveOf: (a: TvAlert) => number | null): string {
   if (h.length === 0) return 'No long or short TradingView alert on a coin this wallet trades yet.'
   const taken = h.filter(x => x.trip)
   const skipped = h.filter(x => !x.trip)
-  const lines = [`Of ${h.length} long or short alerts on coins you trade, you took ${taken.length} and skipped ${skipped.length} (taken = a trip opened its way within ${TAKEN_WITHIN} of its candles).`]
-  if (taken.length >= MIN_CASES) lines.push(`Median time from alert to your trade: ${hours(median(taken.map(x => x.lagMs as number)))}.`)
-  const mt = taken.map(x => moveOf(x.alert)).filter((x): x is number => x !== null)
+  const byTrip = new Map<Trip, Habit>()
+  for (const x of taken) {
+    const was = byTrip.get(x.trip as Trip)
+    if (!was || x.alert.at < was.alert.at) byTrip.set(x.trip as Trip, x)
+  }
+  const once = [...byTrip.values()]
+  const lines = [`Of ${h.length} long or short alerts on coins you trade, you took ${taken.length} and skipped ${skipped.length} (taken = a trip opened its way within ${TAKEN_WITHIN} of its candles).${once.length < taken.length ? ` The ${taken.length} taken led to ${once.length} trade${once.length === 1 ? '' : 's'}; below, each trade counts once.` : ''}`]
+  if (once.length >= MIN_CASES) lines.push(`Median time from alert to your trade: ${hours(median(once.map(x => x.lagMs as number)))}.`)
+  const mt = once.map(x => moveOf(x.alert)).filter((x): x is number => x !== null)
   const ms = skipped.map(x => moveOf(x.alert)).filter((x): x is number => x !== null)
   if (mt.length >= MIN_CASES && ms.length >= MIN_CASES) {
     const a = spread(mt)
     const b = spread(ms)
     lines.push(`20 candles on, in the alert's direction: taken ones median ${pct(a.median, 1)} (went its way ${share(a.up)}), skipped ones median ${pct(b.median, 1)} (${share(b.up)}).`)
-  } else lines.push(`Taken vs skipped moves: ${mt.length} and ${ms.length} graded so far, under ${MIN_CASES} each: no numbers yet.`)
-  const tripsTaken = taken.map(x => x.trip as Trip).filter(t => t.close !== null)
+  } else lines.push(`Taken vs skipped moves: ${mt.length} taken and ${ms.length} skipped graded so far; each side needs ${MIN_CASES}, so no numbers yet.`)
+  const tripsTaken = once.map(x => x.trip as Trip).filter(t => t.close !== null)
   if (tripsTaken.length >= MIN_CASES) lines.push(`Trips that followed an alert: net ${usd(tripsTaken.reduce((s, t) => s + t.net, 0))}, made money ${share(tripsTaken.filter(t => t.net > 0).length / tripsTaken.length)}.`)
   return lines.join('\n')
 }
@@ -298,12 +373,13 @@ export function tripList(trips: readonly Trip[], n = 8): string {
   return trips
     .slice(-n)
     .reverse()
-    .map(t => `- ${day(t.open)} UTC · ${t.coin} ${t.side} ${round(t.size)} at ${t.entry.toPrecision(5)}${t.close !== null && t.exit !== null ? ` → ${t.exit.toPrecision(5)}, ${usd(t.net)}` : ' · open'}`)
+    .map(t => `- ${day(t.open)} UTC · ${t.coin} ${t.side} ${round(t.size)} at ${t.entry.toPrecision(5)}${t.close !== null && t.exit !== null ? ` → ${t.exit.toPrecision(5)}, ${usd(t.net)}` : leftOf(t) ? ` · ${leftOf(t)} still open` : ' · open'}`)
     .join('\n')
 }
 
 /** The move 20 candles on from the first candle opening after the alert, in its direction (no funding: a quick read). */
 export function moveAfter(a: TvAlert, candles: readonly Candle[], k = 20): number | null {
+  if (isBefore(candles, a.at, INTERVALS[alertInterval(a)] ?? 3_600_000)) return null
   let i = candles.findIndex(c => c.t >= a.at)
   if (i < 0 || i + k - 1 >= candles.length) return null
   const o = (candles[i] as Candle).o

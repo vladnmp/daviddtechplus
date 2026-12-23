@@ -59,7 +59,7 @@ function parseCondition(text: string, market: Market | null, chartCoin: string |
     // Read as if the market were listed: a mistyped alert gets its own answer now, never a retry that fails later.
     const r = parseWhenAlert(words.slice(1).join(' '), market, marketKeyOf(first), chartInterval, now)
     if (r === null || 'error' in r) return r
-    return { error: `${MARKETS_AWAITED}, so the ${awaitedNames(first)} alert can't be set. Next: in a minute, /lab-alert ${[cmdOf(marketKeyOf(first)), ...words.slice(1)].join(' ')}.` }
+    return { error: `${MARKETS_AWAITED}, so the ${awaitedNames(first)} alert can't be set. Try again in a minute.\nNext: /lab-alert ${[cmdOf(marketKeyOf(first)), ...words.slice(1)].join(' ')}` }
   }
   const before = rest.slice(0, op.index).trim()
   // "BTC > 65000 and rsi < 30": the price part of a condition with "and" is the close, read as one, so no part is
@@ -167,7 +167,9 @@ export function parseAlert(text: string, market: Market | null, chartCoin: strin
   const typed = coin ?? chartCoin ?? 'BTC'
   const found = findMarket(market, typed)
   if (!found) {
-    if (marketAwaited(market, typed)) return { error: `${MARKETS_AWAITED}, so the ${awaitedNames(typed)} alert can't be set. Next: in a minute, /lab-alert ${cmdOf(marketKeyOf(typed))}${dir ? ` ${dir}` : ''} ${priceWord}${rest.length > 0 ? ` ${rest.join(' ')}` : ''}.` }
+    if (marketAwaited(market, typed)) return { error: `${MARKETS_AWAITED}, so the ${awaitedNames(typed)} alert can't be set. Try again in a minute.\nNext: /lab-alert ${cmdOf(marketKeyOf(typed))}${dir ? ` ${dir}` : ''} ${priceWord}${rest.length > 0 ? ` ${rest.join(' ')}` : ''}` }
+    // No prices read at all: the read failed, which says nothing about the coin.
+    if (market === null) return { error: `Hyperliquid is not answering just now, so the ${typed} alert was not set. Try again in a minute.\nNext: /lab-alert ${text.trim().replace(/\s+/g, ' ')}` }
     return { error: `No Hyperliquid perp named ${typed}. E.g. /lab-alert BTC above 65000, or /lab-alert SOL rsi < 30.` }
   }
   // In bar replay the live price is never compared or said: the person says the side, and the alert waits for live.
@@ -179,6 +181,79 @@ export function parseAlert(text: string, market: Market | null, chartCoin: strin
   if (last !== null && (dir === 'above' ? last >= price : last <= price))
     return { error: `${nameOf(found)} is already ${dir} ${fmtMark(price)} (now ${fmtMark(last)}).` }
   return { coin: found, dir, price, note: rest.join(' ').slice(0, 40), at: now }
+}
+
+/** Words that join a second price to the first: "or", a comma, "and" with no side ("above X and below Y" is refused before, parseCondition). */
+const JOINS = /^(?:or|and|[,;/&–-])$/i
+const SIDES = /^(?:(above|over|>|crosses-above)|below|under|<|crosses-below)$/i
+/** Words around a second price that add nothing: "or if it drops below 90,000". */
+const AROUND = /^(?:it|its|it's|crosses|reaches|hits|back|to|at|also|alert)$/i
+
+/**
+ * A typed price alert, or one for each price: "BTC above 105,000 or below 90,000", "BTC 105000, 90000". Both are set or
+ * neither: when one can't be, the answer says what to type. A price inside a note ("retest of 140") stays the note's.
+ */
+export function parseAlerts(text: string, market: Market | null, chartCoin: string | null, now: number, isPractice = false): PriceAlert[] | { error: string } {
+  const one = (list: readonly string[]) => parseAlert(list.join(' '), market, chartCoin, now, isPractice)
+  // "105000," is a price and a comma, "or," an "or".
+  const words = marketWords(text.trim()).flatMap(w => (/[,;]$/.test(w) && (priceOf(w.slice(0, -1)) !== null || JOINS.test(w.slice(0, -1))) ? [w.slice(0, -1), w.slice(-1)] : [w]))
+  const i = words.findIndex(w => priceOf(w) !== null)
+  const j = words.findIndex((w, k) => k > i && priceOf(w) !== null)
+  const isPlain = (w: string) => JOINS.test(w) || SIDES.test(w) || FILLER.test(w) || AROUND.test(w)
+  // "not above 250" is a note, not the coin NOT.
+  const isCoin = (w: string) => !isPlain(w) && w !== 'not' && (findMarket(market, w) !== null || marketAwaited(market, w))
+  // The words right before the second price that belong to it: its side, its coin and what joins it to the first.
+  let k = j
+  while (k > i + 1 && (isPlain(words[k - 1] ?? '') || isCoin(words[k - 1] ?? ''))) k--
+  const own = words.slice(k, j)
+  const isJoined = own.some(w => JOINS.test(w))
+  // A price, not a count or a year in a note ("over 2 days"): of the first one's size, or of a coin named with it.
+  const ratio = (priceOf(words[j] ?? '') ?? 0) / (priceOf(words[i] ?? '') ?? 1)
+  const isPrice = (ratio > 0.2 && ratio < 5) || own.some(isCoin)
+  // With no side said ("105,000 or 90,000", "105000, 90000") a comma, a dash or nothing joins it only as the last word.
+  const isPlainPrice = isPrice && (j === words.length - 1 || !own.every(w => /^[,;–-]$/.test(w)))
+  // "breakout, below 90,000": the comma stands at the end of the first one's note.
+  const isListed = k === i + 1 || /[,;]$/.test(words[k - 1] ?? '')
+  const isTwo = i >= 0 && j > i && (own.some(w => SIDES.test(w)) ? isJoined || (isListed && isPrice) : k === i + 1 && isPlainPrice)
+  const side = SIDES.exec(words.slice(i + 1, j < 0 ? undefined : j).findLast(w => SIDES.test(w)) ?? '')
+  const typed = (a: PriceAlert) => `/lab-alert ${cmdOf(a.coin)} ${a.dir} ${fmtMark(a.price)}`
+  const first = one(isTwo ? words.slice(0, k).map((w, n) => (n === k - 1 ? w.replace(/[,;]$/, '') : w)) : words.filter((w, n) => n !== i + 1 || !/^[,;]$/.test(w)))
+  if (!isTwo) {
+    // A condition, or "or" and a price that is not clear: never a note that reads as if it were set.
+    if ('error' in first) return first
+    const isOr = /^or$/i.test(words[i + 1] ?? '')
+    const rest = words.slice(JOINS.test(words[i + 1] ?? '') ? i + 2 : i + 1).join(' ')
+    const when = isOr || /[<>]|\b(?:above|below|over|under)\b/i.test(rest) ? parseWhenAlert(`${cmdOf(first.coin)} ${rest}`, market, first.coin, null, now) : null
+    if (when !== null && !('error' in when)) return { error: `One alert at a time: ${typed(first)}, then /lab-alert ${cmdOf(first.coin)} ${rest}.` }
+    if (!isOr) return [first]
+    if (j > i && side && isPrice) return { error: `One price per alert: ${typed(first)}, then /lab-alert ${cmdOf(first.coin)} ${side[1] ? 'above' : 'below'} ${words[j]}.` }
+    return side || (j > i && isPrice) ? { error: `The second price can't be read, so nothing is set.\nNext: ${typed(first)}` } : [first]
+  }
+  // Its own coin when it names one, else the first price's.
+  const coin = own.find(isCoin) ?? words.slice(0, i).find(isCoin)
+  const near = SIDES.exec(own.findLast(w => SIDES.test(w)) ?? '')
+  const more = parseAlerts([coin ?? '', near ? (near[1] ? 'above' : 'below') : '', ...words.slice(j)].join(' '), market, chartCoin, now, isPractice)
+  // One of them can't be set ("already below"): neither is, and the other is there to type.
+  const neither = (error: string, other: PriceAlert) => ({ error: `${error.replace(/\.$/, '')}, so neither is set.\nNext: ${typed(other)}` })
+  const isPast = (error: string) => / is already .*\)\.$/.test(error)
+  if ('error' in first) {
+    if (!('error' in more) && isPast(first.error)) return neither(first.error, more[0] as PriceAlert)
+    // A coin it can't read just now: the answer repeats all that was typed.
+    const whole = parseAlert(text, market, chartCoin, now, isPractice)
+    return 'error' in whole ? whole : first
+  }
+  if ('error' in more) {
+    if (more.error.startsWith(MARKETS_AWAITED)) return { error: `${MARKETS_AWAITED}, so nothing is set. Try again in a minute.\nNext: /lab-alert ${text.trim()}` }
+    if (more.error.startsWith('Say above or below')) return { error: `Say above or below for both: ${typed(first)} or ${own.some(isCoin) ? `${coin} above` : first.dir === 'above' ? 'below' : 'above'} ${words[j]}` }
+    return isPast(more.error) ? neither(more.error, first) : more
+  }
+  // "or below 90,000 range break": the note at the end is for both.
+  return [{ ...first, note: first.note || (more[0]?.note ?? '') }, ...more]
+}
+
+/** "Alert set: BTC above 65,000." or, for two, "Alerts set: BTC above 105,000 · BTC below 90,000." */
+export function setText(got: readonly PriceAlert[]): string {
+  return `Alert${got.length > 1 ? 's' : ''} set: ${got.map(alertText).join(' · ')}.`
 }
 
 /** The alerts the market reached, and the ones still waiting. */
@@ -209,8 +284,11 @@ export function hitText(a: PriceAlert, price: number): string {
   return `${nameOf(a.coin)} is ${a.dir} ${fmtMark(a.price)}: now ${fmtMark(price)}.${a.note ? ` ${a.note}.` : ''}`
 }
 
-/** A gap longer than this since the last live check is read on candles: Claude Code was closed, the PC slept, or practice. */
-export const MISSED_GAP_MS = 2 * 60_000
+/** A gap longer than this since the last live check (they come every 30 s) is read on candles: Claude Code was closed, the PC slept, or practice. */
+export const MISSED_GAP_MS = 45_000
+
+/** Up to this gap the candles read are 1m (1442 at most). */
+export const MISSED_MINUTE_MS = 24 * 3_600_000
 
 /** Under this gap the candles read are 5m (a weekend fits: 1442 candles at most), else 1h. */
 export const MISSED_FINE_MS = 5 * 24 * 3_600_000

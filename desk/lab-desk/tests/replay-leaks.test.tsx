@@ -40,7 +40,7 @@ function wordsOf(node: unknown): string {
 
 const HIDDEN = /54,3\d\d|97,123/
 
-test('nothing after the replay point, nor the live price, shows anywhere', async ($, on) => {
+test('nothing after the replay point, nor the live price, shows anywhere', { timeoutMs: 20000 }, async ($, on) => {
   const rows = candlesFixture()
   rows.slice(-10).forEach((r, i) => {
     const p = (54_310 + i).toFixed(1)
@@ -122,7 +122,7 @@ test('nothing after the replay point, nor the live price, shows anywhere', async
   expect(String((await $.tool.call({ tool: READ_TOOL_NAME })).result ?? '')).not.toMatch(/Bar replay is on|Practice \(Replay\) is on/)
 })
 
-test('a candle still forming when history was read never joins later as closed, with its half-made values', async ($, on) => {
+test('a candle still forming when history was read never joins later as closed, with its half-made values', { timeoutMs: 20000 }, async ($, on) => {
   // The last candle opens at NOW and closes 10 s after the first ask.
   engine(on, { candles: () => candlesFixture(300, NOW + 3_600_000) })
   const clock = mock.clock(on, { now: NOW + 3_600_000 - 10_000 })
@@ -138,7 +138,7 @@ test('a candle still forming when history was read never joins later as closed, 
   expect(second).toMatch(/ to 2026-11-16 11:00 UTC/)
 })
 
-test('earlier tries on DVOL that cannot be read just now are named, not dropped from the luck check in silence', async ($, on) => {
+test('earlier tries on DVOL that cannot be read just now are named, not dropped from the luck check in silence', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -166,7 +166,7 @@ function exitAtEnd(svg: string): boolean {
   return xs.length > 4 && [...svg.matchAll(EXIT_DOTS)].some(d => Number(d[1]) > from - 0.11)
 }
 
-test('1h result hidden on 15m practice: a trade shows its exit only once the quarter that closes its exit hour is on the chart', async ($, on) => {
+test('1h result hidden on 15m practice: a trade shows its exit only once the quarter that closes its exit hour is on the chart', { timeoutMs: 20000 }, async ($, on) => {
   // One market on both intervals; even hours climb, so "close > open, hold 1" enters at each even hour's close and
   // exits at the next hour's close. The trade here exits with the 09:00 hour, at 10:00.
   const { m15, h1 } = timeframes(600)

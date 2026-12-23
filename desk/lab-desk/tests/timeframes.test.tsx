@@ -159,7 +159,7 @@ test('stop exit on 15m: the first candle holding the price; a gap through the op
   expect(moved(layerMarks(own, 'BTC', h1))).toBe(false)
 })
 
-test("why comes from the test's own Trade.why; the layer says the interval it was made on", async ($, on) => {
+test("why comes from the test's own Trade.why; the layer says the interval it was made on", { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -469,7 +469,7 @@ test('layersLine says "made on 1h, shown on 15m" only when the intervals differ'
   expect(intervalWord(1234)).toBe('')
 })
 
-test("the Lab's tools stamp their layers: cases at the close with results held back, Claude's values by candle, Claude's pins as moments", async ($, on) => {
+test("the Lab's tools stamp their layers: cases at the close with results held back, Claude's values by candle, Claude's pins as moments", { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)

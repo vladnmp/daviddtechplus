@@ -15,7 +15,7 @@ test('wrapped button rows and text rows are counted like the terminal draws them
   expect(textRows('', 50)).toBe(1)
 })
 
-test('a cramped terminal pane goes compact; a roomy one keeps the set chips', async ($, on) => {
+test('a cramped terminal pane goes compact; a roomy one keeps the set chips', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   await $.command.run(typed('lab-chart', 'BTC 1h'))

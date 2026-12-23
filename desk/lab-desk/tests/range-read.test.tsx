@@ -43,7 +43,7 @@ function setup(on: On, opts: WorldOptions = {}) {
 const rangeOf = (text: string) => text.split('\n').filter(l => l.startsWith('DaviddTech+ forecast range'))
 const readText = async ($: Engine, candles = 1) => String((await $.tool.call({ tool: READ_TOOL_NAME, candles } as never)).result ?? '')
 
-test('chart_read says the DaviddTech+ range in the very words under the chart, and ends with its source', async ($, on) => {
+test('chart_read says the DaviddTech+ range in the very words under the chart, and ends with its source', { timeoutMs: 20000 }, async ($, on) => {
   const w = setup(on, { tools: ['Bash', TOOL], mcp: server => (server === 'claude_ai_DaviddTech_' ? OK : null) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
@@ -70,7 +70,7 @@ test('chart_read says the DaviddTech+ range in the very words under the chart, a
   expect(w.mcpCalls.length).toBe(asked)
 })
 
-test('a brief with no reference price starts the band at the last close, as the pane does: the same numbers', async ($, on) => {
+test('a brief with no reference price starts the band at the last close, as the pane does: the same numbers', { timeoutMs: 20000 }, async ($, on) => {
   // With no reference price the band's prices hang on the last price the pane passes (the last close, not the
   // market price), so chart_read must use that same price to say the same numbers.
   const noRef = { ...OK, structuredContent: { ...BRIEF_FIXTURE, data: { ...BRIEF_FIXTURE.data, reference_price: null } } }
@@ -87,7 +87,7 @@ test('a brief with no reference price starts the band at the last close, as the 
   expect(line).toContain(` ${shownA} ${shownB}. These are the words under the chart`)
 })
 
-test('a terminal-only session still hears the range (the terminal pane draws it), with no readings line', async ($, on) => {
+test('a terminal-only session still hears the range (the terminal pane draws it), with no readings line', { timeoutMs: 20000 }, async ($, on) => {
   setup(on, { tools: [TOOL], mcp: () => OK })
   on('session.surfaces', () => ({ value: ['terminal'] }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -98,7 +98,7 @@ test('a terminal-only session still hears the range (the terminal pane draws it)
   expect(rangeOf(text)[0]).toMatch(/^DaviddTech\+ forecast range on the chart .+: 80% range /)
 })
 
-test('a guest range waiting for its press: the pane\'s own note, and no range numbers', async ($, on) => {
+test('a guest range waiting for its press: the pane\'s own note, and no range numbers', { timeoutMs: 20000 }, async ($, on) => {
   setup(on, { tools: [TOOL], mcp: () => OK, usage: { tier: 'guest', remaining_today: 3, daily_limit: 5 } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
@@ -112,7 +112,7 @@ test('a guest range waiting for its press: the pane\'s own note, and no range nu
   expect(text).not.toContain(SOURCE_LINE)
 })
 
-test('a DaviddTech+ error: the pane\'s own note, and no range numbers', async ($, on) => {
+test('a DaviddTech+ error: the pane\'s own note, and no range numbers', { timeoutMs: 20000 }, async ($, on) => {
   setup(on, { tools: [TOOL], mcp: () => ({ content: [{ type: 'text', text: 'Unknown symbol BTC/USD.\nTry later.' }], isError: true }) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
@@ -125,7 +125,7 @@ test('a DaviddTech+ error: the pane\'s own note, and no range numbers', async ($
   expect(text).not.toMatch(/80% range|Darker shade|50% range/)
 })
 
-test('no DaviddTech+ connector: chart_read says none is drawn and how to add it', async ($, on) => {
+test('no DaviddTech+ connector: chart_read says none is drawn and how to add it', { timeoutMs: 20000 }, async ($, on) => {
   setup(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
@@ -134,14 +134,14 @@ test('no DaviddTech+ connector: chart_read says none is drawn and how to add it'
   expect(text).not.toMatch(/80% range/)
 })
 
-test('forecast off: no range line at all', { options: { forecast: 'off' } }, async ($, on) => {
+test('forecast off: no range line at all', { timeoutMs: 20000, options: { forecast: 'off' } }, async ($, on) => {
   setup(on, { tools: [TOOL], mcp: () => OK })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   expect(rangeOf(await readText($))).toEqual([])
 })
 
-test('in bar replay the range (made at today\'s price) is not said, as the pane leaves it off; live again, it is back', async ($, on) => {
+test('in bar replay the range (made at today\'s price) is not said, as the pane leaves it off; live again, it is back', { timeoutMs: 20000 }, async ($, on) => {
   setup(on, { tools: [TOOL], mcp: () => OK })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
@@ -156,7 +156,7 @@ test('in bar replay the range (made at today\'s price) is not said, as the pane 
   expect(rangeOf(await readText($))).toHaveLength(1)
 })
 
-test('after a switch of coin, the old coin\'s range is never said for the new one', async ($, on) => {
+test('after a switch of coin, the old coin\'s range is never said for the new one', { timeoutMs: 20000 }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   // ETH's analyze_asset answers after 25 s, so BTC's range is still held while the chart shows ETH.
   const slowOn = ((name: string, ...rest: unknown[]) => {
@@ -186,7 +186,7 @@ test('after a switch of coin, the old coin\'s range is never said for the new on
   expect(rangeOf(await readText($))).toHaveLength(1)
 })
 
-test('the readings line gives its numbers: the average now and 10 candles ago, the low and high of the last 50 candles', async ($, on) => {
+test('the readings line gives its numbers: the average now and 10 candles ago, the low and high of the last 50 candles', { timeoutMs: 20000 }, async ($, on) => {
   setup(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))

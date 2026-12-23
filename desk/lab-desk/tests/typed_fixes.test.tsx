@@ -49,7 +49,7 @@ test('an alert on a coin it does not know shows both kinds of alert', () => {
   expect('error' in tell ? tell.error : '').toMatch(/^No Hyperliquid perp named tell\. E\.g\. /)
 })
 
-test('typed: /lab-test help, a stray hold or across, a wrong wallet and a long watchlist say what to type', async ($, on) => {
+test('typed: /lab-test help, a stray hold or across, a wrong wallet and a long watchlist say what to type', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

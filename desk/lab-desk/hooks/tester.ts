@@ -8,9 +8,10 @@ import type { Palette } from './draw'
 import { PALETTES, fmtTick, niceTicks } from './draw'
 import { fmtPrice } from './data'
 import type { TestResult, TestSpec, Trade } from './honest'
-import { MIN_UNSEEN, chanceText, stopSaid } from './honest'
+import { MIN_UNSEEN, chanceText, holdMade, stopSaid } from './honest'
 import { conditionSeries } from './history'
 import { dropShort, tradesDrop } from './drawdown_mc'
+import { BEST_LEFT_OUT, withoutBest } from './livefill'
 import type { Theme } from './svg'
 
 export const TESTER_W = 720
@@ -288,7 +289,6 @@ export function testerSvg(o: TesterInput): string {
   const K = inks(theme, o.palette ?? PALETTES.classic)
   const kind = outcomeOf(r)
   const side = r.spec.side
-  const sgn = side === 'long' ? 1 : -1
   const cs = o.candles
   const out: string[] = []
   const add = (s: string) => out.push(s)
@@ -345,7 +345,9 @@ export function testerSvg(o: TesterInput): string {
     add(text(x + 16, y + 64, value, 36, ink, HEAVY))
     add(text(x + 16, y + 82, fit(sub, 12, tileW - 32), 12, C.text))
   }
-  const stretch = c0 && cN ? `${dayMonth(c0.t)} to ${dayMonth(cN.t)}` : ''
+  // Over a new year each end says its year, as a trade's own dates do.
+  const dateOf = c0 && cN && new Date(c0.t).getUTCFullYear() !== new Date(cN.t).getUTCFullYear() ? dayMonthYear : dayMonth
+  const stretch = c0 && cN ? `${dateOf(c0.t)} to ${dateOf(cN.t)}` : ''
   const holdWord = side === 'long' ? `Just holding ${o.name}, same stretch` : `Just staying short ${o.name}, same stretch`
   tile(L, 'This rule, on the part it never saw', u.n > 0 ? resultPct(u.total) : 'No trades', ruleInk, `${commas(u.n, 0)} trade${u.n === 1 ? '' : 's'}${stretch ? ` · ${stretch}` : ''}`)
   tile(L + tileW + 16, holdWord, resultPct(u.hold), C.text, side === 'long' ? 'what the price did by itself' : 'what a short did by itself')
@@ -378,7 +380,7 @@ export function testerSvg(o: TesterInput): string {
   const split = L + Math.round((PR - L) * SEEN_W)
   if (c0 && cN && cN.t > c0.t) {
     const pts = steps(u.trades, c0.t)
-    const held = cs.slice(r.cut).map(c => [c.t, sgn * (c.c / c0.c - 1)] as [number, number])
+    const held = cs.slice(r.cut).map(c => [c.t, holdMade(c.c / c0.c - 1, side)] as [number, number])
     const ruleLo = Math.min(0, ...pts.map(p => p[1]))
     const ruleHi = Math.max(0, ...pts.map(p => p[1]))
     let hLo = Infinity
@@ -563,18 +565,37 @@ export function testerSvg(o: TesterInput): string {
     add(text(fx, y + 42, value, 22, C.bright, HEAVY))
   })
   if (u.trades.some(t => t.open)) add(text(L + textWidth(facts[0]?.[1] ?? '', 22, true) + 8, y + 42, 'the last still open', 12, C.text))
+  // Beside the fourth fact's name: a drop inside a trade that came back is not in it.
+  if (u.n > 0) add(text(L + 3 * ((R - L) / 4) + textWidth(facts[3]?.[0] ?? '', 12) + 8, y + 12, 'at trade closes', 12, C.text))
   // Small, under the deepest drop (the fourth fact, from 30 trades on): its middle 90% with the same trades reshuffled.
   const drop = tradesDrop(u.trades)
   if (drop) {
     const fx = L + 3 * ((R - L) / 4)
     add(text(fx, y + 60, fit(dropShort(drop), 12, R - fx), 12, C.text))
   }
-  y += drop ? 58 : 42
+  // Small, under the average trade (the third fact, from 30 trades on): all of them together without the 3 best.
+  const best = withoutBest(u.trades)
+  if (best) {
+    const fx = L + 2 * ((R - L) / 4)
+    add(text(fx, y + 60, fit(`${resultPct(best.without)} without best ${BEST_LEFT_OUT}`, 12, (R - L) / 4 - 8), 12, C.text))
+  }
+  y += drop || best ? 58 : 42
 
   // ---- Two grey lines: the earlier part, and what the check counted; the source and date at the right.
   const s = r.seen
   const first = s.n > 0 ? `The earlier 70%, seen while making the rule: ${resultPct(s.total)}, ${s.n} trade${s.n === 1 ? '' : 's'}, ${Math.round(s.winShare * 100)}% won.` : 'The earlier 70%, seen while making the rule: no trades.'
-  const counted = l ? (l.family > 1 ? `Counted with all ${l.family} rules tried on ${where}.` : `The first rule tried on ${where}.`) : `${r.tries} ${r.tries === 1 ? 'try' : 'tries'} on ${where} so far.`
+  // The luck check's own count (luckLine): the tries that saw the unseen part, next to every try there.
+  const counted = !l
+    ? `${r.tries} ${r.tries === 1 ? 'try' : 'tries'} on ${where} so far.`
+    : l.family > 1
+      ? r.tries > l.family
+        ? `Judged with the ${l.family} tries on ${where} that saw this part, ${r.tries} in all.`
+        : `Judged with all ${l.family} tries on ${where}.`
+      : r.older
+        ? `Judged on its own: earlier tries on ${where} could not be run again.`
+        : r.tries > 1
+          ? `Judged on its own, ${r.tries} tries on ${where} so far.`
+          : `The first rule tried on ${where}.`
   const fee = `${Number((r.spec.fee * 100).toFixed(4))}% a side`
   const second = `${counted} ${hasFunding ? `Fees (${fee}) and funding counted.` : `Fees (${fee}) counted.`}`
   const brand = `DaviddTech Lab · ${dayMonthYear(o.at)}`

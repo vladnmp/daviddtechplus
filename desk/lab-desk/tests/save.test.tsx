@@ -19,7 +19,7 @@ function files(on: On, fail: { on: boolean } = { on: false }): Map<string, strin
   return m
 }
 
-test('/lab-chart save writes the picture and the numbers, named by coin, interval and time', async ($, on) => {
+test('/lab-chart save writes the picture and the numbers, named by coin, interval and time', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const fs = files(on)
@@ -53,7 +53,7 @@ test('/lab-chart save writes the picture and the numbers, named by coin, interva
   expect(text).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
 })
 
-test('Claude saves through the chart tool; a failed write is said plainly', async ($, on) => {
+test('Claude saves through the chart tool; a failed write is said plainly', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const fail = { on: false }

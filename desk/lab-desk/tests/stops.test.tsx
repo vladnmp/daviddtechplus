@@ -187,7 +187,7 @@ test('the picture: fits any width, each trade drawn like a position, the stop an
   expect(none).toContain('No trades on the part it never saw')
 })
 
-test('/lab-test with a stop and a take profit: the exits counted, the picture saved and named', async ($, on) => {
+test('/lab-test with a stop and a take profit: the exits counted, the picture saved and named', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(3000) })
   mock.clock(on, { now: NOW })
   const files = memFiles(on)

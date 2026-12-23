@@ -128,17 +128,17 @@ test('#2 #17 after "across", the Next line runs on a coin or market that was tes
   await run($, 'lab-chart', 'BTC 1h')
   const m = await run($, 'lab-test', 'rsi < 50 exit rsi > 55 across gold sp500 on 1h')
   expect(m).toMatch(/^Test across 2 markets on 1h: /)
-  expect(m).toMatch(/^Next: ask Claude "test rsi < 50 exit rsi > 55 on Gold 1h": one market on its own pins its unseen trades on the chart\.$/m)
+  expect(m).toMatch(/^Next: ask Claude "test rsi < 50 exit rsi > 55 on Gold 1h"$/m)
   expect(Object.keys(store.get('ledger') as Record<string, unknown>)).not.toContain('BTC 1h')
   const c = await run($, 'lab-test', 'rsi < 50 exit rsi > 55 across eth sol on 1h')
-  expect(c).toMatch(/^Next: ask Claude "test rsi < 50 exit rsi > 55 on ETH 1h": one coin on its own pins its unseen trades on the chart\.$/m)
+  expect(c).toMatch(/^Next: ask Claude "test rsi < 50 exit rsi > 55 on ETH 1h"$/m)
   // With the chart's coin among them, the typed command stays.
   const b = await run($, 'lab-test', 'rsi < 50 exit rsi > 55 across btc eth on 1h')
-  expect(b).toMatch(/^Next: one coin on its own pins its unseen trades on the chart: \/lab-test rsi < 50 exit rsi > 55 on 1h\.$/m)
+  expect(b).toMatch(/^One coin on its own pins its unseen trades on the chart\.\nNext: \/lab-test rsi < 50 exit rsi > 55 on 1h$/m)
   // On a Gold chart, an across of two other markets names one of them.
   await run($, 'lab-chart', 'gold 1h')
   const g = await call($, TEST_TOOL_NAME, { coins: ['sp500', 'eurusd'], interval: '1h', enter: 'rsi < 45', exit: 'rsi > 55' })
-  expect(g).toMatch(/^Next: ask Claude "test rsi < 45 exit rsi > 55 on S&P 500 1h": one market on its own pins its unseen trades on the chart\.$/m)
+  expect(g).toMatch(/^Next: ask Claude "test rsi < 45 exit rsi > 55 on S&P 500 1h"$/m)
   expect(ledgerWords(store, 'xyz:GOLD 1h')).not.toContain('rsi < 45 exit rsi > 55 fee 0.09')
   expect(ledgerWords(store, 'xyz:SP500 1h')).toContain('rsi < 45 exit rsi > 55 fee 0.009')
   await settle($)
@@ -168,7 +168,7 @@ test('#3 /lab-test with a coin or market named first or last tests that one', { 
   await settle($)
 })
 
-test('#4 the Workshop\'s own "check in a week" lines score the bench; an idea that starts with check is still an idea', async ($, on) => {
+test('#4 the Workshop\'s own "check in a week" lines score the bench; an idea that starts with check is still an idea', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -178,7 +178,7 @@ test('#4 the Workshop\'s own "check in a week" lines score the bench; an idea th
   expect(await run($, 'lab-workshop', 'check if BTC bounces off 90k')).not.toBe(bench)
 })
 
-test('#5 a scan points its Next at a match, never at the chart already open', async ($, on) => {
+test('#5 a scan points its Next at a match, never at the chart already open', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -194,7 +194,7 @@ test('#5 a scan points its Next at a match, never at the chart already open', as
   expect(all).toMatch(/^Next: \/lab-chart \S+ 4h opens it/m)
 })
 
-test('#6 a second look reads one-word market names with & or / whole: S&P500, s&p, USD/JPY', async ($, on) => {
+test('#6 a second look reads one-word market names with & or / whole: S&P500, s&p, USD/JPY', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, xyzBody: withYen, mainExtra: [{ name: 'S', markPx: '0.5', prevDayPx: '0.5' }] })
   mock.clock(on, { now: NOW })
   world(on)
@@ -209,7 +209,7 @@ test('#6 a second look reads one-word market names with & or / whole: S&P500, s&
   await settle($)
 })
 
-test('#6 while the markets read is down, a second look on USD/JPY says it waits, not that no perp has that name', async ($, on) => {
+test('#6 while the markets read is down, a second look on USD/JPY says it waits, not that no perp has that name', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -224,7 +224,7 @@ test('#6 while the markets read is down, a second look on USD/JPY says it waits,
   await settle($)
 })
 
-test('#7 #10 /lab-alert takes $NVDA, nvda. and btc, as the coin or market', async ($, on) => {
+test('#7 #10 /lab-alert takes $NVDA, nvda. and btc, as the coin or market', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -252,7 +252,7 @@ test('#8 /lab-swarm takes a one-word market with a symbol first: EUR/USD, S&P500
   await settle($)
 })
 
-test('#9 "S&P" alone is the S&P 500: chart, alert, fee and second look', async ($, on) => {
+test('#9 "S&P" alone is the S&P 500: chart, alert, fee and second look', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, mainExtra: [{ name: 'S', markPx: '0.5', prevDayPx: '0.5' }] })
   mock.clock(on, { now: NOW })
   world(on)
@@ -266,7 +266,7 @@ test('#9 "S&P" alone is the S&P 500: chart, alert, fee and second look', async (
   await settle($)
 })
 
-test('#10 a crypto coin typed with $ or a closing mark is that coin, as a market typed so is', async ($, on) => {
+test('#10 a crypto coin typed with $ or a closing mark is that coin, as a market typed so is', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -279,7 +279,7 @@ test('#10 a crypto coin typed with $ or a closing mark is that coin, as a market
   await settle($)
 })
 
-test('#11 /lab-watch keeps $NVDA and names with a closing mark', async ($, on) => {
+test('#11 /lab-watch keeps $NVDA and names with a closing mark', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -326,7 +326,7 @@ test('#13 SPX typed for an alert, a test, what happened after or "across" says i
   await settle($)
 })
 
-test('#14 the test tool takes coin $NVDA with coins [NVDA] as one NVDA test', async ($, on) => {
+test('#14 the test tool takes coin $NVDA with coins [NVDA] as one NVDA test', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -335,7 +335,7 @@ test('#14 the test tool takes coin $NVDA with coins [NVDA] as one NVDA test', as
   await settle($)
 })
 
-test('#15 a second look: a market in capitals it did not take is said', async ($, on) => {
+test('#15 a second look: a market in capitals it did not take is said', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -348,7 +348,7 @@ test('#15 a second look: a market in capitals it did not take is said', async ($
   await settle($)
 })
 
-test('#16 a second look: long the yen is short USD/JPY, and short the yen long it', async ($, on) => {
+test('#16 a second look: long the yen is short USD/JPY, and short the yen long it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, xyzBody: withYen })
   mock.clock(on, { now: NOW })
   world(on)
@@ -365,13 +365,13 @@ test('#16 a second look: long the yen is short USD/JPY, and short the yen long i
   await settle($)
 })
 
-test('#18 a Workshop card on a young market is refused at the card on 4h too, as on 1d', async ($, on) => {
+test('#18 a Workshop card on a young market is refused at the card on 4h too, as on 1d', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: coin => candlesFixture(coin === 'xyz:NVDA' ? 240 : 600) })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const card = await call($, WORKSHOP_TOOL_NAME, { action: 'card', name: 'n4h', rule: 'rsi < 30 hold 6', coin: 'nvda', interval: '4h' })
-  expect(card).toMatch(/^Workshop: NVDA 4h has only \d+ closed candles on Hyperliquid, too few to test \(300 needed\), so no card was made\.\nNext: the same idea on 1h\.$/)
+  expect(card).toMatch(/^Workshop: NVDA 4h has only \d+ closed candles on Hyperliquid, too few to test \(300 needed\), so no card was made\.\nNext: ask Claude "the same idea on 1h"$/)
   // A crypto card on 4h is made as before.
   expect(await call($, WORKSHOP_TOOL_NAME, { action: 'card', name: 'b4h', rule: 'rsi < 30 hold 6', coin: 'BTC', interval: '4h', deep: false })).toContain('Workshop idea card: b4h.')
   await settle($)

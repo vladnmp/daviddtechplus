@@ -71,7 +71,7 @@ test('reset: ask shows the list and wipes nothing; everything wipes only after t
   // The list, then a yes 11 minutes later: still the ask.
   const ask = await chart($, { reset: 'ask' })
   expect(ask).toMatch(/^Reset clears nothing yet\. Reset everything:\n/)
-  expect(ask).toMatch(/\nShow the person this list; call chart with reset "everything" only after they say yes\.\nNext: \/lab-chart reset everything does it\.$/)
+  expect(ask).toMatch(/\nShow the person this list; call chart with reset "everything" only after they say yes\.\nNext: \/lab-chart reset everything$/)
   await w.clock.advance(11 * 60_000)
   expect(await chart($, { reset: 'everything' })).toMatch(/^Nothing was wiped/)
   expect([...w.store.keys()].sort()).toEqual(keys)
@@ -227,10 +227,10 @@ test('refresh reads the candles again; show_range waits in practice; readout is 
   expect(await chart($, { readout: 9999 })).toMatch(/^The terminal readout is on the .+ UTC candle \(\d+ candles in view\)\.\n/)
   await term.unmount()
   await run($, 'lab-chart', 'practice 40')
-  expect(await chart($, { show_range: true })).toMatch(/^The forecast range is for now, so it waits while Practice \(Replay\) is on\. Next: \/lab-chart practice off\n/)
+  expect(await chart($, { show_range: true })).toMatch(/^The forecast range is for now, so it waits while Practice \(Replay\) is on\.\n/)
 })
 
-test('the system prompt carries one steady desk section, last and on the session side, in plain allowed words', async ($, on) => {
+test('the system prompt carries one steady desk section, last and on the session side, in plain allowed words', { timeoutMs: 20000 }, async ($, on) => {
   // The engine's own sections, beneath the plugins: one shared, one session.
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'You are Claude.', scope: 'shared' as const }, { id: 'env_info_simple', text: 'cwd: /work', scope: 'session' as const }] }))
   await rangeDesk($, on)

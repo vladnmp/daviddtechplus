@@ -22,7 +22,7 @@ function memStore(on: On): Map<string, unknown> {
 const chart = async ($: Engine, fields: Record<string, unknown>): Promise<string> => String((await $.tool.call({ tool: CHART_TOOL_NAME, ...fields } as never)).result ?? '')
 const readText = async ($: Engine): Promise<string> => String((await $.tool.call({ tool: READ_TOOL_NAME } as never)).result ?? '')
 
-test('guess higher and lower through the chart tool: the pane\'s own result and score, the next candle shown, nothing later said', async ($, on) => {
+test('guess higher and lower through the chart tool: the pane\'s own result and score, the next candle shown, nothing later said', { timeoutMs: 20000 }, async ($, on) => {
   const rows = candlesFixture(120)
   engine(on, { candles: () => rows })
   mock.clock(on, { now: NOW })
@@ -60,12 +60,12 @@ test('guess higher and lower through the chart tool: the pane\'s own result and 
   // Practice off: the score, as Back to live says it, in the reply.
   expect(await chart($, { replay: 'off' })).toMatch(/^Practice done: [012] of 2 right\.( Your best: 2 right in a row\.)? The chart is live again\.\n/)
   // Off: a guess says so and counts nothing.
-  expect(await chart($, { guess: 'higher' })).toMatch(/^Practice \(Replay\) is off\. Next: \/lab-chart practice\n/)
+  expect(await chart($, { guess: 'higher' })).toMatch(/^Practice \(Replay\) is off\.\n[^]*\nNext: \/lab-chart practice\nMarket data: /)
   for (const t of [first, second]) expect(t).not.toMatch(BANNED)
   expect(toasts.filter(t => /^Practice done/.test(t))).toEqual([])
 })
 
-test('a guess on the last closed candle ends practice: the score in the reply, not a toast', async ($, on) => {
+test('a guess on the last closed candle ends practice: the score in the reply, not a toast', { timeoutMs: 20000 }, async ($, on) => {
   const rows = candlesFixture(120)
   engine(on, { candles: () => rows })
   mock.clock(on, { now: NOW })

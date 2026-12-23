@@ -169,14 +169,14 @@ export function parseDvol(text: string): { rows: Point[]; more: number | null } 
   return { rows, more }
 }
 
-/** FRED's VIX close per US trading day, as points the next midnight UTC (when the close is surely known). */
+/** FRED's VIX close per US trading day, as points the next midnight UTC (when the close is surely known). A holiday's value is blank ("." in older files). */
 export function parseVix(text: string): Point[] {
   const out: Point[] = []
   for (const line of text.split(/\r?\n/).slice(1)) {
     const [d, v] = line.split(',')
     const t = Date.parse(`${d}T00:00:00Z`)
     const n = Number(v)
-    if (Number.isFinite(t) && v !== '.' && Number.isFinite(n)) out.push({ t: t + DAY, v: n })
+    if (Number.isFinite(t) && v !== '.' && n > 0) out.push({ t: t + DAY, v: n })
   }
   return out
 }
@@ -190,22 +190,30 @@ export function mergeByTime<T extends { t: number }>(old: readonly T[], add: rea
   return out.length > max ? out.slice(out.length - max) : out
 }
 
-/** The value known at the close of each candle: the latest point at or before it; null before the first. */
-export function valuesAtClose(candles: readonly Candle[], points: readonly Point[], step: number): (number | null)[] {
+/**
+ * The value known at the close of each candle: the latest point at or before it; null before the first, where that point
+ * is over `maxAge` old (a gap, or the series ended) and from `end` on (a newer value was due and could not be read).
+ */
+export function valuesAtClose(candles: readonly Candle[], points: readonly Point[], step: number, maxAge = Infinity, end = Infinity): (number | null)[] {
   let k = 0
-  let last: number | null = null
+  let last: Point | null = null
   return candles.map(c => {
     const close = c.t + step
-    while (k < points.length && (points[k] as Point).t <= close) last = (points[k++] as Point).v
-    return last
+    while (k < points.length && (points[k] as Point).t <= close) last = points[k++] as Point
+    return last && close - last.t <= maxAge && close < end ? last.v : null
   })
 }
 
-/** The candles with open interest, the fear gauges and funding attached where read (each only what was known then). */
-export function withExtras(candles: readonly Candle[], step: number, x: { oi?: readonly Point[]; dvol?: readonly Point[]; vix?: readonly Point[] }): Candle[] {
-  const oi = x.oi ? valuesAtClose(candles, x.oi, step) : null
-  const dv = x.dvol ? valuesAtClose(candles, x.dvol, step) : null
-  const vx = x.vix ? valuesAtClose(candles, x.vix, step) : null
+/** How long a value counts with nothing newer: DVOL a late bar, VIX a long weekend and the days FRED takes, open interest a few of its own steps (and the hour a read is kept). */
+const DVOL_KEEPS = 2 * DAY
+const VIX_KEEPS = 6 * DAY
+const oiKeeps = (step: number) => HOUR + 3 * Math.min(Math.max(step, 300_000), DAY)
+
+/** The candles with open interest, the fear gauges and funding attached where read (each only what was known then, up to its `end`). */
+export function withExtras(candles: readonly Candle[], step: number, x: { oi?: readonly Point[]; dvol?: readonly Point[]; vix?: readonly Point[] }, end: { oi?: number; dvol?: number; vix?: number } = {}): Candle[] {
+  const oi = x.oi ? valuesAtClose(candles, x.oi, step, oiKeeps(step), end.oi) : null
+  const dv = x.dvol ? valuesAtClose(candles, x.dvol, step, DVOL_KEEPS, end.dvol) : null
+  const vx = x.vix ? valuesAtClose(candles, x.vix, step, VIX_KEEPS, end.vix) : null
   return candles.map((c, i) => ({ ...c, ...(oi ? { oi: oi[i] ?? null } : {}), ...(dv ? { dv: dv[i] ?? null } : {}), ...(vx ? { vx: vx[i] ?? null } : {}) }))
 }
 
@@ -339,15 +347,16 @@ export async function readOi(get: Get, symbol: string, interval: string, from: n
 /**
  * Deribit DVOL daily, for BTC or ETH, from `from` to now. Asked from two days earlier: a point is its bar's start plus
  * a day, so a top-up from just past the last point kept (that is, from the start of the next bar) would skip that bar
- * for good. The points before `from` come again and replace the kept ones when merged by time.
+ * for good. The points before `from` come again and replace the kept ones when merged by time. The pages come newest
+ * first: one that fails gives its error and what came after it.
  */
-export async function readDvol(get: Get, currency: string, from: number, now: number): Promise<Point[] | { error: string }> {
+export async function readDvol(get: Get, currency: string, from: number, now: number): Promise<Point[] | { error: string; rows: Point[] }> {
   const start = Math.max(0, from - 2 * DAY)
   let end = now
   let out: Point[] = []
   for (let page = 0; page < 10; page++) {
-    const got = parseDvol(await get(dvolUrl(currency, start, end)))
-    if ('error' in got) return page === 0 ? got : out
+    const got = parseDvol(await get(dvolUrl(currency, start, end)).catch(() => '{}'))
+    if ('error' in got) return { error: got.error, rows: out }
     out = mergeByTime(out, got.rows)
     if (got.more === null || got.more <= start || got.rows.length === 0) break
     end = got.more

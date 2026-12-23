@@ -62,7 +62,7 @@ test('a swarm where no rule could run points at shorter averages or more candles
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const text = (await $.command.run(typed('lab-swarm', 'BTC 1h: close > ema 200 hold 10; close > ema 300 hold 10'))).text ?? ''
   expect(text).toMatch(/: no rule could run, as each one's averages need more candles/)
-  expect(text).toMatch(/\nNext: shorter averages, or "deep" for years of candles, so each rule's averages can settle in the candles read\./)
+  expect(text).toMatch(/\nEach rule's averages need more candles to settle than were read; "deep" reads years of them\.\nNext: ask Claude "the same swarm with shorter averages"\n/)
   expect(text).not.toMatch(/looser entries|30\+ trades/)
 })
 

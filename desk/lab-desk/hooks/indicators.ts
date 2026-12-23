@@ -8,7 +8,7 @@ import type { Candle } from '../types'
 import { INTERVALS } from './data'
 import { nameOf } from './markets'
 import type { Node } from './formula'
-import { evalFormula, formulaLabel, formulaPane, formulaWarmup, parseFormula, printFormula } from './formula'
+import { FUNCS, evalFormula, formulaLabel, formulaPane, parseFormula, printFormula } from './formula'
 
 export type Kind =
   | 'sma'
@@ -317,6 +317,29 @@ function candlesPerDay(interval: unknown): number {
 }
 
 /**
+ * How many candles before the latest a formula wants, so its value there is settled: formulaWarmup's own lengths, with
+ * no upper limit, so ta.ema(close, 800) asks for the 3,200 candles the chart's EMA 800 does.
+ */
+export function formulaSettles(n: Node): number {
+  switch (n.t) {
+    case 'num':
+    case 'var':
+      return 0
+    case 'neg':
+      return formulaSettles(n.a)
+    case 'bin':
+      return Math.max(formulaSettles(n.a), formulaSettles(n.b))
+    case 'call': {
+      const args = FUNCS[n.fn] ?? []
+      const len = (n.args.find((_, i) => args[i] !== 'src') as { v?: number } | undefined)?.v ?? 1
+      const inner = Math.max(0, ...n.args.filter((_, i) => args[i] === 'src').map(formulaSettles))
+      const own = n.fn === 'ta.ema' ? 4 * len : ['ta.rma', 'ta.rsi', 'ta.atr'].includes(n.fn) ? WILDER * len : n.fn === 'ta.hma' ? len + Math.ceil(Math.sqrt(len)) : n.fn.startsWith('math.') ? 0 : len
+      return inner + own
+    }
+  }
+}
+
+/**
  * How many candles before the first shown one an indicator wants, so its first drawn value is settled. With the
  * chart's interval, VWAP asks for a whole UTC day (it restarts at 00:00 UTC); without one it asks for none. Anything
  * but an interval's name as the second argument (an index from Array.map) reads as none.
@@ -352,7 +375,7 @@ export function warmup(spec: Spec, interval?: unknown): number {
       return 0
     case 'plot': {
       const n = nodeOf(spec)
-      return n ? formulaWarmup(n) : 0
+      return n ? formulaSettles(n) : 0
     }
   }
 }

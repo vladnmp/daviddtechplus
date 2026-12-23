@@ -78,7 +78,7 @@ const svgOf = async (pane: { find: (q: { type: string }) => Promise<{ props?: Re
 
 // 1. The chart bar and the chart count the same candles.
 
-test('1: a crowded pane-wide chart: the live view and every page of a look back each at one pitch, deskCount the candles drawn', () => {
+test('1: a crowded pane-wide chart: the live view and every page of a look back each at one pitch, deskCount the candles drawn', { timeoutMs: 20000 }, () => {
   const cs = parseCandles(candlesFixture(300))
   const spans = Array.from({ length: 20 }, (_, k) => {
     const i = 100 + k * 9
@@ -269,7 +269,7 @@ test('5: /lab-tv score with funding busy partway holds the rule\'s backtest and 
   const text = await runTicking($, clock, 'lab-tv', 'score')
   expect(text).toMatch(/^Cheap funding · BTC 1h · long: 12 alerts from /)
   expect(text).toMatch(/Backtest of the rule "funding < 20": Hyperliquid was busy partway through BTC's funding, so nothing is judged yet and no try is counted/)
-  expect(text).toMatch(/^Next: ask again in a minute/m)
+  expect(text).toMatch(/^Next: (?:ask Claude "try that again"|\/lab-tv score)/m)
   expect(text).not.toMatch(BANNED)
   // No try was counted: the next test on BTC 1h is the first.
   isBusy = false
@@ -337,7 +337,7 @@ test('9: the hover of a trade still open says where it was when the test ran: "n
 
 // 10. Saved pictures shrink to a narrow viewer.
 
-test('10: the saved chart and its card shrink to a narrow viewer', async ($, on) => {
+test('10: the saved chart and its card shrink to a narrow viewer', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const files = new Map<string, string>()

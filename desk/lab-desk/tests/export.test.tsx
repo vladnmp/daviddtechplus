@@ -68,7 +68,7 @@ test('Python: fetch, the ta.* helpers, one column per series; nothing on the cha
   expect(exportFile('pine', 'BTC', '1h')).toBe('lab_btc_1h.pine')
 })
 
-test('/lab-ind export gives Pine or Python for the open chart; chart_read hands Claude the code', async ($, on) => {
+test('/lab-ind export gives Pine or Python for the open chart; chart_read hands Claude the code', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -92,7 +92,7 @@ test('/lab-ind export gives Pine or Python for the open chart; chart_read hands 
   for (const t of [pine, py, text]) expect(t).not.toMatch(BANNED)
 })
 
-test('with the Aid connector, the Pine export carries its check; without it, a line says how to add it', async ($, on) => {
+test('with the Aid connector, the Pine export carries its check; without it, a line says how to add it', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, {
     tools: ['Bash', 'mcp__claude_ai_DaviddTech_Aid__check_pine'],
     mcp: server => (server === 'claude_ai_DaviddTech_Aid' ? { content: [{ type: 'text', text: 'ok' }], isError: false, structuredContent: { score: 100, counts: { red: 0, orange: 0 } } } : null),

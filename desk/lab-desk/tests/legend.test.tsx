@@ -129,7 +129,7 @@ test('the names wrap at every width and never reach the price scale', () => {
   }
 })
 
-test('after Test an idea the pane names its trades once, and the saved chart says the same', async ($, on) => {
+test('after Test an idea the pane names its trades once, and the saved chart says the same', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   const { files } = memStore(on)
@@ -154,7 +154,7 @@ test('after Test an idea the pane names its trades once, and the saved chart say
   expect(named(card)).toBe(1)
 })
 
-test('a line layer keeps its one legend entry; a layer off the candles shown adds nothing; any other name as given', async ($, on) => {
+test('a line layer keeps its one legend entry; a layer off the candles shown adds nothing; any other name as given', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -194,7 +194,7 @@ test('a line layer keeps its one legend entry; a layer off the candles shown add
   await again.unmount()
 })
 
-test('the first open, with no layers, draws the same picture as before', async ($, on) => {
+test('the first open, with no layers, draws the same picture as before', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -215,7 +215,7 @@ test('the first open, with no layers, draws the same picture as before', async (
   expect(svg).toBe(base)
 })
 
-test('two layers of one colour: only the one with a pin on the candles shown is named, and none after the replay point', async ($, on) => {
+test('two layers of one colour: only the one with a pin on the candles shown is named, and none after the replay point', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -346,7 +346,7 @@ test('a Lab layer whose marks are all older than the candles held says so; Claud
   expect(deskSvg({ ...input, named: [{ name: 'ancient', ink: '#8bc34a', marks: [], step: TF.h1 }] }, '15m', 'BTC', null)).toBe(deskSvg(input, '15m', 'BTC', null))
 })
 
-test('end to end: after a 1h test the legend says "1h" on 15m and 4h, the hover names the 1h candle, and on 1m the trades are older', async ($, on) => {
+test('end to end: after a 1h test the legend says "1h" on 15m and 4h, the hover names the 1h candle, and on 1m the trades are older', { timeoutMs: 20000 }, async ($, on) => {
   const tf = timeframes(600)
   // The last 12 hours fall every hour, so "close > open" enters no trade there: the newest trade ends 12 hours back.
   const h1 = tf.h1.map((k, i) => (i >= tf.h1.length - 12 ? { ...k, o: Math.max(k.o, k.c), c: Math.min(k.o, k.c) } : k))

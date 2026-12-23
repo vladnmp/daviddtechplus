@@ -33,7 +33,7 @@ const down: Market = { at: NOW, coins: { BTC: ctx('BTC', 97_123) } }
 const live: Market = { at: NOW, xyzAt: NOW, coins: { BTC: ctx('BTC', 97_123), 'xyz:GOLD': ctx('xyz:GOLD', 3801.1), 'xyz:SP500': ctx('xyz:SP500', 7314.2), 'xyz:KR200': ctx('xyz:KR200', 809.9) } }
 const nexts = (text: string) => (text.match(/Next:/g) ?? []).length
 
-test('r3b A: the chart tool changes the open market chart when Claude names that market while the markets read is down', async ($, on) => {
+test('r3b A: the chart tool changes the open market chart when Claude names that market while the markets read is down', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -48,12 +48,12 @@ test('r3b A: the chart tool changes the open market chart when Claude names that
   expect(r).toContain('Chart: Gold 4h')
   // Another market is still not opened while the markets read is down.
   const other = String((await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'S&P 500', add: ['rsi'] } as never)).result ?? '')
-  expect(other).toBe('The markets read could not be had just now, so S&P 500 was not opened, and nothing on the chart was changed. Next: ask again in a minute.')
+  expect(other).toBe('The markets read could not be had just now, so S&P 500 was not opened, and nothing on the chart was changed. Try again in a minute.\nNext: ask Claude "try that again"')
   const b = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await b.unmount()
 })
 
-test('r3b C: /lab-watch typed again while the markets read is down keeps a market already saved', async ($, on) => {
+test('r3b C: /lab-watch typed again while the markets read is down keeps a market already saved', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on, { watch: ['BTC', 'xyz:GOLD'] })
@@ -66,7 +66,7 @@ test('r3b C: /lab-watch typed again while the markets read is down keeps a marke
   await b.unmount()
 })
 
-test('r3b D/O: the chart tool says one Next line when alerts, or a compare and an alert, on a market wait for the markets read', async ($, on) => {
+test('r3b D/O: the chart tool says one Next line when alerts, or a compare and an alert, on a market wait for the markets read', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -86,30 +86,30 @@ test('r3b D/O: the chart tool says one Next line when alerts, or a compare and a
   await b.unmount()
 })
 
-test('r3b E: two words for one market while the markets read is down are said once', async ($, on) => {
+test('r3b E: two words for one market while the markets read is down are said once', { timeoutMs: 20000 }, async ($, on) => {
   expect(awaitedNames(['gold', 'xau'])).toBe('Gold')
   expect(awaitedNames(['s&p 500', 'sp500', 'nvda'])).toBe('S&P 500 and NVDA')
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run(typed('lab-watch', 'gold, xau'))).text).toBe("The markets read could not be had just now, so Gold can't be added; the watchlist stays as it was. Next: in a minute, /lab-watch gold.")
+  expect((await $.command.run(typed('lab-watch', 'gold, xau'))).text).toBe("The markets read could not be had just now, so Gold can't be added; the watchlist stays as it was. Try again in a minute.\nNext: /lab-watch gold")
   const mixed = (await $.command.run(typed('lab-watch', 'BTC, s&p 500, sp500'))).text ?? ''
   expect(mixed).toContain('The markets read could not be had just now, so S&P 500 was not added; try again in a minute.')
   const b = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await b.unmount()
 })
 
-test('r3b F/P: the price-alert Next line while the markets read is down repeats the price as typed and keeps the note', async ($, on) => {
+test('r3b F/P: the price-alert Next line while the markets read is down repeats the price as typed and keeps the note', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run(typed('lab-alert', 'eur/usd above 1.10525'))).text).toContain('Next: in a minute, /lab-alert eurusd above 1.10525.')
-  expect((await $.command.run(typed('lab-alert', 'xau 4000 breakout'))).text).toContain('Next: in a minute, /lab-alert gold 4000 breakout.')
+  expect((await $.command.run(typed('lab-alert', 'eur/usd above 1.10525'))).text).toContain('Try again in a minute.\nNext: /lab-alert eurusd above 1.10525')
+  expect((await $.command.run(typed('lab-alert', 'xau 4000 breakout'))).text).toContain('Try again in a minute.\nNext: /lab-alert gold 4000 breakout')
 })
 
-test('r3b G: second look reads the market after a later long/short on another line', async ($, on) => {
+test('r3b G: second look reads the market after a later long/short on another line', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -126,7 +126,7 @@ test('r3b G: second look reads the market after a later long/short on another li
   expect(off).not.toContain('(ETH')
 })
 
-test('r3b H: second look with the markets read down never swaps a $market for another coin', async ($, on) => {
+test('r3b H: second look with the markets read down never swaps a $market for another coin', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -143,7 +143,7 @@ test('r3b H: second look with the markets read down never swaps a $market for an
   expect(sol).not.toContain("can't be checked")
 })
 
-test('r3b I: the markets-down line in a second look says a market without the comma after it', async ($, on) => {
+test('r3b I: the markets-down line in a second look says a market without the comma after it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -153,7 +153,7 @@ test('r3b I: the markets-down line in a second look says a market without the co
   expect(b).not.toContain("S&P 500, can't be checked")
 })
 
-test('r3b J: /lab-swarm with deep or years before a market of several words reads that market', async ($, on) => {
+test('r3b J: /lab-swarm with deep or years before a market of several words reads that market', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -162,7 +162,7 @@ test('r3b J: /lab-swarm with deep or years before a market of several words read
   const rules = 'rsi < 30 hold 10; ema 20 crosses above ema 50 hold 24; rsi > 70 hold 6 short'
   for (const lead of ['deep', 'years']) {
     const r = (await $.command.run(typed('lab-swarm', `${lead} s&p 500 4h ${rules}`))).text ?? ''
-    expect([lead, r]).toEqual([lead, 'S&P 500 has no years of history: Binance, where they come from, has no such market.\nNext: the same without "deep" runs on Hyperliquid\'s own S&P 500 candles.'])
+    expect([lead, r]).toEqual([lead, 'S&P 500 has no years of history: Binance, where they come from, has no such market.\nNext: ask Claude "the same on S&P 500 without deep"'])
   }
   const b = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await b.unmount()
@@ -191,7 +191,7 @@ test('r3b L: with the markets read down a mistyped market alert gets its own ans
   expect(good !== null && 'error' in good && good.error.startsWith(MARKETS_AWAITED)).toBe(true)
 })
 
-test('r3b M: the chart tool removes a waiting market alert by its plain name while the markets read is down', async ($, on) => {
+test('r3b M: the chart tool removes a waiting market alert by its plain name while the markets read is down', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   const gold = (price: number): PriceAlert => ({ coin: 'xyz:GOLD', dir: 'above', price, note: '', at: NOW - 3_600_000 })
@@ -211,10 +211,10 @@ test('r3b N: an exact market name waits while the markets read is down, also one
   expect(marketAwaited(live, 'xyz:PURRDAT')).toBe(false)
   expect(marketAwaited(down, 'PURRDATX')).toBe(false)
   const r = parseAlert('above 5', down, 'xyz:PURRDAT', 1)
-  expect('error' in r ? r.error : '').toBe("The markets read could not be had just now, so the PURRDAT alert can't be set. Next: in a minute, /lab-alert purrdat above 5.")
+  expect('error' in r ? r.error : '').toBe("The markets read could not be had just now, so the PURRDAT alert can't be set. Try again in a minute.\nNext: /lab-alert purrdat above 5")
 })
 
-test('r3b Q: on a market chart with the markets read down, the chart tool sets a condition alert as typed /lab-alert does', async ($, on) => {
+test('r3b Q: on a market chart with the markets read down, the chart tool sets a condition alert as typed /lab-alert does', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })

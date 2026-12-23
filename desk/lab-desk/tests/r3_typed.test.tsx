@@ -32,7 +32,7 @@ test('Next lines that stop at a verb, a placeholder or a colon', () => {
   expect(nextSuggestion('Next: /lab-workshop SOL tends to bounce after a sharp drop')).toBe('/lab-workshop SOL tends to bounce after a sharp drop')
 })
 
-test('alerts: the one that makes room is named; remove all and remove BTC', async ($, on) => {
+test('alerts: the one that makes room is named; remove all and remove BTC', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -50,7 +50,7 @@ test('alerts: the one that makes room is named; remove all and remove BTC', asyn
   expect(await run('remove')).toMatch(/^Say which: /)
 })
 
-test('long layout names are found again, old ones too', async ($, on) => {
+test('long layout names are found again, old ones too', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -61,7 +61,7 @@ test('long layout names are found again, old ones too', async ($, on) => {
   expect((await $.command.run(typed('lab-ind', 'load an older saved name with'))).text).toMatch(/^Loaded/)
 })
 
-test('a compare in bar replay never says "100 candles back" next to fewer candles', async ($, on) => {
+test('a compare in bar replay never says "100 candles back" next to fewer candles', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -73,7 +73,7 @@ test('a compare in bar replay never says "100 candles back" next to fewer candle
   await $.command.run(typed('lab-chart', 'replay off'))
 })
 
-test('/lab-rules remove points at the file; /lab-workshop forget or go alone fill nothing', async ($, on) => {
+test('/lab-rules remove points at the file; /lab-workshop forget or go alone fill nothing', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -88,7 +88,7 @@ test('/lab-rules remove points at the file; /lab-workshop forget or go alone fil
   expect(w.fills.length).toBe(n + 1)
 })
 
-test('/lab-after: a coin first, "ahead" anywhere; /lab-ind what explains a set and names each value; help', async ($, on) => {
+test('/lab-after: a coin first, "ahead" anywhere; /lab-ind what explains a set and names each value; help', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

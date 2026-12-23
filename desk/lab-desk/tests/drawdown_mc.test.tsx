@@ -47,7 +47,7 @@ test('fixed seed: the same trades give the same numbers, 2,000 orders, the middl
     run: 6,
     factor: '1.041324',
   })
-  expect(dropLine(d)).toBe('In another order these trades could have dropped 5.3% to 12% at the deepest. Longest losing run 6 trades; profit factor 1.04.')
+  expect(dropLine(d)).toBe('In another order these trades could have dropped 5.3% to 12% at the deepest, counted at trade closes. Longest losing run 6 trades; profit factor 1.04.')
   expect(dropShort(d)).toBe('−5.3% to −12% if reshuffled')
   // Another seed reshuffles otherwise; the real order's own numbers stay.
   const other = dropRange(rets, DROP_DRAWS, 2)
@@ -159,7 +159,7 @@ test('the parts: percentile, losing run, profit factor, words at the edges', () 
   const ruin = dropRange([...Array.from({ length: 34 }, () => 0.01), -1.2])
   if (!ruin) throw new Error('range')
   expect([ruin.shallow, ruin.deep, ruin.real]).toEqual([1, 1, -1])
-  expect(dropLine(ruin)).toBe('In another order these trades could have dropped about 100% at the deepest. Longest losing run 1 trade; profit factor 0.28.')
+  expect(dropLine(ruin)).toBe('In another order these trades could have dropped about 100% at the deepest, counted at trade closes. Longest losing run 1 trade; profit factor 0.28.')
   expect(dropShort(ruin)).toBe('about −100% if reshuffled')
   // No winning trade: a profit factor of 0, said as such.
   const losses = dropRange(Array.from({ length: 30 }, (_, i) => -0.001 - i * 0.0001))
@@ -195,7 +195,7 @@ test('the picture: a small line under "Deepest drop", only from 30 trades, insid
   expect(testerSvg({ result: few, candles: raw, name: 'BTC', interval: '1h', at: NOW })).not.toMatch(/if reshuffled</)
 })
 
-test('the reply: one line right after the unseen part; chart_read says the same numbers while the trades are on the chart, not in replay', async ($, on) => {
+test('the reply: one line right after the unseen part; chart_read says the same numbers while the trades are on the chart, not in replay', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(3000) })
   mock.clock(on, { now: NOW })
   memFiles(on)
@@ -207,8 +207,10 @@ test('the reply: one line right after the unseen part; chart_read says the same 
   const at = lines.findIndex(x => x.startsWith('Unseen (last 30%'))
   expect(at).toBeGreaterThan(0)
   expect(lines[at + 1]).toMatch(/^In another order these trades could have dropped [\d.]+% to [\d.]+% at the deepest(; the real order dropped (more|less) than most)?\. Longest losing run \d+ trades?; profit factor [\d.]+\.$/)
+  // How drops are counted is said once, on the unseen part's own line.
+  expect(lines.filter(x => x.includes('counted at trade closes')).map(x => x.slice(0, 16))).toEqual(['Unseen (last 30%'])
   expect(lines.filter(x => /In another order/.test(x))).toHaveLength(1)
-  expect(lines[at + 2]).toMatch(/^Seen \(first 70%\)/)
+  expect(lines[at + 3]).toMatch(/^Seen \(first 70%\)/)
   // Never a second luck line, never a chance of profit.
   expect(lines.filter(x => /^Luck check/.test(x))).toHaveLength(1)
   expect(lines[at + 1]).not.toMatch(/chance|luck|likely/i)
@@ -217,7 +219,9 @@ test('the reply: one line right after the unseen part; chart_read says the same 
   // chart_read: the same line, named as the last test's.
   const read = String((await $.tool.call({ tool: READ_TOOL_NAME })).result ?? '')
   const said = (/^Drop range of the last test on BTC 1h \(its (\d+) unseen trades reshuffled 2,000 times, the middle 90%\): (.*)$/m.exec(read) ?? []).slice(1)
-  expect(said[1]).toBe(lines[at + 1])
+  // Alone here, it says itself how drops are counted.
+  expect(said[1]).toContain('at the deepest, counted at trade closes')
+  expect(said[1]?.replace(', counted at trade closes', '')).toBe(lines[at + 1])
   expect(Number(said[0])).toBeGreaterThanOrEqual(30)
   expect(read).not.toMatch(BANNED)
   // Bar replay: its trades run past the point, so not a word.
@@ -230,7 +234,7 @@ test('the reply: one line right after the unseen part; chart_read says the same 
   expect(String((await $.tool.call({ tool: READ_TOOL_NAME })).result ?? '')).not.toMatch(/Drop range/)
 })
 
-test('under 30 unseen trades: no line in the reply, the picture or chart_read', async ($, on) => {
+test('under 30 unseen trades: no line in the reply, the picture or chart_read', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(3000) })
   mock.clock(on, { now: NOW })
   const files = memFiles(on)

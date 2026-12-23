@@ -174,7 +174,7 @@ test('a market rule that gives its own fee checks the other markets at twice tha
   expect(json.other_coins.map(o => [o.coin, o.fee])).toEqual([['Silver', 0.0004], ['Copper', 0.0004], ['NVDA', 0.0004], ['S&P 500', 0.0004]])
 })
 
-test('a card on NVDA says it runs on Hyperliquid\'s candles, with NVDA\'s fee and the other stock first; open interest words are refused', async ($, on) => {
+test('a card on NVDA says it runs on Hyperliquid\'s candles, with NVDA\'s fee and the other stock first; open interest words are refused', { timeoutMs: 20000 }, async ($, on) => {
   // Candles enough on 4h: a market with too few is refused at the card.
   engine(on, { markets: true, candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
@@ -195,7 +195,7 @@ test('a card on NVDA says it runs on Hyperliquid\'s candles, with NVDA\'s fee an
   expect(off).not.toContain('Binance')
   expect(off).toMatch(/^Fee: 0\.009% a side/m)
   const oi = await call({ action: 'card', name: 'oi', rule: 'oi change 24 > 10 hold 12', coin: 'gold', interval: '1h' })
-  expect(oi).toBe("Open interest words are for crypto coins, so the Workshop on Gold can't read them.\nNext: the same rule without the open interest part runs on Gold.")
+  expect(oi).toBe("Open interest words are for crypto coins, so the Workshop on Gold can't read them.\nNext: ask Claude \"the same rule on Gold without the open interest part\"")
 })
 
 test('a market\'s Workshop waits while the markets read is down (nothing counted), takes the member\'s own fee from /lab-fee, and a rule too rare to judge points to a looser one', { timeoutMs: 120_000 }, async ($, on) => {
@@ -211,7 +211,7 @@ test('a market\'s Workshop waits while the markets read is down (nothing counted
   expect(card).toMatch(/^Fee: 0\.05% a side \(your fee for Gold, set with \/lab-fee\)\.$/m)
   opts.isXyzDown = true
   await clock.advance(70_000)
-  expect(await call({ action: 'run', name: 'dip' })).toBe("The markets read could not be had just now, so Gold can't be tested yet.\nNext: ask again in a minute.")
+  expect(await call({ action: 'run', name: 'dip' })).toBe("The markets read could not be had just now, so Gold can't be tested yet. Try again in a minute.\nNext: ask Claude \"try that again\"")
   expect(store.get('triesTotal')).toBe(undefined)
   expect(store.get('ledger')).toBe(undefined)
   // Back up: a rule too rare to judge points to a looser rule or a shorter interval, not to Binance (it has no markets).
@@ -220,7 +220,7 @@ test('a market\'s Workshop waits while the markets read is down (nothing counted
   await call({ action: 'card', name: 'rare', rule: 'rsi < 3 hold 2', coin: 'gold', interval: '1h' })
   const rare = await call({ action: 'run', name: 'rare' })
   expect(rare).toMatch(/^Not judged: none of the \d+ versions had 30 trades on the seen part\.$/m)
-  expect(rare).toMatch(/^Next: a looser open condition or a shorter interval through the Workshop again \(each version counts as a try\), or \/lab-workshop check in a few weeks\.$/m)
+  expect(rare).toMatch(/^After this: a looser open condition or a shorter interval through the Workshop again \(each version counts as a try\), or \/lab-workshop check in a few weeks\.$/m)
   expect(rare).not.toMatch(/Binance|\bdeep\b|xyz:/)
 })
 

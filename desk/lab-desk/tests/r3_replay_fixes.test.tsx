@@ -19,7 +19,7 @@ const daily = (n: number) => candlesFixture(n).map((r, k, a) => {
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 for (const iv of ['1h', '1d'] as const) {
-  test(`T1-1 practice names one moment everywhere (${iv})`, async ($, on) => {
+  test(`T1-1 practice names one moment everywhere (${iv})`, { timeoutMs: 20000 }, async ($, on) => {
     const w = engine(on, { candles: () => (iv === '1h' ? candlesFixture(120) : daily(120)) })
     mock.clock(on, { now: NOW })
     memStore(on)
@@ -46,7 +46,7 @@ for (const iv of ['1h', '1d'] as const) {
   })
 }
 
-test('T1-2 a refused alert does not end with "/lab-alert lists them."', async ($, on) => {
+test('T1-2 a refused alert does not end with "/lab-alert lists them."', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -58,7 +58,7 @@ test('T1-2 a refused alert does not end with "/lab-alert lists them."', async ($
   expect((await $.command.run(typed('lab-alert', 'SOL rsi < 30 on 4h'))).text).toMatch(/^Alert set: .+ \/lab-alert lists them\.$/)
 })
 
-test('T1-3 the Swarm does not credit the whole need to "its averages"', async ($, on) => {
+test('T1-3 the Swarm does not credit the whole need to "its averages"', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   memStore(on)

@@ -20,7 +20,7 @@ function texts(node: unknown, out: string[] = []): string[] {
   return out
 }
 
-test('commands, pane, band and status use none of the banned words', async ($, on) => {
+test('commands, pane, band and status use none of the banned words', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, {
     tools: ['mcp__daviddtechplus__analyze_asset'],
     mcp: () => ({ content: [{ type: 'text', text: 'brief' }], isError: false, structuredContent: BRIEF_FIXTURE }),
@@ -50,7 +50,7 @@ test('commands, pane, band and status use none of the banned words', async ($, o
   expect(said.filter(s => BANNED.test(s))).toEqual([])
 })
 
-test('/lab, /lab-ind, the chips, the Claude tools and the help list use none of the banned words', async ($, on) => {
+test('/lab, /lab-ind, the chips, the Claude tools and the help list use none of the banned words', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)

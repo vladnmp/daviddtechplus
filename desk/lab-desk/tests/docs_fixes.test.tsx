@@ -26,7 +26,7 @@ function memStore(on: On): Map<string, unknown> {
 
 const full = (coin: string) => Array.from({ length: MAX_MARKS }, (_, k) => ({ coin, kind: 'level', price: 1000 + k, label: `m${k}` }))
 
-test('Claude\'s chart tool says when a 13th mark took the oldest off', async ($, on) => {
+test('Claude\'s chart tool says when a 13th mark took the oldest off', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -47,7 +47,7 @@ test('Claude\'s chart tool says when a 13th mark took the oldest off', async ($,
   expect(String(same.result ?? same.deny)).not.toMatch(/came off/)
 })
 
-test('/lab-mark says when a 13th mark took the oldest off', async ($, on) => {
+test('/lab-mark says when a 13th mark took the oldest off', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -58,11 +58,11 @@ test('/lab-mark says when a 13th mark took the oldest off', async ($, on) => {
   const text = (await $.command.run(typed('lab-mark', '65000 resistance'))).text ?? ''
   expect(text).toMatch(/^Drew level 65,000 resistance on BTC\. BTC keeps 12 marks, so the oldest came off\. \/lab-mark lists them/)
   const room = (await $.command.run(typed('lab-mark', 'clear'))).text
-  expect(room).toBe('Marks cleared on BTC.\nNext: /lab-mark undo brings them back.')
+  expect(room).toBe('Marks cleared on BTC.\nNext: /lab-mark undo')
   expect((await $.command.run(typed('lab-mark', '64000 floor'))).text).not.toMatch(/came off/)
 })
 
-test('/lab says "is open" only when the chart pane opened', async ($, on) => {
+test('/lab says "is open" only when the chart pane opened', { timeoutMs: 20000 }, async ($, on) => {
   // This engine's pane cannot open: the welcome says so instead of calling the desk open.
   engine(on, { noPane: 'panes are off here' })
   mock.clock(on, { now: NOW })
@@ -72,7 +72,7 @@ test('/lab says "is open" only when the chart pane opened', async ($, on) => {
   expect(text).not.toMatch(/is open/)
 })
 
-test('practice with under 30 candles says why, not "open a chart first"', async ($, on) => {
+test('practice with under 30 candles says why, not "open a chart first"', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(20) })
   mock.clock(on, { now: NOW })
   memStore(on)

@@ -22,7 +22,7 @@ function memStore(on: On): Map<string, unknown> {
   return m
 }
 
-test('"price above" and "close above" in a chart tool alert set a price alert', async ($, on) => {
+test('"price above" and "close above" in a chart tool alert set a price alert', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

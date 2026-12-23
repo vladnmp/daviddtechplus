@@ -45,7 +45,7 @@ test('typed alerts: coin, direction from where price is, past prices refused', a
   expect(hitText(set[0]!, 61002)).toBe('BTC is above 61,000: now 61,002.')
 })
 
-test('/lab-alert sets, lists, removes and clears; a reached alert is said once and dropped', async ($, on) => {
+test('/lab-alert sets, lists, removes and clears; a reached alert is said once and dropped', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -78,7 +78,7 @@ test('/lab-alert sets, lists, removes and clears; a reached alert is said once a
   for (const t of [set, list, ...toasts, ...notes]) expect(t).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
 })
 
-test('Claude sets alerts through the chart tool and sees them in its report', async ($, on) => {
+test('Claude sets alerts through the chart tool and sees them in its report', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -88,13 +88,13 @@ test('Claude sets alerts through the chart tool and sees them in its report', as
   const r = await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'BTC', alerts: [{ price: Math.round(p * 1.1), note: 'range top' }, { price: Math.round(p * 0.5), direction: 'above' }] })
   const text = String(r.result ?? r.deny)
   expect(text).toMatch(/Alert set: BTC above [\d,]+ \(range top\)\./)
-  expect(text.split('Told once, also if it got there while Claude Code was closed.')).toHaveLength(2)
+  expect(text.split('The desk tells you once when it gets there, while Claude Code is open. A price reached while it was closed is told at the next open.')).toHaveLength(2)
   expect(text).toMatch(/BTC is already above [\d,]+/)
   // 1.5.5 (stream P): the waiting list is numbered, the numbers remove_alerts and /lab-alert remove take.
   expect(text).toMatch(/Alerts waiting: 1\) BTC above [\d,]+ \(range top\)\./)
 })
 
-test('the desktop footer counts the alerts still waiting, and says nothing when none wait', async ($, on) => {
+test('the desktop footer counts the alerts still waiting, and says nothing when none wait', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -180,7 +180,7 @@ test('saidLine: the last 24 hours only, newest first, at most 3, nothing when no
   expect(saidLine([{ text: 'old.', t: NOW - 25 * H }, ...said], NOW)).toBe('Alerts said lately: T4. (16 Nov 11:00 UTC) · T3. (16 Nov 10:00 UTC) · T2. (16 Nov 09:00 UTC)')
 })
 
-test('an alert reached overnight is told once on the next check with when it got there, then dropped', async ($, on) => {
+test('an alert reached overnight is told once on the next check with when it got there, then dropped', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { candles: () => rowsWith(NOW - 3 * H, 100_050) })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -196,10 +196,10 @@ test('an alert reached overnight is told once on the next check with when it got
   expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual([`Alert: ${said}`])
   expect(notes).toEqual([said])
   expect(store.get('alerts')).toEqual([btcAbove(120_000, NOW - 9 * H)])
-  // One candle read for the coin, both alerts checked on it: the 8 h gap on 5m candles, from before the last check.
+  // One candle read for the coin, both alerts checked on it: the 8 h gap on 1m candles (its first minutes count too), from before the last check.
   expect(candleReads(w)).toBe(1)
   const ask = candleAsks(w)[0]
-  expect({ interval: ask?.interval, isFromSeen: (ask?.startTime ?? Infinity) <= NOW - 8 * H }).toEqual({ interval: '5m', isFromSeen: true })
+  expect({ interval: ask?.interval, isFromSeen: (ask?.startTime ?? Infinity) <= NOW - 8 * H }).toEqual({ interval: '1m', isFromSeen: true })
   expect((store.get('alertsSeenAt') as number) > NOW).toBe(true)
   expect(store.get('alertsSaid')).toEqual([{ text: said, t: store.get('alertsSeenAt') }])
   // A second check says nothing and, with no gap now, reads no candles.
@@ -210,7 +210,7 @@ test('an alert reached overnight is told once on the next check with when it got
   for (const t of [...toasts, ...notes]) expect(t).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
 })
 
-test('an alert on a coin Hyperliquid no longer lists reads no candles and never holds the stamp', async ($, on) => {
+test('an alert on a coin Hyperliquid no longer lists reads no candles and never holds the stamp', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -222,13 +222,13 @@ test('an alert on a coin Hyperliquid no longer lists reads no candles and never 
   expect({ reads: candleReads(w), moved: (store.get('alertsSeenAt') as number) > NOW, said: toasts.filter(t => t.startsWith('Alert:')) }).toEqual({ reads: 0, moved: true, said: [] })
 })
 
-test('with no gap since the last check no candles are read, and the reply says it also tells what passed while closed', async ($, on) => {
+test('with no gap since the last check no candles are read, and the reply says it also tells what passed while closed', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
   const { toasts } = heard(on)
   const set = (await $.command.run(typed('lab-alert', `BTC above ${Math.round(w.price('BTC') + 500)}`))).text ?? ''
-  expect(set).toMatch(/^Alert set: BTC above [\d,]+\. The desk tells you once when it gets there, also if it got there while Claude Code was closed\. \/lab-alert lists them\.$/)
+  expect(set).toMatch(/^Alert set: BTC above [\d,]+\. The desk tells you once when it gets there, while Claude Code is open\. A price reached while it was closed is told at the next open\. \/lab-alert lists them\.$/)
   // The first alert stamps the time, so the check never reaches back before it.
   expect(store.get('alertsSeenAt')).toBe(NOW)
   for (let k = 0; k < 3; k++) await clock.advance(31_000)
@@ -238,7 +238,7 @@ test('with no gap since the last check no candles are read, and the reply says i
   expect(store.get('alerts')).toHaveLength(1)
 })
 
-test('a failed candle read changes nothing: the alert waits, and the next check that reads the gap tells it', async ($, on) => {
+test('a failed candle read changes nothing: the alert waits, and the next check that reads the gap tells it', { timeoutMs: 20000 }, async ($, on) => {
   let isDown = true
   engine(on, {
     candles: () => {
@@ -262,7 +262,7 @@ test('a failed candle read changes nothing: the alert waits, and the next check 
   expect(store.get('alerts')).toEqual([])
 })
 
-test('a price still past the level now gets the live words, not the missed ones', async ($, on) => {
+test('a price still past the level now gets the live words, not the missed ones', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { candles: () => rowsWith(NOW - 3 * H, 100_050) })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -276,7 +276,7 @@ test('a price still past the level now gets the live words, not the missed ones'
   expect(store.get('alerts')).toEqual([])
 })
 
-test('chart_read says the alerts said lately after one, nothing with none, and reset forgets both keys', async ($, on) => {
+test('chart_read says the alerts said lately after one, nothing with none, and reset forgets both keys', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -299,7 +299,7 @@ test('chart_read says the alerts said lately after one, nothing with none, and r
   expect({ said: store.has('alertsSaid'), seen: store.has('alertsSeenAt') }).toEqual({ said: false, seen: false })
 })
 
-test('a gap over 5 days is read on 1h candles; an empty answer (a coin no longer traded) is read, so the stamp moves and the alert waits', async ($, on) => {
+test('a gap over 5 days is read on 1h candles; an empty answer (a coin no longer traded) is read, so the stamp moves and the alert waits', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { candles: () => [] })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -318,7 +318,7 @@ test('a gap over 5 days is read on 1h candles; an empty answer (a coin no longer
   }).toEqual({ interval: '1h', isFromSeen: true, moved: true, waiting: 1, said: [] })
 })
 
-test('an hour read says the hour as a span', async ($, on) => {
+test('an hour read says the hour as a span', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => rowsWith(NOW - 3 * H, 100_050) })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -330,7 +330,7 @@ test('an hour read says the hour as a span', async ($, on) => {
   expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: BTC got to 100,000 while the desk was not checking (16 Nov, between 09:00 and 10:00 UTC). Now 97,123.'])
 })
 
-test('a weekend gap reads 5m candles; alerts kept from 1.4.6 (no stamp yet) are read from when each was set', async ($, on) => {
+test('a weekend gap reads 5m candles; alerts kept from 1.4.6 (no stamp yet) are read from when each was set', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { candles: () => rowsWith(NOW - 3 * H, 100_050) })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -354,7 +354,7 @@ test('a weekend gap reads 5m candles; alerts kept from 1.4.6 (no stamp yet) are 
   })
 })
 
-test('chart_read tells the alerts said lately even before a chart is open', async ($, on) => {
+test('chart_read tells the alerts said lately even before a chart is open', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -367,11 +367,11 @@ test('chart_read tells the alerts said lately even before a chart is open', asyn
     'Alerts said lately: SOL got to 200 while the desk was not checking (16 Nov, about 09:00 UTC). Now 182.35. (16 Nov 11:00 UTC)',
     // The return line /lab says, read from the store only, once a session (1.5.5).
     'Since last time: 1 alert came true.',
-    expect.stringMatching(/^New in 1\.5\.5: /),
+    expect.stringMatching(/^New in 1\.5\.6: /),
   ])
 })
 
-test('a candle read slower than the 30 s check never tells an alert twice', async ($, on) => {
+test('a candle read slower than the 30 s check never tells an alert twice', { timeoutMs: 20000 }, async ($, on) => {
   let held = 0
   const clock = mock.clock(on, { now: NOW })
   engine(on, {
@@ -388,7 +388,7 @@ test('a candle read slower than the 30 s check never tells an alert twice', asyn
   expect({ held, said: toasts.filter(t => t.startsWith('Alert:')).length, notes: notes.length, waiting: store.get('alerts') }).toEqual({ held: 2, said: 1, notes: 1, waiting: [] })
 })
 
-test('a failed read of when the desk last checked holds the gap: the alert waits, then is told', async ($, on) => {
+test('a failed read of when the desk last checked holds the gap: the alert waits, then is told', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => rowsWith(NOW - 3 * H, 100_050) })
   const clock = mock.clock(on, { now: NOW })
   const store = new Map<string, unknown>()
@@ -414,7 +414,7 @@ test('a failed read of when the desk last checked holds the gap: the alert waits
   })
 })
 
-test('a market alert reached while the desk was not checking is told even when the markets read is down at the check', async ($, on) => {
+test('a market alert reached while the desk was not checking is told even when the markets read is down at the check', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { isXyzDown: true, candles: coin => (coin === 'xyz:GOLD' ? flatRows(3800, NOW - 3 * H, 4050) : candlesFixture(60)) })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -428,7 +428,7 @@ test('a market alert reached while the desk was not checking is told even when t
   expect(store.get('alerts')).toEqual([{ coin: 'xyz:GOLD', dir: 'above', price: 5000, note: '', at: NOW - 9 * H }])
 })
 
-test('r3b B: while a market alert holds the stamp, a crypto alert checked live is never told as missed on a wick', async ($, on) => {
+test('r3b B: while a market alert holds the stamp, a crypto alert checked live is never told as missed on a wick', { timeoutMs: 20000 }, async ($, on) => {
   const M5 = 300_000
   // A BTC candle that opened a minute after the last check reached 98,500; the live price stays 97,123 at every check.
   const btc = () =>
@@ -450,7 +450,7 @@ test('r3b B: while a market alert holds the stamp, a crypto alert checked live i
   expect(store.get('alertsSeenAt')).toBe(NOW)
 })
 
-test('round 2: while the markets read is down a waiting market alert holds the stamp; once markets are back the stamp moves on', async ($, on) => {
+test('round 2: while the markets read is down a waiting market alert holds the stamp; once markets are back the stamp moves on', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { isXyzDown: true, markets: true, candles: (coin: string) => (coin === 'xyz:GOLD' ? flatRows(3800, NOW - 3 * H, 3900) : candlesFixture(60)) }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })

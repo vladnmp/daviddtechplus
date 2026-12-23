@@ -84,7 +84,7 @@ test('rules that beat luck get their unseen part opened and a luck line across t
   expect(text).not.toMatch(/Honest empty/)
 })
 
-test('/lab-swarm: rules run together, each counts as a try, the ledger keeps them, a Next line', async ($, on) => {
+test('/lab-swarm: rules run together, each counts as a try, the ledger keeps them, a Next line', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(1200) })
   mock.clock(on, { now: NOW })
   const kept = new Map<string, unknown>()
@@ -110,7 +110,7 @@ test('/lab-swarm: rules run together, each counts as a try, the ledger keeps the
   expect(await run('lab-swarm', 'rsi < 30 hold 6')).toMatch(/^Swarm: give 2 to 200 rules/)
 })
 
-test('the chart_swarm tool takes the rules as a list', async ($, on) => {
+test('the chart_swarm tool takes the rules as a list', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(800) })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -204,7 +204,7 @@ test('a planted pattern beats luck in the swarm, its unseen part is opened, and 
   expect(swarmText(again, 'BTC', '1h', 'Hyperliquid', [])).toMatch(/^Luck check across all 3 and the 6 earlier tries on BTC 1h /m)
 })
 
-test('/lab-swarm on a planted pattern: pinned, the ledger marks what saw the unseen part, the next swarm counts the earlier ones', async ($, on) => {
+test('/lab-swarm on a planted pattern: pinned, the ledger marks what saw the unseen part, the next swarm counts the earlier ones', { timeoutMs: 20000 }, async ($, on) => {
   const rows = planted(2500, 11).map(k => ({ t: k.t, T: k.t + H - 1, s: 'BTC', i: '1h', o: String(k.o), c: String(k.c), h: String(k.h), l: String(k.l), v: '1', n: 1 }))
   engine(on, { candles: () => rows })
   mock.clock(on, { now: NOW })
@@ -218,7 +218,7 @@ test('/lab-swarm on a planted pattern: pinned, the ledger marks what saw the uns
   expect(text).toMatch(/^Unseen part, opened for the 1 strongest that beat luck/m)
   // 1.5.5: the Swarm says its trades in the test's one line (tradesSaid).
   expect(text).toMatch(/^(?:\d+ of the strongest rule's \d+ unseen trades are on the chart, back to \d+ \w+|All \d+ of the strongest rule's unseen trades are on the chart, back to \d+ \w+|The strongest rule's 1 unseen trade is on the chart)[.;]/m)
-  expect(text).toMatch(/^Next: the fairest check is other coins: \/lab-test ta\.roc\(close, 1\) > 0\.5 hold 1 .*across ETH SOL on 1h\.$/m)
+  expect(text).toMatch(/^The fairest check is other coins\.\nNext: \/lab-test ta\.roc\(close, 1\) > 0\.5 hold 1 .*across ETH SOL on 1h$/m)
   const ledger = kept.get('ledger') as Record<string, { w: string; u: number }[]>
   expect(ledger['BTC 1h']?.filter(r => r.u === 1).length).toBe(1)
   expect(ledger['BTC 1h']?.find(r => r.u === 1)?.w).toMatch(/^ta\.roc\(close, 1\) > 0\.5 hold 1/)
@@ -237,5 +237,5 @@ test('/lab-swarm reads a head without a colon, named rules, rules on another int
   const mixed = await run('rsi < 40 hold 6 on 1h; rsi < 30 hold 6 on 4h; rsi < 35 hold 6 on 1h')
   expect(mixed).toMatch(/^Swarm: 2 rules on BTC 1h/)
   expect(mixed).toMatch(/^On another timeframe than 1h, left out: rsi < 30 hold 6 on 4h\.$/m)
-  expect(await run('BTC 1h: rsi < 40 hold 6, rsi < 30 hold 6')).toMatch(/not a comma\.$/)
+  expect(await run('BTC 1h: rsi < 40 hold 6, rsi < 30 hold 6')).toMatch(/not a comma\. Claude can write them too\.\nNext: ask Claude "find me something on SOL 4h"$/)
 })

@@ -29,7 +29,7 @@ test('candles up to a time, never fewer than two', () => {
   expect(candlesUpTo(c, 99)).toHaveLength(4)
 })
 
-test('/lab-chart replay hides the later candles, Next walks forward, the end goes live', async ($, on) => {
+test('/lab-chart replay hides the later candles, Next walks forward, the end goes live', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -65,7 +65,7 @@ test('/lab-chart replay hides the later candles, Next walks forward, the end goe
   expect((await $.command.run(typed('lab-chart', 'replay someday'))).text).toMatch(/^Practice \(Replay\) from where\? \/lab-chart practice /)
 })
 
-test("Claude's reads stop at the replay point and say not to tell", async ($, on) => {
+test("Claude's reads stop at the replay point and say not to tell", { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

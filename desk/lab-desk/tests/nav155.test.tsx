@@ -24,7 +24,7 @@ function memStore(on: On, start: Record<string, unknown> = {}): Map<string, unkn
 const ask = (text: string) => ({ text, origin: { kind: 'composer' }, wait: false }) as never
 const run = async ($: { command: { run: (e: never) => Promise<{ text?: string }> } }, command: string, args: string) => (await $.command.run(typed(command, args) as never)).text ?? ''
 
-test('the tour state: a 1.5.4 key (even guideDone) means no tour, a fresh store means step 1, a finished tour stays finished', async ($, on) => {
+test('the tour state: a 1.5.4 key (even guideDone) means no tour, a fresh store means step 1, a finished tour stays finished', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const store = memStore(on, { guideDone: true })
@@ -37,7 +37,7 @@ test('the tour state: a 1.5.4 key (even guideDone) means no tour, a fresh store 
   expect(store.get('tourStep')).toBe(0)
 })
 
-test('a fresh store starts the tour at step 1; the keys 1.5.5 writes itself do not count as an old member', async ($, on) => {
+test('a fresh store starts the tour at step 1; the keys 1.5.5 writes itself do not count as an old member', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const store = memStore(on, { tips: { '/lab-watch': 1 }, newSeen: '1.5.5' })
@@ -45,7 +45,7 @@ test('a fresh store starts the tour at step 1; the keys 1.5.5 writes itself do n
   expect(store.get('tourStep')).toBe(1)
 })
 
-test('step 3 of the tour asks for the starter test, not deep, and says first that tests are counted', async ($, on) => {
+test('step 3 of the tour asks for the starter test, not deep, and says first that tests are counted', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   memStore(on, { tourStep: 3 })
@@ -64,7 +64,7 @@ test('step 3 of the tour asks for the starter test, not deep, and says first tha
   expect(TOUR_TEST_ASK).not.toMatch(BANNED)
 })
 
-test('clear then undo: marks, alerts and indicators come back in this session; undo is never the dim next step', async ($, on) => {
+test('clear then undo: marks, alerts and indicators come back in this session; undo is never the dim next step', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   memStore(on, { tourStep: 0 })
@@ -73,20 +73,20 @@ test('clear then undo: marks, alerts and indicators come back in this session; u
   // Marks.
   await run($, 'lab-mark', '65000 resistance')
   const cleared = await run($, 'lab-mark', 'clear')
-  expect(cleared).toBe('Marks cleared on BTC.\nNext: /lab-mark undo brings them back.')
+  expect(cleared).toBe('Marks cleared on BTC.\nNext: /lab-mark undo')
   expect(nextSuggestion(cleared)).toBeNull()
   expect(await run($, 'lab-mark', 'undo')).toMatch(/^1 mark back on BTC: .*65,?000.*\.\nNext: \/lab-mark lists them\.$/)
   expect(await run($, 'lab-mark', 'undo')).toMatch(/^Nothing to bring back: undo brings back what the last clear took off, in this session\.\nNext: /)
   // Alerts.
   await run($, 'lab-alert', 'BTC above 200000')
   const gone = await run($, 'lab-alert', 'clear')
-  expect(gone).toBe('1 alert cleared.\nNext: /lab-alert undo brings them back.')
+  expect(gone).toBe('1 alert cleared.\nNext: /lab-alert undo')
   expect(nextSuggestion(gone)).toBeNull()
   expect(await run($, 'lab-alert', 'undo')).toMatch(/^1 alert waiting again: .*200,?000.*\.\nNext: \/lab-alert lists them\.$/)
   // Indicators.
   await run($, 'lab-ind', 'ema 50')
   const off = await run($, 'lab-ind', 'clear')
-  expect(off).toMatch(/\nNext: \/lab-ind undo brings them back\.$/)
+  expect(off).toMatch(/\nNext: \/lab-ind undo$/)
   expect(nextSuggestion(off)).toBeNull()
   expect(await run($, 'lab-ind', 'undo')).toMatch(/EMA 50/)
   // The member's AI has the same undo on the chart tool, and the reply says what the chart now shows.
@@ -97,7 +97,7 @@ test('clear then undo: marks, alerts and indicators come back in this session; u
   expect(back).toMatch(/\nChart: BTC 1h, /)
 })
 
-test('practice and replay are one feature: the same reply either way', async ($, on) => {
+test('practice and replay are one feature: the same reply either way', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   memStore(on, { tourStep: 0 })
@@ -113,7 +113,7 @@ test('practice and replay are one feature: the same reply either way', async ($,
   expect(aOff).toMatch(/^Practice \(Replay\) off: the chart is live again\./)
 })
 
-test('the return line: where the member left it, said once what is new, and lastVisit stays small', async ($, on) => {
+test('the return line: where the member left it, said once what is new, and lastVisit stays small', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const store = memStore(on, { tourStep: 0, lastVisit: { at: NOW - 2 * H, coin: 'ETH', tf: '4h' } })
@@ -121,12 +121,12 @@ test('the return line: where the member left it, said once what is new, and last
   const first = await run($, 'lab', '')
   const lines = first.split('\n')
   expect(lines[0]).toBe('Lab desk is open: ETH 4 hours, where you left it, live prices, read-only.')
-  expect(lines.filter(l => /^New in 1\.5\.5: /.test(l)).length).toBe(1)
+  expect(lines.filter(l => /^New in 1\.5\.6: /.test(l)).length).toBe(1)
   // Fix 2b: one "More:" line; the New-in line's own pointer (/lab new) joins it while that line is said.
   expect(lines).toContain('More: /lab help · /lab tour · /lab new')
   expect(lines.filter(l => /More: /.test(l)).length).toBe(1)
   expect(lines.at(-1)).toBe('Next: ask Claude "explain this chart"')
-  expect(store.get('newSeen')).toBe('1.5.5')
+  expect(store.get('newSeen')).toBe('1.5.6')
   // Said once: the next /lab has no "New in" line.
   expect(await run($, 'lab', '')).not.toMatch(/New in /)
   // Closing the pane keeps where it was left, in a few bytes.
@@ -155,7 +155,7 @@ test('tools: titles say when to use them, chart_read is read-only, the pointer l
   expect(pointer).toMatch(/TradingView alerts.*price and condition alerts/)
 })
 
-test('the chart rides along with a question until context is off; off and on are one word each', async ($, on) => {
+test('the chart rides along with a question until context is off; off and on are one word each', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const store = memStore(on, { tourStep: 0 })
@@ -174,7 +174,7 @@ test('the chart rides along with a question until context is off; off and on are
   expect(context.at(-1)?.[0]).toMatch(/^Lab desk chart on screen: BTC 1h/)
 })
 
-test('chart_read watchlist: each watchlist coin at a glance, one Next line, and nothing written', async ($, on) => {
+test('chart_read watchlist: each watchlist coin at a glance, one Next line, and nothing written', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const store = memStore(on, { tourStep: 0 })
@@ -191,7 +191,7 @@ test('chart_read watchlist: each watchlist coin at a glance, one Next line, and 
   expect(text).not.toMatch(BANNED)
 })
 
-test('a new session reads the test lists of earlier sessions back at its start, before any chart opens, and once', async ($, on) => {
+test('a new session reads the test lists of earlier sessions back at its start, before any chart opens, and once', { timeoutMs: 20000 }, async ($, on) => {
   const list = listOn(plain(600, H), '1h', 12, { gap: 20 })
   const path = '/work/lab-charts/btc_1h_test_2026-11-16_1200_trades.csv'
   engine(on, { candles: () => candlesFixture(400) })

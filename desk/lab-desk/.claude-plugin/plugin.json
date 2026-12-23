@@ -1,6 +1,6 @@
 {
   "name": "lab-desk",
-  "version": "1.5.5",
+  "version": "1.5.6",
   "description": "The Lab desk, read-only: a live Hyperliquid chart your AI can see and paint on, a history lab on years of data (what happened after, moments like now, an honest test with fees, funding and a luck check, the Swarm that tries up to 200 rules at once, and the Workshop that builds and tests your own idea in one go, with a TradingView marker and a bench), your TradingView alerts with a live scorecard, your own trades on the chart from a public address read on your PC with a review of the leaks and a second look against your own rules, a watchlist above the prompt, price and funding in the status line, and the DaviddTech+ forecast range. No keys, no orders.",
   "author": {
     "name": "DaviddTech"
@@ -11,7 +11,7 @@
     "forecast": {
       "type": "string",
       "title": "DaviddTech+ range on the chart",
-      "description": "on asks DaviddTech+ for the coin's forecast once when you open a chart (one analyze_asset call, kept 6 hours) and draws its 50% and 80% ranges to the right of the candles; off never asks.",
+      "description": "on asks DaviddTech+ for the coin's forecast when you open a chart, and again every 6 hours while it stays open (one request each time), and draws its 50% and 80% ranges to the right of the candles; off never asks.",
       "default": "on",
       "options": [
         "on",

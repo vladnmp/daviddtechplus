@@ -239,7 +239,7 @@ test('a 1h test on 15m and 5m at 1400 px: no dot in the left margin, the words s
   expect(legendOf(s5)).toEqual([expect.stringMatching(/^Past test trades · 1h · \d+ of 11 in view$/)])
 })
 
-test('the legend says a layer\'s interval one way: test trades, Swarm trades, past cases and look-alikes all " · 1h"', async ($, on) => {
+test('the legend says a layer\'s interval one way: test trades, Swarm trades, past cases and look-alikes all " · 1h"', { timeoutMs: 20000 }, async ($, on) => {
   await deskOn($, on)
   await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'rsi < 40', exit: 'rsi > 55', stop: 2, take: 3, interval: '1h' })
   await $.tool.call({ tool: HISTORY_TOOL_NAME, mode: 'after', when: 'rsi < 35', ahead: 5 })

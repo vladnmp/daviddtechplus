@@ -86,7 +86,7 @@ test('trade prev and next through the chart tool step as the terminal\'s p and t
 
 test('a chart with no test trades says so with a runnable Next; practice turns the Trades picker off', { timeoutMs: 120_000 }, async ($, on) => {
   await deskD($, on)
-  expect(await chart($, { trade: 'newest' })).toMatch(/^This chart has no test trades yet\. Next: \/lab-test BTC 1h rsi < 30\n/)
+  expect(await chart($, { trade: 'newest' })).toMatch(/^This chart has no test trades yet\.\n[^]*\nNext: \/lab-test BTC 1h rsi < 30\nMarket data: /)
   await listed($)
   await $.command.run(typed('lab-chart', 'practice 40'))
   expect(await chart($, { trade: '3' })).toMatch(/^Practice \(Replay\) is on: the later candles stay hidden, so the chart bar and the Trades picker are off\./)

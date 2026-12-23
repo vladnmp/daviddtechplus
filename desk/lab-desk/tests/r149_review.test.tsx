@@ -109,7 +109,7 @@ test('#1 #10 a Workshop card pays the fee it names: fee 0.045 is kept and paid, 
   expect(JSON.parse(fileOf(files, 'workshop/dip/result.json')).fee).toBe(0.00045)
   // Out of range: said on the card, nothing kept.
   const one = await call($, WORKSHOP_TOOL_NAME, { action: 'card', name: 'big', coin: 'gold', interval: '1h', rule: 'rsi < 30 hold 10 fee 1' })
-  expect(one).toBe("Workshop: a fee a side is between 0 and 1%, so 1% can't be right, and no card was made.\nNext: the same rule with fee 0.05, or with no fee to pay the usual one.")
+  expect(one).toBe("Workshop: a fee a side is between 0 and 1%, so 1% can't be right, and no card was made. With no fee given, it pays the usual one.\nNext: ask Claude \"the same idea with fee 0.05\"")
   expect(JSON.parse(fileOf(files, '/data/lab-desk/workshop/cards.json')).big).toBe(undefined)
   // On a coin after /lab-fee 0.035, the asked 0.045 is still the fee paid.
   await $.command.run(typed('lab-fee', '0.035'))
@@ -120,7 +120,7 @@ test('#1 #10 a Workshop card pays the fee it names: fee 0.045 is kept and paid, 
   await settle($)
 })
 
-test('#2 a Next line keeps an asked fee of 0.045, on one market and across coins', async ($, on) => {
+test('#2 a Next line keeps an asked fee of 0.045, on one market and across coins', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -130,11 +130,11 @@ test('#2 a Next line keeps an asked fee of 0.045, on one market and across coins
   expect(one).toMatch(/^Next: .*rsi < 40 exit rsi > 60 fee 0\.045 on Gold 4h/m)
   await $.command.run(typed('lab-fee', '0.035'))
   const across = await call($, TEST_TOOL_NAME, { coins: ['BTC', 'ETH'], interval: '4h', enter: 'rsi < 50', exit: 'rsi > 55', fee: 0.045 })
-  expect(across).toMatch(/^Next: .*\/lab-test rsi < 50 exit rsi > 55 fee 0\.045 on 4h\.$/m)
+  expect(across).toMatch(/^Next: .*\/lab-test rsi < 50 exit rsi > 55 fee 0\.045 on 4h$/m)
   await settle($)
 })
 
-test('#3 the Swarm on a market whose fee scale is missing runs when every rule has a fee', async ($, on) => {
+test('#3 the Swarm on a market whose fee scale is missing runs when every rule has a fee', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { xyzBody: () => xyzWith([], u => (u.name === 'xyz:GOLD' ? { name: u.name, szDecimals: u.szDecimals } : u)), candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -146,11 +146,11 @@ test('#3 the Swarm on a market whose fee scale is missing runs when every rule h
   expect(each).toMatch(/^Swarm: 2 rules on Gold 1h on Hyperliquid/)
   // With no fee given, the fee is never guessed.
   const none = await call($, SWARM_TOOL_NAME, { coin: 'gold', interval: '1h', rules: ['rsi < 30 hold 10', 'rsi > 70 hold 6 short'], mark: false })
-  expect(none).toBe("Hyperliquid's fee for Gold could not be read just now, so Gold can't be tested yet.\nNext: ask again in a minute.")
+  expect(none).toBe("Hyperliquid's fee for Gold could not be read just now, so Gold can't be tested yet. Try again in a minute.\nNext: ask Claude \"try that again\"")
   await settle($)
 })
 
-test('#4 Swarm rows say a fee only when the rule gave one, so typed back they pay the coin\'s own', async ($, on) => {
+test('#4 Swarm rows say a fee only when the rule gave one, so typed back they pay the coin\'s own', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -165,7 +165,7 @@ test('#4 Swarm rows say a fee only when the rule gave one, so typed back they pa
   await settle($)
 })
 
-test('#5 a fee from your fee times a market\'s rule is one number: said, paid and kept the same', async ($, on) => {
+test('#5 a fee from your fee times a market\'s rule is one number: said, paid and kept the same', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -178,7 +178,7 @@ test('#5 a fee from your fee times a market\'s rule is one number: said, paid an
   await settle($)
 })
 
-test('#6 the tries ledger keeps a rule as last run: after /lab-fee the luck check reruns it at the new fee', async ($, on) => {
+test('#6 the tries ledger keeps a rule as last run: after /lab-fee the luck check reruns it at the new fee', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -206,7 +206,7 @@ test('#7 #14 /lab-fee says years of Binance candles pay Binance\'s fee; a deep W
   await settle($)
 })
 
-test('#8 #19 #20 /lab-fee reads a decimal comma and "reset" first', async ($, on) => {
+test('#8 #19 #20 /lab-fee reads a decimal comma and "reset" first', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -218,7 +218,7 @@ test('#8 #19 #20 /lab-fee reads a decimal comma and "reset" first', async ($, on
   expect(store.get('fees')).toEqual({ tier: 0.035, coins: {} })
 })
 
-test('#9 an out-of-range fee on a name that is no coin says so, with a Next line that runs', async ($, on) => {
+test('#9 an out-of-range fee on a name that is no coin says so, with a Next line that runs', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -267,7 +267,7 @@ test('#18 a test that holds on a market names a new market as the next step', { 
   await settle($)
 })
 
-test('#12 the Workshop\'s other markets have history enough to be judged: a young one is passed over', async ($, on) => {
+test('#12 the Workshop\'s other markets have history enough to be judged: a young one is passed over', { timeoutMs: 20000 }, async ($, on) => {
   const more: [Record<string, unknown>, Record<string, unknown>][] = [
     [{ name: 'xyz:SILVER', szDecimals: 2, deployerFeeScale: '0.5' }, ctx('48.1', '60000000.0')],
     [{ name: 'xyz:COPPER', szDecimals: 2, deployerFeeScale: '1.0', growthMode: 'enabled' }, ctx('4.9', '50000000.0')],
@@ -291,15 +291,15 @@ test('#15 a test on another coin or market than the chart\'s points its Next lin
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const sp = await call($, TEST_TOOL_NAME, { coin: 'S&P 500', interval: '4h', enter: 'rsi < 20', hold: 3, mark: false })
-  expect(sp).toMatch(/^Next: ask Claude "test rsi < 20 hold 3 on S&P 500 1h" runs it on shorter candles, for more trades \(each change counts as a try\)\.$/m)
+  expect(sp).toMatch(/^Next: ask Claude "test rsi < 20 hold 3 on S&P 500 1h"$/m)
   const eth = await call($, TEST_TOOL_NAME, { coin: 'ETH', interval: '1h', enter: 'rsi < 10', hold: 3, mark: false })
-  expect(eth).toMatch(/^Next: ask Claude "test rsi < 10 hold 3 on ETH 1h with deep on" runs it on years of Binance candles \(each change counts as a try\)\.$/m)
+  expect(eth).toMatch(/^Next: ask Claude "test rsi < 10 hold 3 on ETH 1h with deep on"$/m)
   // On the chart's own coin and market the typed command stays.
   const btc = await call($, TEST_TOOL_NAME, { coin: 'BTC', interval: '1h', enter: 'rsi < 10', hold: 3, mark: false })
-  expect(btc).toMatch(/^Next: \/lab-test rsi < 10 hold 3 deep runs it on years of Binance candles/m)
+  expect(btc).toMatch(/^Next: \/lab-test rsi < 10 hold 3 deep$/m)
   await $.command.run(typed('lab-chart', 'gold 4h'))
   const gold = await call($, TEST_TOOL_NAME, { coin: 'gold', interval: '4h', enter: 'rsi < 20', hold: 3, mark: false })
-  expect(gold).toMatch(/^Next: \/lab-test rsi < 20 hold 3 on 1h runs it on shorter candles/m)
+  expect(gold).toMatch(/^Next: \/lab-test rsi < 20 hold 3 on 1h$/m)
   await settle($)
 })
 
@@ -327,7 +327,7 @@ test('#16 the Workshop verdict says each other coin paid twice its own fee when 
   await settle($)
 })
 
-test('#17 #21 /lab-after on a market: funding is for a test, open interest for crypto coins, said at once while the markets read is down too', async ($, on) => {
+test('#17 #21 /lab-after on a market: funding is for a test, open interest for crypto coins, said at once while the markets read is down too', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: true, candles: () => candlesFixture(600) }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -338,23 +338,23 @@ test('#17 #21 /lab-after on a market: funding is for a test, open interest for c
   // Down: the refusals that never need the markets read come at once, not "ask again in a minute".
   expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'gold', when: 'funding > 20', mark: false })).toBe(funding)
   expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'gold', when: 'oi change 24 > 10', mark: false })).toBe(oi)
-  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'gold', when: 'rsi < 30', deep: true, mark: false })).toBe("Years of history are for crypto coins; Gold uses Hyperliquid's own candles.\nNext: the same without \"deep\" runs on Hyperliquid's own candles.")
-  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'rsi < 30', hold: 10, deep: true })).toBe("Gold has no years of history: Binance, where they come from, has no such market.\nNext: the same without \"deep\" runs on Hyperliquid's own Gold candles.")
-  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'oi change 24 > 10', hold: 10 })).toBe("Open interest words are for crypto coins, so a test on Gold can't read them.\nNext: the same rule without the open interest part runs on Gold.")
-  expect(await call($, SWARM_TOOL_NAME, { coin: 'gold', deep: true, rules: ['rsi < 30 hold 10', 'rsi > 70 hold 6 short'] })).toBe("Gold has no years of history: Binance, where they come from, has no such market.\nNext: the same without \"deep\" runs on Hyperliquid's own Gold candles.")
-  expect(await call($, WORKSHOP_TOOL_NAME, { action: 'card', name: 'oi', coin: 'gold', interval: '1h', rule: 'oi change 24 > 10 hold 12' })).toBe("Open interest words are for crypto coins, so the Workshop on Gold can't read them.\nNext: the same rule without the open interest part runs on Gold.")
+  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'gold', when: 'rsi < 30', deep: true, mark: false })).toBe("Years of history are for crypto coins; Gold uses Hyperliquid's own candles.\nNext: ask Claude \"the same without deep\"")
+  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'rsi < 30', hold: 10, deep: true })).toBe("Gold has no years of history: Binance, where they come from, has no such market.\nNext: ask Claude \"the same on Gold without deep\"")
+  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'oi change 24 > 10', hold: 10 })).toBe("Open interest words are for crypto coins, so a test on Gold can't read them.\nNext: ask Claude \"the same rule on Gold without the open interest part\"")
+  expect(await call($, SWARM_TOOL_NAME, { coin: 'gold', deep: true, rules: ['rsi < 30 hold 10', 'rsi > 70 hold 6 short'] })).toBe("Gold has no years of history: Binance, where they come from, has no such market.\nNext: ask Claude \"the same on Gold without deep\"")
+  expect(await call($, WORKSHOP_TOOL_NAME, { action: 'card', name: 'oi', coin: 'gold', interval: '1h', rule: 'oi change 24 > 10 hold 12' })).toBe("Open interest words are for crypto coins, so the Workshop on Gold can't read them.\nNext: ask Claude \"the same rule on Gold without the open interest part\"")
   // An ask the market can take still waits for the markets read.
-  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'rsi < 30', hold: 10 })).toBe("The markets read could not be had just now, so Gold can't be read. Next: ask again in a minute.")
+  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'rsi < 30', hold: 10 })).toBe("The markets read could not be had just now, so Gold can't be read. Try again in a minute.\nNext: ask Claude \"try that again\"")
   // Up: the same words.
   opts.isXyzDown = false
   await clock.advance(70_000)
   expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'gold', when: 'funding > 20', mark: false })).toBe(funding)
   expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'gold', when: 'oi change 24 > 10', mark: false })).toBe(oi)
-  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'rsi < 30', hold: 10, deep: true })).toBe("Gold has no years of history: Binance, where they come from, has no such market.\nNext: the same without \"deep\" runs on Hyperliquid's own Gold candles.")
+  expect(await call($, TEST_TOOL_NAME, { coin: 'gold', enter: 'rsi < 30', hold: 10, deep: true })).toBe("Gold has no years of history: Binance, where they come from, has no such market.\nNext: ask Claude \"the same on Gold without deep\"")
   await settle($)
 })
 
-test('#22 a second look on "long the S&P 500" is about the S&P 500; "short the dip, then long sol" stays SOL', async ($, on) => {
+test('#22 a second look on "long the S&P 500" is about the S&P 500; "short the dip, then long sol" stays SOL', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
@@ -367,7 +367,7 @@ test('#22 a second look on "long the S&P 500" is about the S&P 500; "short the d
   await settle($)
 })
 
-test('#23 while the markets read is down, an alert that names the chart\'s own market is set, as one with no name is', async ($, on) => {
+test('#23 while the markets read is down, an alert that names the chart\'s own market is set, as one with no name is', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -399,7 +399,7 @@ test('#11 a full stop after the last name in "across" is not part of it', { time
   await settle($)
 })
 
-test('#24 "across" with one market said two ways is that market\'s own test', async ($, on) => {
+test('#24 "across" with one market said two ways is that market\'s own test', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   world(on)

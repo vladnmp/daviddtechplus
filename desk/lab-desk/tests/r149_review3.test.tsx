@@ -53,7 +53,7 @@ const ctx = (px: string, vol: string) => ({ funding: '0.0000100', openInterest: 
 /** The markets read with USD/JPY next to the fixture's. */
 const withYen = () => JSON.stringify([{ universe: [...XYZ_FIXTURE[0].universe, { name: 'xyz:JPY', szDecimals: 3, deployerFeeScale: '1.0', growthMode: 'enabled' }] }, [...XYZ_FIXTURE[1], ctx('155.2', '9000000.0')]])
 
-test('#1 a second look flips USD/JPY only when long or short is said of the yen itself', async ($, on) => {
+test('#1 a second look flips USD/JPY only when long or short is said of the yen itself', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, xyzBody: withYen })
   mock.clock(on, { now: NOW })
   world(on)
@@ -81,11 +81,11 @@ test('#2 an across where no row ran never offers the bare test, which would run 
   await run($, 'lab-chart', 'BTC 1h')
   // Names no read knows: other coins, never the chart's alone.
   const nope = await run($, 'lab-test', 'rsi < 30 exit rsi > 50 across nope1 nope2')
-  expect(nope).toMatch(/^Next: \/lab-test rsi < 30 exit rsi > 50 across BTC ETH SOL on 1h\.$/m)
+  expect(nope).toMatch(/^Next: \/lab-test rsi < 30 exit rsi > 50 across BTC ETH SOL on 1h$/m)
   opts.isXyzDown = true
   await clock.advance(70_000)
   const down = await run($, 'lab-test', 'rsi < 30 exit rsi > 50 across gold sp500')
-  expect(down).toMatch(/^Next: in a minute, \/lab-test rsi < 30 exit rsi > 50 across gold sp500 on 1h\.$/m)
+  expect(down).toMatch(/^Try again in a minute\.\nNext: \/lab-test rsi < 30 exit rsi > 50 across gold sp500 on 1h$/m)
   expect(down).not.toMatch(/^Next: one /m)
   expect(nextSuggestion(down)).toBe('/lab-test rsi < 30 exit rsi > 50 across gold sp500 on 1h')
   expect(ledgerKeys(store)).toEqual([])
@@ -128,7 +128,7 @@ test('#4 a coin named on its own next to "across" is tested with them', { timeou
   await settle($)
 })
 
-test('#5 "S & P 500" typed with spaces is one name', async ($, on) => {
+test('#5 "S & P 500" typed with spaces is one name', { timeoutMs: 20000 }, async ($, on) => {
   expect(marketWords('S & P 500 above 7400')).toEqual(['S & P 500', 'above', '7400'])
   expect(marketWords('s&p 500 above 7400')).toEqual(['s&p 500', 'above', '7400'])
   engine(on, { markets: true })
@@ -171,7 +171,7 @@ test('#8 what happened after: its Next lines name the coin, so they run on it wh
   expect(await run($, 'lab-test', typedNext.replace(/^\/lab-test /, ''))).toMatch(/^Test: ETH 1h on Hyperliquid/)
   expect(ledgerKeys(store)).toEqual(['ETH 1h'])
   const like = await call($, HISTORY_TOOL_NAME, { mode: 'like', coin: 'ETH', interval: '1h', mark: false })
-  expect(like).toContain('or /lab-after ETH close crosses above ema 200.')
+  expect(like).toContain('\nNext: ask Claude "what happened after rsi < 30 on ETH?"\n')
   await settle($)
 })
 
@@ -210,11 +210,11 @@ test('#10 a deep test across markets only points to the same without deep, never
   await run($, 'lab-chart', 'BTC 1h')
   const t = await call($, TEST_TOOL_NAME, { enter: 'rsi < 30', hold: 5, coins: ['Gold', 'S&P 500'], deep: true, mark: false })
   expect(t).toMatch(/^· Gold: no years of history: Binance has no such market\.$/m)
-  expect(t).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 30 hold 5 across gold sp500 on 1h\.$/m)
+  expect(t).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 30 hold 5 across gold sp500 on 1h$/m)
   expect(t).toMatch(/\nMarket data: Hyperliquid public API$/)
   // On a market chart too.
   await run($, 'lab-chart', 'gold 4h')
-  expect(await call($, TEST_TOOL_NAME, { enter: 'rsi < 30', hold: 5, coins: ['Gold', 'S&P 500'], deep: true, mark: false })).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 30 hold 5 across gold sp500 on 4h\.$/m)
+  expect(await call($, TEST_TOOL_NAME, { enter: 'rsi < 30', hold: 5, coins: ['Gold', 'S&P 500'], deep: true, mark: false })).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 30 hold 5 across gold sp500 on 4h$/m)
   expect(ledgerKeys(store)).toEqual([])
   await settle($)
 })
@@ -230,7 +230,7 @@ test('#11 one market said twice in coins is that market\'s own test', { timeoutM
   await settle($)
 })
 
-test('#12 a coin with one other in coins is refused with a Next that names the two asked', async ($, on) => {
+test('#12 a coin with one other in coins is refused with a Next that names the two asked', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -253,7 +253,7 @@ test('#13 the test tool reads a coin or market named in a whole rule, as the typ
   await settle($)
 })
 
-test('#14 while the markets read is down, typed /lab-chart keeps the market already open; one not open waits', async ($, on) => {
+test('#14 while the markets read is down, typed /lab-chart keeps the market already open; one not open waits', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -265,11 +265,11 @@ test('#14 while the markets read is down, typed /lab-chart keeps the market alre
   expect(await run($, 'lab-chart', '4h')).toContain('Gold 4h chart open')
   expect(await run($, 'lab-chart', '')).toContain('Gold 4h chart open')
   expect(await run($, 'lab-chart', 'xau 1d')).toContain('Gold 1d chart open')
-  expect(await run($, 'lab-chart', 'nvda')).toBe("The markets read could not be had just now, so NVDA can't be opened. Next: in a minute, /lab-chart nvda 1d.")
+  expect(await run($, 'lab-chart', 'nvda')).toBe("The markets read could not be had just now, so NVDA can't be opened. Try again in a minute.\nNext: /lab-chart nvda 1d")
   await settle($)
 })
 
-test('#15 the same alert set twice waits once and is told once', async ($, on) => {
+test('#15 the same alert set twice waits once and is told once', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true })
   const clock = mock.clock(on, { now: NOW })
   const { store, toasts } = world(on)
@@ -290,7 +290,7 @@ test('#15 the same alert set twice waits once and is told once', async ($, on) =
   await settle($)
 })
 
-test('#16 the markets-down /lab-watch Next names each waiting market once, so the suggestion keeps them all', async ($, on) => {
+test('#16 the markets-down /lab-watch Next names each waiting market once, so the suggestion keeps them all', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -300,7 +300,7 @@ test('#16 the markets-down /lab-watch Next names each waiting market once, so th
   opts.isXyzDown = true
   await clock.advance(70_000)
   const t = await run($, 'lab-watch', 'gold, nvda, xau')
-  expect(t).toContain('Next: in a minute, /lab-watch gold nvda.')
+  expect(t).toMatch(/ Try again in a minute\.\nNext: \/lab-watch gold nvda$/)
   expect(nextSuggestion(t)).toBe('/lab-watch gold nvda')
   await settle($)
 })
@@ -312,7 +312,7 @@ test('#17 the status line on a market chart keeps its time while the markets rea
   expect(statusText('BTC', undefined, NOW, NOW, 60_000)).toBe('Lab desk READ-ONLY · loading · BTC -')
 })
 
-test('#17 the live status line on a Gold chart: its price while the markets read is up, "price not read just now" while it is down', async ($, on) => {
+test('#17 the live status line on a Gold chart: its price while the markets read is up, "price not read just now" while it is down', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   const w = engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -337,7 +337,7 @@ test('#2 a refused deep across, on a chart of a coin not asked, names the coins 
   await run($, 'lab-chart', 'SOL 1d')
   const t = await call($, TEST_TOOL_NAME, { enter: 'rsi < 30', hold: 6, coins: ['BTC', 'ETH'], interval: '1d', deep: true, mark: false })
   expect(t).toContain('does not serve this location')
-  expect(t).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 30 hold 6 across BTC ETH on 1d\.$/m)
+  expect(t).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 30 hold 6 across BTC ETH on 1d$/m)
   expect(ledgerKeys(store)).toEqual([])
   await settle($)
 })

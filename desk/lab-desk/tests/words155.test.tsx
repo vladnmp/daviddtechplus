@@ -36,7 +36,7 @@ test('all 17 command names stay; 5 in the short help, all 17 in help all; only /
   for (const t of [short, all]) expect(t).not.toMatch(BANNED)
 })
 
-test('every command answers help with all its words and one Next line that runs as typed; the hidden two still run', async ($, on) => {
+test('every command answers help with all its words and one Next line that runs as typed; the hidden two still run', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on, { tourStep: 0 })

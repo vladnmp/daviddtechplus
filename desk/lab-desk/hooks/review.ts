@@ -99,10 +99,13 @@ export type Gap = {
   /** Average net a trip in the split, and in all the other trips. */
   avg: number
   restAvg: number
-  /** Average net per $1,000 traded (net over the trip's size in dollars) in the split, and in all the other trips. */
+  /** Net per $1,000 traded (all the net over all the dollars) in the split, and in all the other trips: the money. */
   perK: number
   restPerK: number
-  /** What the split made against the same trips at the rest's result per dollar: below 0 is a leak. */
+  /** The average trip's result as a share of its size, every trip the same weight: what the chance check compares. */
+  perTrip: number
+  restPerTrip: number
+  /** What the split made against the same dollars at the rest's result per dollar: below 0 it did worse. */
   cost: number
   /** The split holding exactly the other trips (longs and shorts), if looked at too. */
   twin?: string
@@ -111,7 +114,11 @@ export type Gap = {
   adjusted: number
 }
 
-export type Review = { n: number; net: number; looked: number; leaks: Gap[]; strengths: Gap[]; all: Gap[] }
+/**
+ * `leaks` lost money and did worse both ways (per dollar and by the average trip); `strengths` did better both ways;
+ * `others` are the rest: they made money, only less per dollar, or the two ways disagree. Never a leak.
+ */
+export type Review = { n: number; net: number; looked: number; leaks: Gap[]; strengths: Gap[]; others: Gap[]; all: Gap[] }
 
 /** Welch's t: how far apart two averages are, in units of their own spread (from sums and sums of squares). */
 function welch(sa: number, qa: number, na: number, sb: number, qb: number, nb: number): number {
@@ -125,9 +132,10 @@ function welch(sa: number, qa: number, na: number, sb: number, qb: number, nb: n
 }
 
 /**
- * The splits with enough trips in them and outside them, and how far each is off the person's own usual, per dollar
- * traded (so bigger trips don't look worse only for being bigger). The chance check: shuffle which trips are in the
- * split, REVIEW_DRAWS times, and see how often the gap is as wide in units of its own spread (Welch's t, so trips
+ * The splits with enough trips in them and outside them, and how far each is off the person's own usual: in money per
+ * dollar traded, and by the average trip's result as a share of its size (every trip the same weight, so one big trade
+ * does not swamp it). The chance check is on the average trip: shuffle which trips are in the split, REVIEW_DRAWS
+ * times, and see how often the gap is as wide in units of its own spread (Welch's t, so trips
  * that swing more, held longer or sized bigger, don't make a gap look real). It stops early once FAR_ENOUGH draws are
  * as far off. Allowing for the splits looked at multiplies the chance by their number (Bonferroni: on the safe side).
  */
@@ -137,6 +145,7 @@ export function reviewTrips(trips: readonly Trip[], draws = REVIEW_DRAWS): Revie
   const nets = ctx.map(x => x.trip.net)
   const total = nets.reduce((a, b) => a + b, 0)
   const sizes = ctx.map(x => notional(x.trip))
+  const traded = sizes.reduce((a, b) => a + b, 0)
   const rs = ctx.map((x, i) => x.trip.net / (sizes[i] as number))
   const rSum = rs.reduce((a, b) => a + b, 0)
   const rSq = rs.reduce((a, b) => a + b * b, 0)
@@ -186,10 +195,10 @@ export function reviewTrips(trips: readonly Trip[], draws = REVIEW_DRAWS): Revie
       done++
     }
     const p = far >= FAR_ENOUGH ? far / done : (1 + far) / (draws + 1)
-    const perIn = sIn / n
-    const perRest = (rSum - sIn) / (N - n)
+    const perIn = net / size
+    const perRest = (total - net) / (traded - size)
     members.set(s.key, flags)
-    gaps.push({ key: s.key, label: s.label, atOpen: s.atOpen, n, net, won, avg: net / n, restAvg: (total - net) / (N - n), perK: perIn * 1000, restPerK: perRest * 1000, cost: size * (perIn - perRest), p, adjusted: 1 })
+    gaps.push({ key: s.key, label: s.label, atOpen: s.atOpen, n, net, won, avg: net / n, restAvg: (total - net) / (N - n), perK: perIn * 1000, restPerK: perRest * 1000, perTrip: sIn / n, restPerTrip: (rSum - sIn) / (N - n), cost: size * (perIn - perRest), p, adjusted: 1 })
   }
   for (const g of gaps) g.adjusted = Math.min(1, g.p * gaps.length)
   // Twins: two splits that hold exactly the other's trips (longs and shorts) say the same thing twice.
@@ -202,12 +211,16 @@ export function reviewTrips(trips: readonly Trip[], draws = REVIEW_DRAWS): Revie
     }
   // Leaks that stand out come first, then by what they cost; strengths the same way.
   const order = (x: Gap, y: Gap) => Number(y.adjusted < 0.05) - Number(x.adjusted < 0.05) || Math.abs(y.cost) - Math.abs(x.cost)
+  // A split that made money is never a leak, nor is one where the money and the average trip point different ways.
+  const isLeak = (g: Gap) => g.net < 0 && g.cost < 0 && g.perTrip < g.restPerTrip
+  const isStrength = (g: Gap) => g.cost > 0 && g.perTrip > g.restPerTrip
   return {
     n: N,
     net: total,
     looked: gaps.length,
-    leaks: gaps.filter(g => g.cost < 0).sort(order),
-    strengths: gaps.filter(g => g.cost > 0).sort(order),
+    leaks: gaps.filter(isLeak).sort(order),
+    strengths: gaps.filter(isStrength).sort(order),
+    others: gaps.filter(g => !isLeak(g) && !isStrength(g)).sort(order),
     all: gaps,
   }
 }
@@ -216,6 +229,8 @@ const usd = (x: number) => (Math.abs(x) < 0.5 ? '$0' : `${x >= 0 ? '+' : '-'}$${
 /** Dollars per $1,000 traded: cents under $10. */
 const perK = (x: number) => (Math.abs(x) < 0.005 ? '$0' : `${x >= 0 ? '+' : '-'}$${Math.abs(x) < 10 ? Math.abs(x).toFixed(2) : Math.abs(x).toFixed(0)}`)
 const share = (k: number, n: number) => `${Math.round((k / n) * 100)}%`
+/** A trip's result as a share of its size: "-1.48%". */
+const ofSize = (x: number) => (Math.abs(x) < 0.00005 ? '0%' : `${x > 0 ? '+' : '-'}${(Math.abs(x) * 100).toFixed(2)}%`)
 const chance = (p: number) => (p < 0.001 ? 'under 0.1%' : p < 0.01 ? `${(p * 100).toFixed(1)}%` : `${Math.round(p * 100)}%`)
 
 function gapLine(g: Gap, looked: number): string {
@@ -223,32 +238,48 @@ function gapLine(g: Gap, looked: number): string {
     g.adjusted < 0.05
       ? `Stands out even allowing for the ${looked} splits looked at.`
       : `Could be chance: a random ${g.n} of your trips are this far off ${chance(g.p)} of the time${g.p < 0.05 ? `, and with ${looked} splits looked at one like it turns up easily` : ''}.`
-  return `· ${g.label}: ${g.n} trips, net ${usd(g.net)}, made money ${share(g.won, g.n)} of the time; per $1,000 traded ${perK(g.perK)} against ${perK(g.restPerK)} on your other trips, about ${usd(g.cost)} in all. ${verdict}`
+  return `· ${g.label}: ${g.n} trips, net ${usd(g.net)}, made money ${share(g.won, g.n)} of the time; per $1,000 traded ${perK(g.perK)} against ${perK(g.restPerK)} on your other trips, about ${usd(Math.abs(g.cost)).replace('+', '')} ${g.cost < 0 ? 'less' : 'more'} than at their rate. Average trip ${ofSize(g.perTrip)} against ${ofSize(g.restPerTrip)}. ${verdict}`
 }
+
+/** Why a split of `others` is no leak. */
+const notLeak = (g: Gap) =>
+  g.cost < 0 && g.perTrip < g.restPerTrip ? 'It lost no money, it only made less per dollar than your other trips.' : 'The money and the average trip point different ways: the size of the trades makes the difference.'
 
 export function reviewText(r: Review, wallet: string, days: number, since?: string): string {
   const span = since ? `since ${since}` : `last ${days} days`
   const head = `Trade review of ${shortWallet(wallet)}, ${span}: ${r.n} finished trip${r.n === 1 ? '' : 's'}, net ${usd(r.net)} (after fees; funding not counted).`
   if (r.n < 2 * REVIEW_MIN) return `${head}\nUnder ${2 * REVIEW_MIN} finished trips: too few to split into parts and compare. The review fills in as you trade.`
-  const lines = [head, `${r.looked} splits looked at (time of day, weekday, coin, long or short, after a loss or a win, size, how long held), each against your own other trips, per dollar traded.`]
+  const lines = [head, `${r.looked} splits looked at (time of day, weekday, coin, long or short, after a loss or a win, size, how long held), each against your own other trips: the money per $1,000 traded, and the average trip, which is checked against chance.`]
   // Only a gap that stands out from chance is called a leak; every one is shown. The rest are shown as what they are.
   const stand = r.leaks.filter(g => g.adjusted < 0.05)
-  const maybe = r.leaks.filter(g => g.adjusted >= 0.05)
+  // Money lost against the rest is listed too when the average trip did not do worse, and says so.
+  const lost = r.others.filter(g => g.net < 0 && g.cost < 0)
+  const maybe = [...r.leaks, ...lost].filter(g => g.adjusted >= 0.05).sort((a, b) => a.cost - b.cost)
   const room = Math.max(0, LEAKS_SHOWN - stand.length)
-  if (r.leaks.length === 0) lines.push('No split did worse than your usual.')
+  if (r.leaks.length + lost.length === 0) lines.push('No split both lost money and did worse than your other trips.')
   if (stand.length) {
     lines.push('Leaks (worse than your own usual, and it stands out from chance):')
     for (const g of stand) lines.push(gapLine(g, r.looked))
   }
   if (room && maybe.length) {
     lines.push(stand.length ? 'Worse than usual, but could be chance:' : 'No leak stands out from chance yet. Worse than usual, but could be chance:')
-    for (const g of maybe.slice(0, room)) lines.push(gapLine(g, r.looked))
+    for (const g of maybe.slice(0, room)) lines.push(r.others.includes(g) ? `${gapLine(g, r.looked)} ${notLeak(g)}` : gapLine(g, r.looked))
   }
-  const shown = stand.length + Math.min(maybe.length, room)
-  if (r.leaks.length > shown) lines.push(`… and ${r.leaks.length - shown} smaller, all could be chance.`)
-  // A best split that is only the other side of a leak shown (longs against shorts) says nothing new.
+  if (maybe.length > room) lines.push(`… and ${maybe.length - room} smaller, all could be chance.`)
+  // A split that is only the other side of one shown (longs against shorts) says nothing new.
   const said = new Set([...stand, ...maybe.slice(0, room)].map(g => g.key))
-  const best = r.strengths.find(g => !(g.twin && said.has(g.twin)))
+  const isSaid = (g: Gap) => g.twin !== undefined && said.has(g.twin)
+  const odd: Gap[] = []
+  for (const g of r.others) {
+    if (g.adjusted >= 0.05 || isSaid(g)) continue
+    odd.push(g)
+    said.add(g.key)
+  }
+  if (odd.length) {
+    lines.push('Stands out from chance, but not a leak:')
+    for (const g of odd) lines.push(`${gapLine(g, r.looked)} ${notLeak(g)}`)
+  }
+  const best = r.strengths.find(g => !isSaid(g))
   if (best) lines.push(`Best split: ${gapLine(best, r.looked).slice(2)}`)
   return lines.join('\n')
 }

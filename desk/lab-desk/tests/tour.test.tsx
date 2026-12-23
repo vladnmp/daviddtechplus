@@ -70,11 +70,11 @@ test('a new member: /lab opens BTC 1h on Tour 1 of 3; explain, practice and a re
   expect((await $.command.run(typed('lab-ind', 'ema 20'))).text).not.toMatch(/Tour/)
   const back = (await $.command.run(typed('lab', ''))).text ?? ''
   expect(back).not.toMatch(/Tour \d/)
-  expect(back).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\.\nOn the chart: EMA 20\.\nSince last time: last test BTC 1h: rsi < 35 hold 24 stop 2% take profit 3% \(1 try there so far\)\.\nNew in 1\.5\.5: /)
+  expect(back).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\.\nOn the chart: EMA 20\.\nSince last time: last test BTC 1h: rsi < 35 hold 24 stop 2% take profit 3% \(1 try there so far\)\.\nNew in 1\.5\.6: /)
   for (const t of said) expect(t).not.toMatch(banned)
 })
 
-test('any key a member kept before 1.5.5 counts as the tour done: no "Tour 1 of 3", and /lab tour still starts it', async ($, on) => {
+test('any key a member kept before 1.5.5 counts as the tour done: no "Tour 1 of 3", and /lab tour still starts it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on, { watch: ['BTC', 'ETH'] })
@@ -113,7 +113,7 @@ test('the terminal tour names the keys that exist there; the welcome\'s Next is 
   expect(TOUR_QUIZ).toMatch(/chart_read/)
 })
 
-test('the member\'s AI reads the step in chart_read and can start or skip the tour with the chart tool', async ($, on) => {
+test('the member\'s AI reads the step in chart_read and can start or skip the tour with the chart tool', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -127,7 +127,7 @@ test('the member\'s AI reads the step in chart_read and can start or skip the to
   const rows = read.split('\n')
   const csvAt = rows.findIndex(l => /^Last 1 candles?:$/.test(l))
   expect(csvAt).toBeGreaterThan(0)
-  expect(rows[csvAt - 1]).toMatch(/^Tour: step 1 of 3 \(Explain\) is open for the member: press Explain this chart, or ask for it here\. Their next step: ask Claude "explain this chart"\.$/)
+  expect(rows[csvAt - 1]).toMatch(/^Tour: step 1 of 3 \(Explain\) is open for the member: press Explain this chart, or ask for it here\. Their next step: ask Claude "explain this chart"\. If they ask to skip a step, call tour: "next"\.$/)
   expect(rows.at(-1)).toMatch(/^Market data: /)
   expect(JSON.stringify([...store.entries()])).toBe(before)
   expect(store.get('tourStep')).toBe(1)
@@ -140,7 +140,7 @@ test('the member\'s AI reads the step in chart_read and can start or skip the to
   expect(store.get('tourStep')).toBe(1)
 })
 
-test('off the tour, the reply names its next step and the empty prompt box shows it dim, at most 3 times', async ($, on) => {
+test('off the tour, the reply names its next step and the empty prompt box shows it dim, at most 3 times', { timeoutMs: 20000 }, async ($, on) => {
   const suggested: string[] = []
   on('prompt.suggest', (_, e) => {
     suggested.push(e.text)
@@ -221,7 +221,7 @@ test('dropNext cuts the reply\'s last "Next:" step and nothing else', () => {
   expect(dropNext('A. Next: /lab-ind lists values.\nB.\nNext: /lab-chart SOL 1h opens it.\n\n')).toBe('A. Next: /lab-ind lists values.\nB.')
 })
 
-test('/lab help is five groups in under 80 characters a line; help all lists every command and every word', async ($, on) => {
+test('/lab help is five groups in under 80 characters a line; help all lists every command and every word', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

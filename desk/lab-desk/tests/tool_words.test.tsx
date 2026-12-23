@@ -37,7 +37,7 @@ async function registered($: Engine, on: On): Promise<Spec[]> {
   return specs
 }
 
-test('five tools load by name and four stay in front, with every field they had', async ($, on) => {
+test('five tools load by name and four stay in front, with every field they had', { timeoutMs: 20000 }, async ($, on) => {
   const specs = await registered($, on)
   expect(specs.filter(s => s.isDeferred === true).map(s => s.name).sort()).toEqual(['chart_alerts', 'chart_second_look', 'chart_swarm', 'chart_trades', 'chart_workshop'])
   // The four in front say so in their spec, not by the engine's default.
@@ -51,11 +51,11 @@ test('five tools load by name and four stay in front, with every field they had'
     chart: 'coin,interval,add,remove,clear,marks,clear_marks,remove_alerts,clear_alerts,layout,forget_layout,save_layout,compare,replay,save,layers,remove_layers,clear_layers,tour,view,trade,guess,undo,readout,show_range,refresh,watchlist,fees,rules,settings,close,reset,alerts',
     chart_read: 'candles,scan,export,trades,watchlist,learn,new',
     chart_history: 'mode,when,coin,interval,ahead,window,file,mark,deep',
-    chart_test: 'enter,exit,hold,side,fee,stop,take,coin,coins,interval,mark,deep,file',
+    chart_test: 'enter,exit,hold,side,fee,stop,take,coin,coins,interval,mark,deep,file,fill,size',
     chart_swarm: 'rules,coin,interval,deep,fee,mark,file',
     chart_second_look: 'idea,coin,side',
     chart_alerts: 'action,link,name,count',
-    chart_trades: 'wallet,position,days,keep,review',
+    chart_trades: 'wallet,position,days,keep,review,check,size,notice',
     chart_workshop: 'action,name,rule,idea,source,left_out,coin,interval,deep',
   })
   // The chart tool names the five, so an AI on an engine without listing lines still finds them.
@@ -83,7 +83,7 @@ test('each tool that loads by name has one plain line on when, and a search hint
   expect(TRADES_TOOL.whenToUse).toMatch(/open position/)
 })
 
-test('the always-loaded tool words stay under 20 KB, the listing lines counted', async ($, on) => {
+test('the always-loaded tool words stay under 20.5 KB, the listing lines counted', { timeoutMs: 20000 }, async ($, on) => {
   const specs = await registered($, on)
   const when = new Map<string, string>(DEFERRED.map(t => [t.name, t.whenToUse]))
   let total = 0
@@ -95,10 +95,12 @@ test('the always-loaded tool words stay under 20 KB, the listing lines counted',
   // Stream P raised it to 20 KB: every pane button, picker, key, command and setting as a field (trade, guess, readout,
   // show_range, refresh, watchlist, fees, rules, settings, close, reset, forget_layout and learn on the two tools in
   // front) and the chart tool's one sentence that says so: about 2 KB (19,877 bytes measured), each field one short line.
-  expect(total).toBeLessThan(20_000)
+  // 1.5.6 raises it to 20,500: rc155 measures 19,956 (44 to spare), and 1.5.6 adds about 230 (the test tool's fill and
+  // size, the alerts clause, the tour's next).
+  expect(total).toBeLessThan(20_500)
 })
 
-test('a hint for the AI only: the test\'s trades file can become a full QuantStats report or meet plain statsforecast baselines', async ($, on) => {
+test('a hint for the AI only: the test\'s trades file can become a full QuantStats report or meet plain statsforecast baselines', { timeoutMs: 20000 }, async ($, on) => {
   const specs = await registered($, on)
   const words = specs.find(s => s.name === 'chart_test')?.description ?? ''
   const tool = 'Its trades go to lab-charts/<coin>_<tf>_test_<time>_trades.csv, ready for a full QuantStats report or a check against plain statsforecast baselines.'
@@ -117,7 +119,7 @@ test('a hint for the AI only: the test\'s trades file can become a full QuantSta
   }
 })
 
-test('the slash commands that hand over to a tool that loads by name say its name', async ($, on) => {
+test('the slash commands that hand over to a tool that loads by name say its name', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))

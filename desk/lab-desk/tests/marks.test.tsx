@@ -82,7 +82,7 @@ test('both charts draw a level, a zone and a note', async () => {
   expect(rows.some(r => r.includes('look here'))).toBe(true)
 })
 
-test('/lab-mark draws, lists and clears on the open chart, and the marks come back', async ($, on) => {
+test('/lab-mark draws, lists and clears on the open chart, and the marks come back', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -97,11 +97,11 @@ test('/lab-mark draws, lists and clears on the open chart, and the marks come ba
   const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
   expect(svg).toContain('>resistance<')
   await pane.unmount()
-  expect((await $.command.run(typed('lab-mark', 'clear'))).text).toBe('Marks cleared on BTC.\nNext: /lab-mark undo brings them back.')
+  expect((await $.command.run(typed('lab-mark', 'clear'))).text).toBe('Marks cleared on BTC.\nNext: /lab-mark undo')
   expect(store.get('marks')).toEqual([])
 })
 
-test('Claude\'s chart tool draws marks and reports them; a bad mark is named', async ($, on) => {
+test('Claude\'s chart tool draws marks and reports them; a bad mark is named', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)

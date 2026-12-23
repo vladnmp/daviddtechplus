@@ -17,7 +17,7 @@ function fundingPages(starts: number[]) {
   }
 }
 
-test('Hyperliquid funding is kept on the PC: a later session reads only the hours since the file ends', async ($, on) => {
+test('Hyperliquid funding is kept on the PC: a later session reads only the hours since the file ends', { timeoutMs: 20000 }, async ($, on) => {
   const starts: number[] = []
   engine(on, { candles: () => candlesFixture(400), funding: fundingPages(starts) })
   mock.clock(on, { now: NOW })

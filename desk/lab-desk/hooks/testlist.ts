@@ -8,8 +8,8 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Candle, Layer, Mark, PastView, PickedTrade, TestListEntry, TradeInfo } from '../types'
 import { INTERVALS, fmtPrice } from './data'
-import { layerMarks } from './layers'
-import { fillReach, reachAll, reachNeedsFill, whenWords } from './reach'
+import { intervalWord, layerMarks, madeOn, tradeInfoOf } from './layers'
+import { dayWords, fillReach, reachAll, reachNeedsFill, whenWords } from './reach'
 import type { ReachRead } from './reach'
 import { frameRight, tradeLine } from './svg'
 import { resultWords } from './tester'
@@ -43,6 +43,10 @@ export type TestList = {
   ink?: string
   /** The `at` of the chart layer these trades were pinned as: the list is that layer's own, and no other layer's of the same name (a later test's, one of the AI's own). */
   layerAt?: number
+  /** A list rebuilt from its layer (listFromLayer): how many trades the test had in all, when the layer kept the prices of only some of them. */
+  of?: number
+  /** A list rebuilt from its layer: how many of the test's trades are pins only on the chart (no prices kept), all older than its rows. */
+  pinsOnly?: number
 }
 
 /** Whether a list's layer is on the coin's chart: by its name, and by the time it was pinned when the list knows it. */
@@ -50,20 +54,32 @@ export type HasLayer = (layer: string, at?: number) => boolean
 
 const lists = new Map<string, TestList>()
 const listKey = (coin: string, layer: string): string => `${coin}|${layer}`
+/**
+ * Lists rebuilt from a chart layer that has none of its own (rebuildLists), by coin and layer name, with what they were
+ * built from. Memory only: never written to a file or the store, and never a list of `lists` (testListOf does not see
+ * them, so a new test still finds the coin had no list).
+ */
+const rebuilt = new Map<string, { from: string; list: TestList }>()
+/** The interval each coin's chart was last on, for a layer that does not say its own. */
+const chartIntervals = new Map<string, string>()
 
 /** Forgets every list in memory (a test starts clean). */
 export function testListReset(): void {
   lists.clear()
+  rebuilt.clear()
+  chartIntervals.clear()
 }
 
-/** Keeps a list in memory; the same coin and layer replaces the one before. */
+/** Keeps a list in memory; the same coin and layer replaces the one before (and any list rebuilt for that layer). */
 export function putTestList(list: TestList): void {
   lists.delete(listKey(list.coin, list.layer))
   lists.set(listKey(list.coin, list.layer), list)
+  rebuilt.delete(listKey(list.coin, list.layer))
 }
 
 export function dropTestList(coin: string, layer: string): void {
   lists.delete(listKey(coin, layer))
+  rebuilt.delete(listKey(coin, layer))
 }
 
 /** The list of one layer on a coin, or null. */
@@ -71,9 +87,91 @@ export function testListOf(coin: string, layer: string): TestList | null {
   return lists.get(listKey(coin, layer)) ?? null
 }
 
-/** A coin's lists, the newest run first (of two run at the same moment, the one kept last). */
+/**
+ * A coin's lists, the newest run first (of two run at the same moment, the one kept last): those kept, then those
+ * rebuilt from a layer, each only while no kept list of that name stands for the same layer.
+ */
 export function listsOf(coin: string): TestList[] {
-  return [...lists.values()].reverse().filter(l => l.coin === coin).sort((a, b) => b.at - a.at)
+  const kept = [...lists.values()].reverse().filter(l => l.coin === coin)
+  const made = [...rebuilt.values()].map(r => r.list).filter(l => l.coin === coin && !kept.some(k => k.layer === l.layer && (k.layerAt === undefined || k.layerAt === l.layerAt)))
+  return [...kept, ...made].sort((a, b) => b.at - a.at)
+}
+
+/** How many trades a list's test had in all: its rows, or more when the list was rebuilt from a layer that kept the prices of only the newest. */
+export const ofList = (list: TestList): number => Math.max(list.rows.length, list.of ?? 0)
+
+/**
+ * A test's or the Swarm's list rebuilt from its chart layer, for a layer whose own list is gone (a version before 1.5.5
+ * kept none; a file moved, unreadable, or trimmed from the saved 16): one row per trade the layer kept WITH its prices
+ * (its spans' TradeInfo: number, side, entry, exit, result, how it closed), at the span's own times. Pins carry no
+ * prices, so they give no row; how many trades are pins only is kept (`pinsOnly`), and how many the test had in all
+ * (`of`). The interval is the one the layer was made on (madeOn), else `fallbackInterval` (the chart's). Null when the
+ * layer kept no trade with its prices.
+ */
+export function listFromLayer(layer: Layer, fallbackInterval: string): TestList | null {
+  const made = madeOn(layer)
+  const interval = made ? intervalWord(made.step) : fallbackInterval
+  if (!INTERVALS[interval]) return null
+  const rows: TestRow[] = []
+  const seen = new Set<string>()
+  let of = 0
+  for (const s of layer.spans ?? []) {
+    // A trade with its prices, as the chart draws one (layerMarks): a span with a result and a TradeInfo that reads.
+    const info = s.trade !== undefined ? tradeInfoOf(s.info) : null
+    if (!info || !(s.t2 >= s.t)) continue
+    const row: TestRow = { no: info.no, t: s.t, t2: s.t2, side: info.side, entry: info.entry, exit: info.exit, ret: info.ret, how: info.how, ...(info.why ? { why: info.why } : {}), ...(info.stop !== undefined ? { stop: info.stop } : {}), ...(info.take !== undefined ? { take: info.take } : {}) }
+    if (seen.has(rowKey(row))) continue
+    seen.add(rowKey(row))
+    rows.push(row)
+    of = Math.max(of, info.of)
+  }
+  if (rows.length === 0) return null
+  rows.sort((a, b) => a.t - b.t || a.t2 - b.t2 || a.no - b.no)
+  const first = (rows[0] as TestRow).t
+  const pinsOnly = Math.max(of - rows.length, (layer.pins ?? []).filter(p => p.t < first).length)
+  return { coin: layer.coin, layer: layer.name, interval, rows, at: layer.at, layerAt: layer.at, ...(layer.ink ? { ink: layer.ink } : {}), ...(of > rows.length ? { of } : {}), ...(pinsOnly > 0 ? { pinsOnly } : {}) }
+}
+
+/**
+ * Keeps the rebuilt lists of one coin in step with its chart's layers: a `test` or `swarm` layer with no kept list of
+ * its own (none of that name, or one whose layer was another) gets one from its priced trades (listFromLayer); a layer
+ * with its own list, or gone from the chart, has none. `interval`: the coin's chart's, when the caller knows it (kept for
+ * the callers that do not); a layer that does not say its own interval waits for it. Cheap when nothing changed.
+ */
+export function rebuildLists(layers: readonly Layer[], coin: string, interval?: string): void {
+  if (interval && INTERVALS[interval]) chartIntervals.set(coin, interval)
+  const fallback = chartIntervals.get(coin) ?? ''
+  const on = new Set<string>()
+  for (const l of layers) {
+    if (l.coin !== coin || (l.name !== 'test' && l.name !== 'swarm')) continue
+    const key = listKey(coin, l.name)
+    on.add(key)
+    const kept = lists.get(key)
+    if (kept && (kept.layerAt === undefined || kept.layerAt === l.at)) {
+      rebuilt.delete(key)
+      continue
+    }
+    const from = `${l.at}|${l.spans?.length ?? 0}|${l.pins?.length ?? 0}|${fallback}`
+    if (rebuilt.get(key)?.from === from) continue
+    const list = listFromLayer(l, fallback)
+    if (list) rebuilt.set(key, { from, list })
+    else rebuilt.delete(key)
+  }
+  for (const [key, r] of rebuilt) if (r.list.coin === coin && !on.has(key)) rebuilt.delete(key)
+}
+
+/** Whether a list was rebuilt from its layer (listFromLayer) rather than kept from a test. */
+export const isRebuilt = (list: TestList): boolean => [...rebuilt.values()].some(r => r.list === list)
+
+/**
+ * The line that names a rebuilt list's older trades, which are pins only: "Older trades of this test (before 16 Jul)
+ * are pins only: their prices were not kept. Run the test again to list every trade." '' when it has none.
+ */
+export function pinsOnlyWords(list: TestList): string {
+  const first = list.rows[0]
+  if (!list.pinsOnly || !first) return ''
+  const run = list.layer === 'swarm' ? 'Swarm run' : 'test'
+  return `Older trades of this ${run} (before ${dayWords(first.t)}) are pins only: their prices were not kept. Run the ${list.layer === 'swarm' ? 'Swarm' : 'test'} again to list every trade.`
 }
 
 /** Said in place of the time a list's layer was pinned once that layer left the chart: no layer has it. */
@@ -179,11 +277,49 @@ export function parseListCsv(text: string): { interval: string; rows: TestRow[] 
 
 /**
  * The list's file in lab-charts/, beside the test's picture: "lab-charts/btc_1h_test_2026-11-16_1200_trades.csv"
- * (`word`: the coin as typed in a command; `layer`: test or swarm; `at`: when the test ran).
+ * (`word`: the coin as typed in a command; `layer`: test or swarm; `at`: when the test ran). A second run in the same
+ * minute has -2 after the time, in both names (writeFree).
  */
 export function listFile(word: string, interval: string, layer: string, at: number): string {
   const stamp = new Date(at).toISOString().slice(0, 16).replace('T', '_').replace(':', '')
   return `lab-charts/${word.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${interval}_${layer.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${stamp}_trades.csv`
+}
+
+/** What a run's two files add to the name they share: its list's end first, then its picture's. */
+const RUN_ENDS = ['_trades.csv', '.svg'] as const
+
+/** Most files kept under one minute's name. */
+const SAME_NAME_MAX = 99
+
+/** Names a write is on its way to: two runs at the same moment never take the same one. */
+const nameHeld = new Set<string>()
+
+/**
+ * Writes `text` under a name with the minute in it: `stem` and the first of `ends`, and when a file already has that
+ * name with any of the ends (two runs in one minute), `stem` with -2, -3 and so on. Gives the name it took, which the
+ * other ends are written under. Throws when the file can't be written.
+ */
+export async function writeFree($: EngineInterface, stem: string, ends: readonly string[], text: string): Promise<string> {
+  for (let n = 1; n <= SAME_NAME_MAX; n++) {
+    const name = n === 1 ? stem : `${stem}-${n}`
+    if (nameHeld.has(name)) continue
+    nameHeld.add(name)
+    try {
+      const taken = await Promise.all(ends.map(end => $.fs.exists(`${name}${end}`).catch(() => false)))
+      if (taken.includes(true)) continue
+      await $.fs.write(`${name}${ends[0]}`, text)
+      return name
+    } finally {
+      nameHeld.delete(name)
+    }
+  }
+  throw new Error(`${SAME_NAME_MAX} files already have the name ${stem}`)
+}
+
+/** Writes a list's CSV under a name neither a list nor a picture has: the file's name. Throws when it can't be written. */
+async function writeList($: EngineInterface, list: TestList, word: string): Promise<string> {
+  const stem = listFile(word, list.interval, list.layer, list.at).slice(0, -RUN_ENDS[0].length)
+  return `${await writeFree($, stem, RUN_ENDS, listCsv(list))}${RUN_ENDS[0]}`
 }
 
 /** The saved entries (one per coin and layer), as the store holds them; anything else in there is dropped. */
@@ -197,8 +333,7 @@ export function entriesFrom(saved: unknown): TestListEntry[] {
 
 /** Writes a list's CSV into lab-charts/ and nothing else (a run that left the chart as it was): the file's name, or '' when it could not be written. */
 export async function writeListFile($: EngineInterface, list: TestList, word: string): Promise<string> {
-  const file = listFile(word, list.interval, list.layer, list.at)
-  return $.fs.write(file, listCsv(list)).then(() => file, () => '')
+  return writeList($, list, word).catch(() => '')
 }
 
 /**
@@ -207,10 +342,10 @@ export async function writeListFile($: EngineInterface, list: TestList, word: st
  * entries now saved are returned (for the `testlists` atom), or null when the file could not be written.
  */
 export async function saveTestList($: EngineInterface, list: TestList, word: string): Promise<{ file: string; entries: TestListEntry[] } | null> {
-  const file = listFile(word, list.interval, list.layer, list.at)
   putTestList(list)
+  let file: string
   try {
-    await $.fs.write(file, listCsv(list))
+    file = await writeList($, list, word)
   } catch {
     return null
   }
@@ -227,9 +362,10 @@ export async function saveTestList($: EngineInterface, list: TestList, word: str
 /**
  * Brings the saved lists back into memory from their files (session.start calls it; the desk also calls it once
  * before it first needs a list). A file that was moved or deleted simply gives no list until the next test. A list
- * already in memory (a test just ran) stays. Returns the entries read, for the `testlists` atom.
+ * already in memory (a test just ran) stays. Returns the entries read, for the `testlists` atom; `failed`, when given,
+ * gets each entry whose file could not be read at all (not one read with no trades in it), so the caller may try again.
  */
-export async function restoreTestLists($: EngineInterface): Promise<TestListEntry[]> {
+export async function restoreTestLists($: EngineInterface, failed?: TestListEntry[]): Promise<TestListEntry[]> {
   const entries = entriesFrom(await $.store.get(TEST_LIST_KEY).catch(() => undefined))
   const back: TestListEntry[] = []
   for (const e of entries) {
@@ -239,6 +375,7 @@ export async function restoreTestLists($: EngineInterface): Promise<TestListEntr
       continue
     }
     const text = await $.fs.read(e.path).catch(() => null)
+    if (typeof text !== 'string') failed?.push(e)
     const got = typeof text === 'string' ? parseListCsv(text) : null
     if (!got || got.rows.length === 0) continue
     putTestList({ coin: e.coin, layer: e.layer, interval: got.interval, rows: got.rows, at: e.at, path: e.path, ...(e.layerAt !== undefined ? { layerAt: e.layerAt } : {}) })
@@ -351,7 +488,7 @@ export function rowMarks(list: TestList, rows: readonly TestRow[], candles: read
     pane: 'price',
     at: list.at,
     ...(list.ink ? { ink: list.ink } : {}),
-    spans: rows.map(r => ({ t: r.t, t2: r.t2, trade: r.ret > 0 ? ('won' as const) : ('lost' as const), info: rowInfo(r, list.rows.length) })),
+    spans: rows.map(r => ({ t: r.t, t2: r.t2, trade: r.ret > 0 ? ('won' as const) : ('lost' as const), info: rowInfo(r, ofList(list)) })),
     ...(step ? { step, anchor: 'close' as const } : {}),
   }
   return layerMarks([layer], list.coin, candles).filter(m => m.kind === 'span' && m.info !== undefined)
@@ -405,9 +542,9 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 /** "March 2021". */
 export const monthWords = (t: number): string => `${MONTH_NAMES[new Date(t).getUTCMonth()] ?? ''} ${new Date(t).getUTCFullYear()}`
 
-/** The toast for a trade older than every candle the chart can read. */
-export function tooOldWords(row: TestRow, of: number): string {
-  return `Trade ${row.no} of ${of} is from ${monthWords(row.t)}, older than the chart can show. It is in the test's list in lab-charts/.`
+/** The toast for a trade older than every candle the chart can read; `isFiled` false: its list has no file (rebuilt from the layer). */
+export function tooOldWords(row: TestRow, of: number, isFiled = true): string {
+  return `Trade ${row.no} of ${of} is from ${monthWords(row.t)}, older than the chart can show.${isFiled ? " It is in the test's list in lab-charts/." : ''}`
 }
 
 /** The toast when a trade's candles could not be read (a pick or a step): nothing moved. */
@@ -415,9 +552,9 @@ export const TRADE_READ_FAILED = 'The older candles could not be read just now. 
 /** The toast when a timeframe switch could not read the older candles of the place or trade it kept: the chart is live. */
 export const SWITCH_READ_FAILED = 'The older candles could not be read just now, so the chart is live again.'
 
-/** The toast when a timeframe switch leaves the picked trade behind: "Trade 14 is older than the 15m candles the desk can read (they start 26 Oct). It is on 1h." */
-export function switchLostWords(no: number, to: string, firstT: number, from: string): string {
-  return `Trade ${no} is older than the ${to} candles the desk can read (they start ${whenWords(firstT, true)}). It is on ${from}.`
+/** The toast when a timeframe switch leaves the picked trade behind: "Trade 14 is older than the 15m candles the desk can read (they start 26 Oct). It is on 1h."; with the time now, a start in another year says it. */
+export function switchLostWords(no: number, to: string, firstT: number, from: string, now?: number): string {
+  return `Trade ${no} is older than the ${to} candles the desk can read (they start ${whenWords(firstT, true, now)}). It is on ${from}.`
 }
 
 // ---- Presses ---------------------------------------------------------------------------------------------------------
@@ -473,7 +610,7 @@ async function frameRow(deps: TradeDeps, p: TradePress, list: TestList, row: Tes
   }
   const drawn = rowDrawn(list, row, all)
   if (!drawn) {
-    deps.toast(isWhole ? tooOldWords(row, list.rows.length) : TRADE_READ_FAILED)
+    deps.toast(isWhole ? tooOldWords(row, ofList(list), !isRebuilt(list)) : TRADE_READ_FAILED)
     return null
   }
   const i1 = Math.max(0, all.findLastIndex(k => k.t <= drawn[0]))
@@ -581,7 +718,7 @@ export function keepOnSwitch(view: { coin: string; interval: string; to: string;
  * on 1h is the 16:00 candle), so the next switch counts from a real candle. `from`: the interval switched from; `has`:
  * whether a list's layer is still on the chart.
  */
-export function landSwitch(kept: { pick: PickedTrade | null; past: PastView | null }, o: { coin: string; interval: string; from: string; all: readonly Candle[]; isAll: boolean; n?: number; has?: HasLayer }): { pick: PickedTrade | null; past: PastView | null; needsFill: boolean; toast: string | null } {
+export function landSwitch(kept: { pick: PickedTrade | null; past: PastView | null }, o: { coin: string; interval: string; from: string; all: readonly Candle[]; isAll: boolean; n?: number; has?: HasLayer; now?: number }): { pick: PickedTrade | null; past: PastView | null; needsFill: boolean; toast: string | null } {
   const first = o.all[0]
   if (!first) return { ...kept, needsFill: false, toast: null }
   const n = Math.max(1, Math.round(o.n ?? FRAME_DEFAULT))
@@ -591,7 +728,7 @@ export function landSwitch(kept: { pick: PickedTrade | null; past: PastView | nu
     const drawn = rowDrawn(list, row, o.all)
     if (!drawn) {
       if (!o.isAll) return { ...kept, needsFill: true, toast: null }
-      return { pick: null, past: null, needsFill: false, toast: switchLostWords(row.no, o.interval, first.t, o.from) }
+      return { pick: null, past: null, needsFill: false, toast: switchLostWords(row.no, o.interval, first.t, o.from, o.now) }
     }
     // The picked trade is framed again: its place wins over the looked-back one.
     const end = frameEnd(o.all, drawn[0], drawn[1], n)
@@ -599,7 +736,7 @@ export function landSwitch(kept: { pick: PickedTrade | null; past: PastView | nu
   }
   if (kept.past && kept.past.end < first.t) {
     if (!o.isAll) return { ...kept, needsFill: true, toast: null }
-    return { pick: kept.pick, past: null, needsFill: false, toast: `The ${o.interval} candles the desk can read start ${whenWords(first.t, true)}, so the chart is live again. That place is on ${o.from}.` }
+    return { pick: kept.pick, past: null, needsFill: false, toast: `The ${o.interval} candles the desk can read start ${whenWords(first.t, true, o.now)}, so the chart is live again. That place is on ${o.from}.` }
   }
   const at = kept.past ? o.all.findLast(k => k.t <= (kept.past as PastView).end) : undefined
   return { pick: kept.pick, past: kept.past && at ? { ...kept.past, end: at.t } : kept.past, needsFill: false, toast: null }
@@ -609,23 +746,25 @@ export function landSwitch(kept: { pick: PickedTrade | null; past: PastView | nu
 
 /**
  * A trade in one line as the chart's hover says it, for chart_read: "Trade 11 on 1h · in 15 Nov 09:00 at 97,412 · out
- * 21:00 at 97,101 · Won 0.2% · closed by the rule" (" on 1h" only on a chart of another interval).
+ * 21:00 at 97,101 · Won 0.2% · closed by the rule" (" on 1h" only on a chart of another interval); with the time `now`,
+ * a day of another year says it.
  */
-export function rowLine(list: TestList, row: TestRow, chartInterval: string): string {
-  return tradeLine(rowInfo(row, list.rows.length), row.t, row.t2, /[dwM]$/.test(list.interval), false, list.interval === chartInterval ? '' : list.interval)
+export function rowLine(list: TestList, row: TestRow, chartInterval: string, now?: number): string {
+  return tradeLine(rowInfo(row, ofList(list)), row.t, row.t2, /[dwM]$/.test(list.interval), false, list.interval === chartInterval ? '' : list.interval, now)
 }
 
 /**
  * Where a trade made on one interval sits on a chart of another: "made on 1h, shown on 15m, drawn on the 09:45
  * candle" (the candle its entry is drawn on: the one that closes with the test's own); '' on the test's own interval.
+ * `now` as in rowLine.
  */
-export function madeShownWords(list: TestList, row: TestRow, chartInterval: string, candles: readonly Candle[]): string {
+export function madeShownWords(list: TestList, row: TestRow, chartInterval: string, candles: readonly Candle[], now?: number): string {
   if (list.interval === chartInterval) return ''
   const drawn = rowDrawn(list, row, candles)
   const head = `made on ${list.interval}, shown on ${chartInterval}`
   if (!drawn) return `${head}, older than the candles on the chart`
   const isDaily = /[dwM]$/.test(chartInterval)
-  return `${head}, drawn on the ${isDaily ? whenWords(drawn[0], true) : new Date(drawn[0]).toISOString().slice(11, 16)} candle`
+  return `${head}, drawn on the ${isDaily ? whenWords(drawn[0], true, now) : new Date(drawn[0]).toISOString().slice(11, 16)} candle`
 }
 
 /** The rows chart_read gives with `trades: true`: a header line, then up to `max` trades newest first as CSV. */

@@ -3,7 +3,7 @@
 // frame runs no script), the last price, and the DaviddTech+ range. Pure: no `$`.
 
 import type { Candle, Fan, Mark, TradeInfo } from '../types'
-import { INTERVALS, fmtPct, fmtPrice, fmtTime } from './data'
+import { fmtPct, fmtPrice, fmtTime } from './data'
 import { fmtMark, noteAt } from './marks'
 import type { Ghost, Palette } from './draw'
 import { PALETTES, candleIndexAt, candleStep, fmtTick, ghostRange, niceTicks } from './draw'
@@ -15,6 +15,7 @@ import { fibPrices, planOutcome, planOutcomeText, planSide, planTags } from './m
 import { intervalWord } from './layers'
 import { nameOf } from './markets'
 import type { PositionLook } from './position'
+import { whenWords } from './reach'
 import { resultWords, inks as textInks, spreadTags, textWidth } from './tester'
 
 export type Theme = 'dark' | 'light'
@@ -577,8 +578,6 @@ function positionLook(
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-/** The desk's chart intervals, shortest first. */
-const CHART_INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w']
 const dayOf = (t: number) => `${new Date(t).getUTCDate()} ${MONTHS[new Date(t).getUTCMonth()] ?? ''}`
 const clockOf = (t: number) => new Date(t).toISOString().slice(11, 16)
 
@@ -589,24 +588,26 @@ const clockOf = (t: number) => new Date(t).toISOString().slice(11, 16)
  * that interval's candles, so it says so, once for the way in and the way out: "Trade 14 on 1h · in 12 Dec 09:00 at
  * 47,120 · out 21:00 at 47,101 · Lost 0.04% · closed by the rule"; `short`, which has no other time: "Trade 14 · 1h
  * candle of 12 Dec 09:00 · Lost 0.04% · closed by the rule"; `short` 'head', the first of two lines with tradePrices
- * under it: "Trade 14 on 1h · Lost 0.04% · closed by the rule".
+ * under it: "Trade 14 on 1h · Lost 0.04% · closed by the rule". With the time `now` a day of another year says it
+ * (chart_read; the pane's own line is measured, and leaves it out).
  */
-export function tradeLine(info: TradeInfo, t: number, t2: number, isDaily: boolean, short: boolean | 'head' = false, made = ''): string {
+export function tradeLine(info: TradeInfo, t: number, t2: number, isDaily: boolean, short: boolean | 'head' = false, made = '', now?: number): string {
   const head = `Trade ${info.no}`
   const tail = `${resultWords(info.ret)} · ${info.how}`
   const on = made ? ` on ${made}` : ''
   if (short === 'head') return `${head}${on} · ${tail}`
-  if (short) return made ? `${head} · ${made} candle of ${isDaily ? dayOf(t) : `${dayOf(t)} ${clockOf(t)}`} · ${tail}` : `${head} · ${tail}`
-  return `${head}${on} · ${tradePrices(info, t, t2, isDaily)} · ${tail}`
+  if (short) return made ? `${head} · ${made} candle of ${whenWords(t, isDaily, now)} · ${tail}` : `${head} · ${tail}`
+  return `${head}${on} · ${tradePrices(info, t, t2, isDaily, now)} · ${tail}`
 }
 
 /**
  * A trade's way in and out: "in 12 Dec 09:00 at 47,120 · out 21:00 at 47,101" (the day again only when it changed); a
  * trade still open says where it was when the test ran, as the test picture's Now: "in 12 Dec 09:00 at 47,120 · now at 47,101".
  * Both times are candles of the trade's own interval; the line over it says which when the chart's is another (tradeLine).
+ * `now` as in tradeLine: "in 12 Dec 2025 09:00 at 47,120".
  */
-export function tradePrices(info: TradeInfo, t: number, t2: number, isDaily: boolean): string {
-  const at = (x: number) => (isDaily ? dayOf(x) : `${dayOf(x)} ${clockOf(x)}`)
+export function tradePrices(info: TradeInfo, t: number, t2: number, isDaily: boolean, now?: number): string {
+  const at = (x: number) => whenWords(x, isDaily, now)
   const into = `in ${at(t)} at ${fmtPrice(info.entry)}`
   if (info.how === 'still open') return `${into} · now at ${fmtPrice(info.exit)}`
   const out = isDaily || dayOf(t) !== dayOf(t2) || new Date(t).getUTCFullYear() !== new Date(t2).getUTCFullYear() ? at(t2) : clockOf(t2)
@@ -629,10 +630,13 @@ export function tradeStep(info: TradeInfo, columns = Infinity): string {
   return [`${head} · ${info.how}`, `${head} · ${howShort(info.how)}`].find(l => l.length <= columns) ?? head
 }
 
-/** A span of candles in words, by their open times: "2 Dec 03:00 to 4 Dec 09:00"; days alone on daily candles. */
-export function spanWords(t: number, t2: number, isDaily: boolean): string {
-  const at = (x: number) => (isDaily ? dayOf(x) : `${dayOf(x)} ${clockOf(x)}`)
-  return `${at(t)} to ${at(t2)}`
+/**
+ * A span of candles in words, by their open times: "2 Dec 03:00 to 4 Dec 09:00"; days alone on daily candles. With the
+ * time `now` a year that is not this one is said, once when both days are of it: "26 Jul to 10 Oct 2025".
+ */
+export function spanWords(t: number, t2: number, isDaily: boolean, now?: number): string {
+  const isOneYear = new Date(t).getUTCFullYear() === new Date(t2).getUTCFullYear()
+  return `${whenWords(t, isDaily, isOneYear ? undefined : now)} to ${whenWords(t2, isDaily, now)}`
 }
 
 const MIN = 60_000
@@ -946,17 +950,10 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
   // colour of what was reached first; wrapped to the chart's width rather than cut.
   const plans = (input.marks ?? []).filter(m => m.kind === 'plan')
   const planEntries = plans.map((m, k) => {
+    const o = planOutcome(m, input.candles)
     // Started before the candles held (it counts from the moment drawn, else from its candle): how it went cannot be
     // told from these, and another interval holds another stretch, so it names one whose candles reach back to it.
-    const start = m.at ?? m.t
-    const held = input.candles[0]
-    const end = input.candles[input.candles.length - 1]
-    if (start !== undefined && held && end && start < held.t) {
-      const chartMs = candleStep(input.candles)
-      const see = chartMs > 0 ? CHART_INTERVALS.find(k => (INTERVALS[k] ?? 0) > chartMs && (INTERVALS[k] ?? 0) * input.candles.length >= end.t + chartMs - start) : undefined
-      return { name: `Plan from ${fmtMark(m.price)} · started before these candles${see ? `; see it on ${see}` : ''}`, ink: th.bright, always: true, wrap: true }
-    }
-    const o = planOutcome(m, input.candles)
+    if (o.kind === 'old') return { name: `Plan from ${fmtMark(m.price)} · ${planOutcomeText(o, input.candles)}`, ink: th.bright, always: true, wrap: true }
     const ink = o.kind === 'stop' ? hex(pal.down) : o.kind === 'take' ? hex(pal.up) : th.bright
     // Under 480 px a short name, so the legend leaves the candles their room: "Plan 2 · 89,260 · reached take profit"
     // (chart_read says the rest: a drawing only, and when it was reached).
@@ -1583,7 +1580,7 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
     // next one (that candle is not here yet): on the newest candle, never off the chart. Looking back, the chart ends
     // before the newest candle, so nothing is pulled onto it.
     const newest = input.past ? undefined : input.candles.at(-1)?.t
-    const from = m.at !== undefined ? Math.max(m.t ?? 0, Math.min(m.at - 1, newest ?? m.at - 1)) : (m.t ?? null)
+    const from = m.at !== undefined ? Math.max(m.t ?? 0, Math.min(m.at - 1, newest ?? m.at - 1)) : (m.given ?? m.t ?? null)
     const exit = (o.kind === 'stop' || o.kind === 'take') && o.t !== undefined ? { t: o.t, price: (o.kind === 'stop' ? m.stop : m.take) ?? m.price, isTake: o.kind === 'take' } : undefined
     const look = positionLook(
       { side: planSide(m), entry: m.price, stops: m.stop === undefined ? [] : [m.stop], takes: m.take === undefined ? [] : [m.take], liquidation: null, from },

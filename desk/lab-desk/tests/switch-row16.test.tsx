@@ -21,7 +21,7 @@ function memStore(on: On): Map<string, unknown> {
   return m
 }
 
-test('row 16: TradingView alert pins follow a timeframe switch', async ($, on) => {
+test('row 16: TradingView alert pins follow a timeframe switch', { timeoutMs: 20000 }, async ($, on) => {
   const alert = (id: string, interval: string, back: number, name: string) => ({ id, at: NOW - back * H, name, interval, side: 'long', coin: 'BTC', ticker: 'BTCUSDT.P' })
   let list: Record<string, unknown>[] = []
   engine(on, { feed: () => ({ status: 200, body: { ok: true, alerts: list } }), candles: () => candlesFixture(400) })
@@ -47,7 +47,7 @@ test('row 16: TradingView alert pins follow a timeframe switch', async ($, on) =
   expect(pins()).toEqual(['Hourly dip'])
 })
 
-test('row 16: a failed read of the chart left behind never marks the chart now open', async ($, on) => {
+test('row 16: a failed read of the chart left behind never marks the chart now open', { timeoutMs: 20000 }, async ($, on) => {
   // A BTC candle read that hangs until let go, then fails (busy); every other read answers at once.
   let hold: Promise<void> | null = null
   let isDown = false

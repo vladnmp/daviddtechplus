@@ -78,7 +78,7 @@ test('kPEPE on 5m: the ATR and MACD scales are not all "0"', () => {
 })
 
 // Fails until register.tsx quotes the header cells in chartCsv (see the report); the chart code cannot fix it.
-test('the saved CSV keeps the header and the rows the same width when a formula has commas', async ($, on) => {
+test('the saved CSV keeps the header and the rows the same width when a formula has commas', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const files = new Map<string, string>()

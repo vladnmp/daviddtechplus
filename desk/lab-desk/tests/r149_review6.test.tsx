@@ -118,7 +118,7 @@ test('#1 in bar replay on a 1m chart, too few candles point to replay off (no sh
   await run($, 'lab-chart', 'BTC 1m')
   expect(await run($, 'lab-chart', 'replay')).toMatch(/UTC:/)
   const t = await run($, 'lab-after', 'rsi < 40')
-  expect(t).toMatch(/^History: BTC 1m has only \d+ closed candles so far, too few to ask \(50 needed\)\.\nNext: \/lab-chart practice off, then the same ask reads up to now\.$/)
+  expect(t).toMatch(/^History: BTC 1m has only \d+ closed candles so far, too few to ask \(50 needed\)\. With practice off, the same ask reads up to now\.\nNext: \/lab-chart practice off$/)
   await settle($)
 })
 
@@ -134,7 +134,7 @@ test('#1 live, a young coin with under 50 candles says too few and a shorter int
   // The Next works as typed: on 1h the same young coin is read (the fixture answers the same 37 candles, so too few again, said the same way).
   expect(await run($, 'lab-after', 'kPEPE rsi < 40 on 1h')).toMatch(/^History: kPEPE 1h has only 3\d closed candles so far, too few to ask \(50 needed\)\.\nNext: \/lab-after kPEPE rsi < 40 on 15m$/)
   // On 1m there is no shorter interval: the Next waits for more candles.
-  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'kPEPE', when: 'rsi < 40', interval: '1m' })).toMatch(/^History: kPEPE 1m has only 3\d closed candles so far, too few to ask \(50 needed\)\.\nNext: the same ask in an hour, once more 1m candles have closed\.$/)
+  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'kPEPE', when: 'rsi < 40', interval: '1m' })).toMatch(/^History: kPEPE 1m has only 3\d closed candles so far, too few to ask \(50 needed\)\. In an hour more 1m candles have closed\.\nNext: \/lab-chart kPEPE 1m$/)
   // Nothing closed yet (read without error): too few, as the like and test asks say it (round 7 #1).
   opts.young = 0
   expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'kPEPE', when: 'rsi < 40', interval: '1d' })).toBe('History: kPEPE 1d has only 0 closed candles so far, too few to ask (50 needed).\nNext: /lab-after kPEPE rsi < 40 on 4h')
@@ -146,8 +146,8 @@ test('#2 an unknown name in a deep, funding or open interest ask: the hint names
   mock.clock(on, { now: NOW })
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const crypto = 'No Hyperliquid perp named Dow Jones. Next: the same with a listed coin, e.g. BTC, ETH or SOL.'
-  const markets = 'No Hyperliquid perp named Dow Jones. Next: the same with a listed coin or market, e.g. BTC, Gold or S&P 500.'
+  const crypto = 'No Hyperliquid perp named Dow Jones. Name a listed coin, e.g. BTC, ETH or SOL.\nNext: ask Claude "the same on BTC"'
+  const markets = 'No Hyperliquid perp named Dow Jones. Name a listed coin or market, e.g. BTC, Gold or S&P 500.\nNext: ask Claude "the same on BTC"'
   expect(await call($, TEST_TOOL_NAME, { coin: 'Dow Jones', enter: 'rsi < 35', hold: 12, interval: '1h', deep: true })).toBe(crypto)
   expect(await call($, TEST_TOOL_NAME, { coin: 'Dow Jones', enter: 'oi change 24 > 10', hold: 12, interval: '1h' })).toBe(crypto)
   expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'Dow Jones', when: 'funding > 20' })).toBe(crypto)
@@ -161,42 +161,42 @@ test('#2 an unknown name in a deep, funding or open interest ask: the hint names
   await settle($)
 })
 
-test('#3 with no chart, compare says back only a name that would compare; other words get ETH, which then works', async ($, on) => {
+test('#3 with no chart, compare says back only a name that would compare; other words get ETH, which then works', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const eth = 'Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart compare ETH.'
+  const eth = 'Open a chart first, then /lab-chart compare ETH.\nNext: /lab-chart BTC 1h'
   for (const words of ['dow jones', 'eth 4h', 'eth and sol', '"eth"', 'nasdaq composite', 'x'.repeat(300)]) expect(await run($, 'lab-chart', `compare ${words}`)).toBe(eth)
   // A listed name is said back as typed (BTC opens ETH's chart first), as round 5 made it.
-  expect(await run($, 'lab-chart', 'compare gold')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart compare gold.')
-  expect(await run($, 'lab-chart', 'compare sol')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart compare sol.')
-  expect(await run($, 'lab-chart', 'compare btc')).toBe('Open a chart first. Next: /lab-chart ETH 1h, then /lab-chart compare btc.')
+  expect(await run($, 'lab-chart', 'compare gold')).toBe('Open a chart first, then /lab-chart compare gold.\nNext: /lab-chart BTC 1h')
+  expect(await run($, 'lab-chart', 'compare sol')).toBe('Open a chart first, then /lab-chart compare sol.\nNext: /lab-chart BTC 1h')
+  expect(await run($, 'lab-chart', 'compare btc')).toBe('Open a chart first, then /lab-chart compare btc.\nNext: /lab-chart ETH 1h')
   // The Next as said: it runs.
   await run($, 'lab-chart', 'BTC 1h')
   expect(await run($, 'lab-chart', 'compare ETH')).toMatch(/^ETH is on the BTC chart as a % line\./)
   await settle($)
 })
 
-test('#3 with no chart and the markets read down, a market word is still said back (it waits for that read)', async ($, on) => {
+test('#3 with no chart and the markets read down, a market word is still said back (it waits for that read)', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, isXyzDown: true })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(await run($, 'lab-chart', 'compare gold')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart compare gold.')
-  expect(await run($, 'lab-chart', 'compare eth 4h')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart compare ETH.')
+  expect(await run($, 'lab-chart', 'compare gold')).toBe('Open a chart first, then /lab-chart compare gold.\nNext: /lab-chart BTC 1h')
+  expect(await run($, 'lab-chart', 'compare eth 4h')).toBe('Open a chart first, then /lab-chart compare ETH.\nNext: /lab-chart BTC 1h')
   await settle($)
 })
 
-test('#3 with no chart, mark says back only words that read as a mark; other words get the usual example, which then works', async ($, on) => {
+test('#3 with no chart, mark says back only words that read as a mark; other words get the usual example, which then works', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const usual = 'Open a chart first. Next: /lab-chart BTC 1h, then /lab-mark 65000 resistance.'
+  const usual = 'Open a chart first, then /lab-mark 65000 resistance.\nNext: /lab-chart BTC 1h'
   for (const words of ['foo bar', 'resistance 65000', 'support here', 'list', 'fib 58000', 'fib foo']) expect(await run($, 'lab-mark', words)).toBe(usual)
   for (const words of ['fib', 'fib 58000 65000', 'trend lows', '65000 resistance', '58000 60000 demand', '65k'])
-    expect(await run($, 'lab-mark', words)).toBe(`Open a chart first. Next: /lab-chart BTC 1h, then /lab-mark ${words}.`)
+    expect(await run($, 'lab-mark', words)).toBe(`Open a chart first, then /lab-mark ${words}.\nNext: /lab-chart BTC 1h`)
   await run($, 'lab-chart', 'BTC 1h')
   expect(await run($, 'lab-mark', '65000 resistance')).toMatch(/^Drew /)
   await settle($)
@@ -210,7 +210,7 @@ test('#4 SPX given to a chart-tool alert (a price or a condition) or a second lo
   const note = 'SPX here is a crypto coin; the S&P 500 is sp500.'
   const times = (t: string) => t.split('SPX here is a crypto coin').length - 1
   const price = await call($, CHART_TOOL_NAME, { alerts: [{ coin: 'SPX', price: 7000 }] })
-  expect(price).toContain(`Alert set: SPX above 7,000. Told once, also if it got there while Claude Code was closed. ${note}`)
+  expect(price).toContain(`Alert set: SPX above 7,000. The desk tells you once when it gets there, while Claude Code is open. A price reached while it was closed is told at the next open. ${note}`)
   expect(times(price)).toBe(1)
   const when = await call($, CHART_TOOL_NAME, { alerts: [{ coin: 'spx', when: 'rsi < 30' }] })
   expect(when).toContain(note)

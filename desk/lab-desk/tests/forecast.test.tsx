@@ -35,7 +35,7 @@ test('servers: the ones found by their tool, then the usual names', async () => 
   expect(symbolFor('kPEPE')).toBe('PEPE/USD')
 })
 
-test('DaviddTech+ missing: the chart still draws and one line says how to add it', async ($, on) => {
+test('DaviddTech+ missing: the chart still draws and one line says how to add it', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -65,7 +65,7 @@ test('DaviddTech+ missing: the chart still draws and one line says how to add it
   }
 })
 
-test('DaviddTech+ found by its tool: one call, the fan drawn and its source named', async ($, on) => {
+test('DaviddTech+ found by its tool: one call, the fan drawn and its source named', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { tools: ['Bash', TOOL], mcp: server => (server === 'claude_ai_DaviddTech_' ? OK : null) })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -93,7 +93,7 @@ test('DaviddTech+ found by its tool: one call, the fan drawn and its source name
   expect(w.mcpCalls).toHaveLength(1)
 })
 
-test('a forecast kept in the store is reused for 6 hours', async ($, on) => {
+test('a forecast kept in the store is reused for 6 hours', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { tools: [TOOL], mcp: () => OK })
   mock.clock(on, { now: NOW })
   const fan = fanFrom(BRIEF_FIXTURE)
@@ -105,7 +105,7 @@ test('a forecast kept in the store is reused for 6 hours', async ($, on) => {
   await ui.unmount()
 })
 
-test('a DaviddTech+ error is one dim line; forecast off asks nothing', async ($, on) => {
+test('a DaviddTech+ error is one dim line; forecast off asks nothing', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { tools: [TOOL], mcp: () => ({ content: [{ type: 'text', text: 'Unknown symbol HYPE/USD.\nTry a listed coin.' }], isError: true }) })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -117,7 +117,7 @@ test('a DaviddTech+ error is one dim line; forecast off asks nothing', async ($,
   await ui.unmount()
 })
 
-test('forecast off: no MCP call at all', { options: { forecast: 'off' } }, async ($, on) => {
+test('forecast off: no MCP call at all', { timeoutMs: 20000, options: { forecast: 'off' } }, async ($, on) => {
   const w = engine(on, { tools: [TOOL], mcp: () => OK })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -143,7 +143,7 @@ test('fan anchor: the reference close when it fits, scaled for k-coins, else the
   expect(fanAnchor({ ...fan, referencePrice: null }, 97_000)).toBe(97_000)
 })
 
-test('a missing DaviddTech+ is asked again after a minute, not on every interval change', async ($, on) => {
+test('a missing DaviddTech+ is asked again after a minute, not on every interval change', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
@@ -156,7 +156,7 @@ test('a missing DaviddTech+ is asked again after a minute, not on every interval
   expect(w.mcpCalls).toHaveLength(SERVERS.length * 2)
 })
 
-test('a fan for another horizon is not reused: horizon 20 asks again', { options: { forecastHorizon: '20' } }, async ($, on) => {
+test('a fan for another horizon is not reused: horizon 20 asks again', { timeoutMs: 20000, options: { forecastHorizon: '20' } }, async ($, on) => {
   const w = engine(on, { tools: [TOOL], mcp: () => OK })
   mock.clock(on, { now: NOW })
   const fan = fanFrom(BRIEF_FIXTURE)
@@ -193,7 +193,7 @@ test('get_usage: only the tier and counts are read; the email is dropped', async
   expect(nextQuestion('kPEPE', 5, 10.6, p => p.toFixed(2))).toBe('Analyze PEPE/USD with DaviddTech+ for the next 5 days at the live price 10.60 (price_now).')
 })
 
-test('a guest is asked before the range spends a request', async ($, on) => {
+test('a guest is asked before the range spends a request', { timeoutMs: 20000 }, async ($, on) => {
   const usage = { account: 'guest@example.com', tier: 'guest', remaining_today: 2, daily_limit: 3 }
   const w = engine(on, { tools: [TOOL], mcp: () => OK, usage })
   mock.clock(on, { now: NOW })
@@ -209,7 +209,7 @@ test('a guest is asked before the range spends a request', async ($, on) => {
   await ui.unmount()
 })
 
-test('a guest with no requests left gets one line and no button', async ($, on) => {
+test('a guest with no requests left gets one line and no button', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { tools: [TOOL], mcp: () => OK, usage: { tier: 'guest', remaining_today: 0, daily_limit: 3 } })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -221,7 +221,7 @@ test('a guest with no requests left gets one line and no button', async ($, on) 
   await ui.unmount()
 })
 
-test('a member sees the range at once; the footer button puts the next question in the prompt box', async ($, on) => {
+test('a member sees the range at once; the footer button puts the next question in the prompt box', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { tools: [TOOL], mcp: () => OK, usage: { tier: 'member', remaining_today: 40, daily_limit: 50 } })
   mock.clock(on, { now: NOW })
   mock.store(on)

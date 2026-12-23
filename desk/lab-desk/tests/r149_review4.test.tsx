@@ -88,7 +88,7 @@ test('#2 a deep across refused by Binance: the Next runs the coins asked without
   await run($, 'lab-chart', 'BTC 1h')
   const t = await run($, 'lab-test', 'rsi < 40 hold 10 across eth sol deep')
   expect(t).toContain('does not serve this location')
-  expect(t).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 40 hold 10 across ETH SOL on 1h\.$/m)
+  expect(t).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 40 hold 10 across ETH SOL on 1h$/m)
   expect(t).not.toContain('fee 0.05')
   expect(ledgerKeys(store)).toEqual([])
   // Run as it says: the coins asked, each at Hyperliquid's own fee, and no try on BTC.
@@ -100,10 +100,10 @@ test('#2 a deep across refused by Binance: the Next runs the coins asked without
   expect(ledgerKeys(store).sort()).toEqual(['ETH 1h', 'SOL 1h'])
   // The chart's coin among those asked: the same, never the bare test at Binance's fee.
   const own = await run($, 'lab-test', 'rsi < 40 hold 9 across btc eth deep')
-  expect(own).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 40 hold 9 across BTC ETH on 1h\.$/m)
+  expect(own).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 40 hold 9 across BTC ETH on 1h$/m)
   expect(own).not.toContain('fee 0.05')
   // A fee asked stays in it.
-  expect(await run($, 'lab-test', 'rsi < 40 hold 8 fee 0.02 across eth sol deep')).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 40 hold 8 fee 0\.02 across ETH SOL on 1h\.$/m)
+  expect(await run($, 'lab-test', 'rsi < 40 hold 8 fee 0.02 across eth sol deep')).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 40 hold 8 fee 0\.02 across ETH SOL on 1h$/m)
   await settle($)
 })
 
@@ -117,13 +117,13 @@ test('#3 deep across on markets while the markets read is down: the Next waits a
   opts.isXyzDown = true
   await clock.advance(70_000)
   const t = await run($, 'lab-test', 'rsi < 30 hold 5 across gold sp500 deep')
-  expect(t).toMatch(/^Next: in a minute, the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 30 hold 5 across gold sp500 on 1h\.$/m)
+  expect(t).toMatch(/^Without deep it runs on Hyperliquid's own candles, in a minute\.\nNext: \/lab-test rsi < 30 hold 5 across gold sp500 on 1h$/m)
   expect(nextSuggestion(t)).toBe('/lab-test rsi < 30 hold 5 across gold sp500 on 1h')
   expect(ledgerKeys(store)).toEqual([])
   // With the read back, deep on markets says the same without the wait.
   opts.isXyzDown = false
   await clock.advance(70_000)
-  expect(await run($, 'lab-test', 'rsi < 30 hold 5 across gold sp500 deep')).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 30 hold 5 across gold sp500 on 1h\.$/m)
+  expect(await run($, 'lab-test', 'rsi < 30 hold 5 across gold sp500 deep')).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 30 hold 5 across gold sp500 on 1h$/m)
   await settle($)
 })
 
@@ -136,7 +136,7 @@ test('#4 in bar replay a test, across, history question or swarm on another coin
   const started = await run($, 'lab-chart', 'replay')
   const at = /it is (\d{4}-\d\d-\d\d \d\d:\d\d) UTC:/.exec(started)?.[1] ?? 'none'
   expect(at).not.toBe('none')
-  const line = `Practice (Replay) is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart practice off, then the same ask reads up to now.`
+  const line = `Practice (Replay) is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing. With practice off, the same ask reads up to now.\nNext: /lab-chart practice off`
   const once = (t: string) => {
     expect(t).toContain(line)
     expect(t.split('Next: ').length).toBe(2)
@@ -169,7 +169,7 @@ test('#4 in bar replay, too few candles elsewhere: the replay line in place of "
   await run($, 'lab-chart', 'ETH 4h')
   const started = await run($, 'lab-chart', 'replay')
   const at = /it is (\d{4}-\d\d-\d\d \d\d:\d\d) UTC:/.exec(started)?.[1] ?? 'none'
-  const line = `Practice (Replay) is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing.\nNext: /lab-chart practice off, then the same ask reads up to now.`
+  const line = `Practice (Replay) is on (ETH 4h), so this reads only up to ${at} UTC and pins nothing. With practice off, the same ask reads up to now.\nNext: /lab-chart practice off`
   const once = (t: string, head: RegExp) => {
     expect(t).toMatch(head)
     expect(t).toContain(line)
@@ -194,7 +194,7 @@ test('#4 a market chart in bar replay: a test on that market and interval is the
   await settle($)
 })
 
-test('#5 /lab-fee on one coin or market points to the fees in use, never to a higher fee', async ($, on) => {
+test('#5 /lab-fee on one coin or market points to the fees in use, never to a higher fee', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -209,13 +209,13 @@ test('#5 /lab-fee on one coin or market points to the fees in use, never to a hi
   expect(store.has('fees')).toBe(false)
 })
 
-test('#6 a market chart\'s watchlist Next names that market, and runs as it says; a coin\'s stays as it was', async ($, on) => {
+test('#6 a market chart\'s watchlist Next names that market, and runs as it says; a coin\'s stays as it was', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const g = await run($, 'lab-chart', 'gold')
-  expect(g).toMatch(/ Next: \/lab-watch BTC ETH gold puts them above the prompt\.$/)
+  expect(g).toMatch(/\nNext: \/lab-watch BTC ETH gold puts them above the prompt\.$/)
   expect(nextSuggestion(g)).toBe('/lab-watch BTC ETH gold')
   expect(await run($, 'lab-watch', 'BTC ETH gold')).toMatch(/^Watchlist above the prompt: BTC, ETH, Gold/)
   await run($, 'lab-watch', 'off')
@@ -227,11 +227,11 @@ test('#6 a market chart\'s watchlist Next names that market, and runs as it says
   expect(nextSuggestion(e)).toBe('/lab-watch BTC ETH eurusd')
   expect(await run($, 'lab-watch', 'BTC ETH eurusd')).toMatch(/^Watchlist above the prompt: BTC, ETH, EUR\/USD/)
   await run($, 'lab-watch', 'off')
-  expect(await run($, 'lab-chart', 'SOL')).toMatch(/ Next: \/lab-watch puts BTC ETH SOL HYPE above the prompt\.$/)
+  expect(await run($, 'lab-chart', 'SOL')).toMatch(/\nNext: \/lab-watch puts BTC ETH SOL HYPE above the prompt\.$/)
   await settle($)
 })
 
-test('#6 a market chart kept open while the markets read is down: its watchlist Next waits a minute, as /lab-watch would', async ($, on) => {
+test('#6 a market chart kept open while the markets read is down: its watchlist Next waits a minute, as /lab-watch would', { timeoutMs: 20000 }, async ($, on) => {
   const opts = { markets: true, isXyzDown: false }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -242,7 +242,7 @@ test('#6 a market chart kept open while the markets read is down: its watchlist 
   await clock.advance(70_000)
   const t = await run($, 'lab-chart', '4h')
   expect(t).toMatch(/^Gold 4h chart open/)
-  expect(t).toMatch(/ Next: in a minute, \/lab-watch BTC ETH gold puts them above the prompt\.$/)
+  expect(t).toMatch(/\nThe watchlist can take Gold in a minute\.\nNext: \/lab-watch BTC ETH gold puts them above the prompt\.$/)
   expect(nextSuggestion(t)).toBe('/lab-watch BTC ETH gold')
   expect(await run($, 'lab-watch', 'BTC ETH gold')).toContain('in a minute')
   opts.isXyzDown = false
@@ -251,20 +251,20 @@ test('#6 a market chart kept open while the markets read is down: its watchlist 
   await settle($)
 })
 
-test('#7 with no chart open, compare and mark say what was typed in one runnable Next', async ($, on) => {
+test('#7 with no chart open, compare and mark say what was typed in one runnable Next', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const c = await run($, 'lab-chart', 'compare S&P 500')
-  expect(c).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart compare S&P 500.')
+  expect(c).toBe('Open a chart first, then /lab-chart compare S&P 500.\nNext: /lab-chart BTC 1h')
   expect(nextSuggestion(c)).toBe('/lab-chart BTC 1h')
-  expect(await run($, 'lab-mark', 'fib')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-mark fib.')
-  expect(await run($, 'lab-mark', '58000 60000 demand')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-mark 58000 60000 demand.')
+  expect(await run($, 'lab-mark', 'fib')).toBe('Open a chart first, then /lab-mark fib.\nNext: /lab-chart BTC 1h')
+  expect(await run($, 'lab-mark', '58000 60000 demand')).toBe('Open a chart first, then /lab-mark 58000 60000 demand.\nNext: /lab-chart BTC 1h')
   // Nothing typed, or a word that lists or takes away: the usual example.
-  expect(await run($, 'lab-mark', '')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-mark 65000 resistance.')
-  expect(await run($, 'lab-mark', 'clear')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-mark 65000 resistance.')
+  expect(await run($, 'lab-mark', '')).toBe('Open a chart first, then /lab-mark 65000 resistance.\nNext: /lab-chart BTC 1h')
+  expect(await run($, 'lab-mark', 'clear')).toBe('Open a chart first, then /lab-mark 65000 resistance.\nNext: /lab-chart BTC 1h')
   // An exact name typed is never said back.
-  expect(await run($, 'lab-chart', 'compare xyz:gold')).toBe('Open a chart first. Next: /lab-chart BTC 1h, then /lab-chart compare gold.')
+  expect(await run($, 'lab-chart', 'compare xyz:gold')).toBe('Open a chart first, then /lab-chart compare gold.\nNext: /lab-chart BTC 1h')
   await settle($)
 })

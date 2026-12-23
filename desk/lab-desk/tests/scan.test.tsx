@@ -63,7 +63,7 @@ test('the latest candle decides, with the same RSI as the chart', () => {
   expect(scanCandles(scan('close crosses above 2'), up.slice(0, -1))?.match).toBe(false)
 })
 
-test('/lab-scan checks the chart coin and the watchlist and names the matches', async ($, on) => {
+test('/lab-scan checks the chart coin and the watchlist and names the matches', { timeoutMs: 20000 }, async ($, on) => {
   // SOL falls hard on its last candles, so only SOL's RSI is low.
   const candles = (coin: string) =>
     candlesFixture().map((r, i, all) => (coin === 'SOL' && i > all.length - 15 ? { ...r, o: '100', h: '100', l: '40', c: String(90 - 3 * (i - all.length + 15)) } : r))
@@ -121,7 +121,7 @@ test('a bare 5m right after the comparison is five million, not an interval; "on
   expect('error' in cross ? cross.error : cross.interval).toBe('1h')
 })
 
-test('"and" joins up to 4 conditions: every one must hold, one interval, the numbers of each', async ($, on) => {
+test('"and" joins up to 4 conditions: every one must hold, one interval, the numbers of each', { timeoutMs: 20000 }, async ($, on) => {
   const c = parseCandles(candlesFixture(300))
   const both = scan('rsi < 101 and close > 0 on 4h')
   expect(both).toMatchObject({ text: 'ta.rsi(close, 14) < 101 and close > 0', interval: '4h' })

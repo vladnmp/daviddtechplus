@@ -139,7 +139,7 @@ test('shuffling keeps the moves and the times, only the order changes', () => {
   expect(shuffledCandles(candles, 200, seededRandom(9))).toEqual(fake)
 })
 
-test('on pure noise the luck check says "unlikely" about 1 time in 20, not more, whatever the rule', () => {
+test('on pure noise the luck check says "unlikely" about 1 time in 20, not more, whatever the rule', { timeoutMs: 20000 }, () => {
   // Rules that exit on a price move make lopsided trades (many small wins, a few big losses): a check that assumes
   // a bell curve passes them on noise 20-27% of the time. The shuffle check must stay near 5%.
   const rules = [

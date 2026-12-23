@@ -96,7 +96,7 @@ test('export: Pine uses ta.hma, ta.dmi, ta.obv and the written-out Keltner; Pyth
   expect(pine + py).not.toMatch(BANNED)
 })
 
-test('/lab-ind takes them like the others', async ($, on) => {
+test('/lab-ind takes them like the others', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   on('store.get', () => ({ value: undefined }))

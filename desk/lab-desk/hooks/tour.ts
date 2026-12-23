@@ -78,7 +78,32 @@ export function tourAiLine(step: number): string {
   if (!s) return ''
   // The test step: the member hears why tests are counted before the first one runs, on every surface.
   const first = s.key === 'test' ? ' Say that to them in one line before you run it.' : ''
-  return `Tour: step ${step} of ${TOUR.length} (${s.title}) is open for the member: ${s.typed}${first} ${s.next.replace(/^Next: /, 'Their next step: ')}.`.replace(/\.\.$/, '.')
+  // The first step names the way past a step, once: the member asks, their AI calls tour: "next".
+  const skip = step === 1 ? ' If they ask to skip a step, call tour: "next".' : ''
+  return `${`Tour: step ${step} of ${TOUR.length} (${s.title}) is open for the member: ${s.typed}${first} ${s.next.replace(/^Next: /, 'Their next step: ')}.`.replace(/\.\.$/, '.')}${skip}`
+}
+
+/** How a step is done later, in its own Next words: `ask Claude "explain this chart"`, `/lab-chart practice`. */
+const laterOf = (s: TourStep): string => s.next.replace(/^Next: /, '')
+
+/**
+ * What a typed /lab tour next says. `from` is the step the member was on: 1 or 2 was skipped (the tour is on the next
+ * one now), 3 is the last and stays, 0 means the tour is off. The skipped step's "any time" part is its own Next words,
+ * and the new step's lines are tourText, so the words cannot drift apart.
+ */
+export function tourSkipText(from: number, isTerminal = false): string {
+  const s = TOUR[from - 1]
+  if (!s) return 'The tour is off. /lab tour starts it.\nNext: /lab tour'
+  if (from >= TOUR.length) return `Step ${from} (${s.title}) is the last step. It ends when your first test runs; /lab tour off ends the tour now.\n${s.next}`
+  return `Step ${from} (${s.title}) skipped. You can do it any time: ${laterOf(s)}.\n${tourText(from + 1, isTerminal)}`
+}
+
+/** The same for the member's AI (the chart tool's tour: "next"), with the open step's own line after it. Empty when the tour is off. */
+export function tourSkipAi(from: number): string {
+  const s = TOUR[from - 1]
+  if (!s) return ''
+  if (from >= TOUR.length) return `Step ${from} of ${TOUR.length} (${s.title}) is the last step: it ends when the first test runs; tour: "off" ends the tour now. ${tourAiLine(from)}`
+  return `Skipped step ${from} of ${TOUR.length} (${s.title}); the member can still do it any time: ${laterOf(s)}. Tell them so in one line. ${tourAiLine(from + 1)}`
 }
 
 /**
@@ -116,7 +141,7 @@ export function nextSuggestion(text: string): string | null {
     const ws = line.slice((cmd.index ?? 0) + cmd[0].length).trim().split(/\s+/)
     for (const [i, w] of ws.entries()) {
       // "rsi goes above 70" in a rule: "goes" is part of the rule there, not the verb that ends the command.
-      if (w === '' || (NEXT_VERB.test(w) && !/^(?:above|over|below|under)$/i.test(ws[i + 1] ?? '')) || w === 'or') break
+      if (w === '' || (NEXT_VERB.test(w) && !/^(?:above|over|below|under)$/i.test(ws[i + 1] ?? '')) || (w === 'or' && /^(?:\/|ask\b)/.test(ws[i + 1] ?? ''))) break
       const clean = w.replace(/[,.;:]+$/, '')
       // A placeholder ("<rule>") or a formula cut at its brackets is not a command to run as it is.
       // So is a head that ends in a colon ("/lab-swarm BTC 4h: ..."): the part after it is what makes it run.

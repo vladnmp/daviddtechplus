@@ -126,16 +126,16 @@ test('#4 test across with a word or a name no read knows: the too-few and the de
   await run($, 'lab-chart', 'BTC 4h')
   for (const tail of ['', ' now', ' for now']) {
     const t = await run($, 'lab-test', `rsi < 30 hold 5 across gold nvda${tail}`)
-    expect(t).toMatch(/^Next: a shorter timeframe has more candles: \/lab-test rsi < 30 hold 5 across gold nvda on 1h\.$/m)
+    expect(t).toMatch(/^A shorter timeframe has more candles\.\nNext: \/lab-test rsi < 30 hold 5 across gold nvda on 1h$/m)
     expect(t).not.toMatch(/BTC ETH SOL/)
   }
   for (const tail of ['', ' now', ' for now']) {
     const t = await run($, 'lab-test', `rsi < 30 hold 5 across gold nvda${tail} deep`)
-    expect(t).toMatch(/^Next: the same without deep runs on Hyperliquid's own candles: \/lab-test rsi < 30 hold 5 across gold nvda on 4h\.$/m)
+    expect(t).toMatch(/^Without deep it runs on Hyperliquid's own candles\.\nNext: \/lab-test rsi < 30 hold 5 across gold nvda on 4h$/m)
     expect(t).not.toMatch(/BTC ETH SOL|Binance public API/)
   }
   // "coin" in a plain list is the market: the Next line says COIN, never "market" from the markets wording.
-  expect(await run($, 'lab-test', 'rsi < 30 hold 5 across coin mstr hood')).toMatch(/^Next: a shorter timeframe has more candles: \/lab-test rsi < 30 hold 5 across COIN mstr hood on 1h\.$/m)
+  expect(await run($, 'lab-test', 'rsi < 30 hold 5 across coin mstr hood')).toMatch(/^A shorter timeframe has more candles\.\nNext: \/lab-test rsi < 30 hold 5 across COIN mstr hood on 1h$/m)
   expect(ledgerKeys(store)).toEqual([])
   await settle($)
 })
@@ -148,7 +148,7 @@ test('#2 test across with the markets read down: "coin" in a plain list is a mar
   await run($, 'lab-chart', 'BTC 1h')
   const t = await run($, 'lab-test', 'rsi < 30 hold 5 across coin mstr hood')
   expect(t).toContain('· COIN: the markets read could not be had just now; ask again in a minute.')
-  expect(t).toMatch(/^Next: in a minute, \/lab-test rsi < 30 hold 5 across COIN mstr hood on 1h\.$/m)
+  expect(t).toMatch(/^Try again in a minute\.\nNext: \/lab-test rsi < 30 hold 5 across COIN mstr hood on 1h$/m)
   expect(words(t)).toEqual([])
   expect(ledgerKeys(store)).toEqual([])
   await settle($)
@@ -194,7 +194,7 @@ test('#5 /lab-fee "reset net" with your own fee on NET: nothing changed, and the
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect(await run($, 'lab-fee', 'net 0.02')).toMatch(/^NET's fee is set: 0\.02% a side/)
-  const said = 'Nothing was changed: "net" after the reset reads as a word here (NET in capitals is the market).\nNext: /lab-fee net reset takes your own fee for NET off.'
+  const said = 'Nothing was changed: "net" after the reset reads as a word here (NET in capitals is the market).\nNext: /lab-fee net reset'
   expect(await run($, 'lab-fee', 'reset net')).toBe(said)
   expect(await run($, 'lab-fee', 'off net')).toBe(said)
   expect((store.get('fees') as { coins: Record<string, number> }).coins).toEqual({ 'xyz:NET': 0.02 })

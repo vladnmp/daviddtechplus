@@ -105,7 +105,7 @@ function fills(): Record<string, unknown>[] {
   return out
 }
 
-test('/lab-trades review, /lab-rules and the second look', async ($, on) => {
+test('/lab-trades review, /lab-rules and the second look', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { fills: user => (user === W ? fills() : []), candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)

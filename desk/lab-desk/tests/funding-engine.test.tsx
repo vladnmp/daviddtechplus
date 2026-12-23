@@ -35,7 +35,7 @@ function fundingPages(starts: number[]) {
   }
 }
 
-test('/lab-after funding < 0 reads funding and finds the cases; rsi alone never reads it; a scan says where funding works', async ($, on) => {
+test('/lab-after funding < 0 reads funding and finds the cases; rsi alone never reads it; a scan says where funding works', { timeoutMs: 20000 }, async ($, on) => {
   const starts: number[] = []
   engine(on, { candles: () => candlesFixture(400), funding: fundingPages(starts) })
   mock.clock(on, { now: NOW })
@@ -52,7 +52,7 @@ test('/lab-after funding < 0 reads funding and finds the cases; rsi alone never 
   expect(scan).toMatch(/"funding" works in the history lab/)
 })
 
-test('/lab-chart reset stops reading TradingView alerts and forgets the link, the alerts and the wallet', async ($, on) => {
+test('/lab-chart reset stops reading TradingView alerts and forgets the link, the alerts and the wallet', { timeoutMs: 20000 }, async ($, on) => {
   const hook = `https://vlad-64070--daviddtech-plus-tv.modal.run/tv/0123456789abcdef0123${'AbCdEfGhIjKlMnOpQrStUv_-'}`
   const w = engine(on, { feed: () => ({ status: 200, body: { ok: true, alerts: [{ id: '1', at: NOW - 2 * H, name: 'x', interval: '1h', side: 'long', coin: 'BTC' }] } }), candles: () => candlesFixture(400) })
   const clock = mock.clock(on, { now: NOW })

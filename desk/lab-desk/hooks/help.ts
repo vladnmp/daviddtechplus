@@ -23,7 +23,7 @@ export type CommandWords = {
    * (/lab guide, /lab-chart replay), so the typeahead keeps 17 names.
    */
   aliases?: readonly string[]
-  /** The help's Next line when the first word would change something not set up (a fee, a wallet). */
+  /** The help's Next line when the first word would change something not set up (a fee, a wallet), or is more than the prompt box takes whole. */
   next?: string
 }
 
@@ -32,12 +32,13 @@ export const COMMANDS: readonly CommandWords[] = [
     name: 'lab',
     group: null,
     what: 'Open the Lab desk chart: the tour for new members, where you left it after that',
-    hint: '[help | help all | tour | tour off | new]',
+    hint: '[help | help all | tour | tour next | tour off | new]',
     words: [
       ['', 'open the chart: BTC 1 hour the first time, then where you left it'],
       ['help', 'the short list, in five groups'],
       ['help all', 'every command and its words'],
       ['tour', 'the 3-step tour: explain, practice, your first test (/lab guide too)'],
+      ['tour next', 'skip the tour step you are on'],
       ['tour off', 'stop the tour; /lab tour starts it again'],
       ['new', 'what is new in the last releases'],
     ],
@@ -65,6 +66,7 @@ export const COMMANDS: readonly CommandWords[] = [
     group: 'See',
     what: 'Paint indicators on the chart: ema 50, rsi, a set, or your own in Pine',
     hint: '[indicator or set] | what [indicator] | remove [indicator] | clear | undo | export pine',
+    next: 'Next: /lab-ind ema 50',
     words: [
       ['ema 50, rsi', 'paint indicators; sets: trend, momentum, volatility, breakout, strength'],
       ['plot ta.ema(close, 20) - ta.ema(close, 50)', 'your own indicator, a formula in Pine'],
@@ -182,6 +184,8 @@ export const COMMANDS: readonly CommandWords[] = [
       ['... fee 0.045', 'your own fee a side, in %'],
       ['... on 4h', 'on another timeframe'],
       ['... deep', 'on years of history'],
+      ['... fill live', 'also price the fills from the order book now'],
+      ['... fill live size 1000', 'the dollars a trade for live fills ($10,000 by default)'],
       ['... across BTC ETH SOL', 'the same test on 2 to 5 coins'],
       ['gold rsi < 30 hold 6', 'on another coin or market'],
     ],
@@ -191,6 +195,7 @@ export const COMMANDS: readonly CommandWords[] = [
     group: 'Test',
     what: 'Test many ideas at once, judged together against luck',
     hint: '[coin] [timeframe] [deep]: rule; rule; ...',
+    next: 'Next: /lab-swarm',
     words: [
       ['SOL 4h: rsi < 30 hold 6; rsi < 25 hold 12', 'many ideas at once, judged together'],
       ['SOL 4h deep: rule; rule', 'on years of history'],
@@ -226,12 +231,15 @@ export const COMMANDS: readonly CommandWords[] = [
     name: 'lab-trades',
     group: 'Your trades',
     what: 'Show your own Hyperliquid trades on the chart, from a public address',
-    hint: '[0x address] | week | 3 days | review | off',
+    hint: '[0x address] | week | 3 days | review | check [size 0.25] | notice on|off | off',
     next: 'Next: /lab-trades',
     words: [
       ['0x…', 'your trades from your public Hyperliquid address (kept on this PC)'],
       ['week', 'only the last 7 days; month, 3 days'],
       ['review', 'where your trades do worse than your usual'],
+      ['check', 'does your position match your plan: a fresh read of your position and resting orders'],
+      ['check size 0.25', "with your plan's size in coins (0.25 BTC)"],
+      ['notice off', 'stop the no-resting-stop notice; notice on turns it back on'],
       ['off', 'forget the address'],
     ],
   },

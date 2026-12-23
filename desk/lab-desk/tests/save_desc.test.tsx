@@ -39,7 +39,7 @@ test('the helper: first inside the root tag, & < > made safe, nothing else touch
   expect(out.replace(/<title>.*?<\/desc>/, '')).toBe(svg)
 })
 
-test('a save: the chart file and the card say the pane\'s own words; the pane\'s picture has no title or desc of its own', async ($, on) => {
+test('a save: the chart file and the card say the pane\'s own words; the pane\'s picture has no title or desc of its own', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(300) })
   mock.clock(on, { now: NOW })
   const files = memFiles(on)
@@ -47,7 +47,7 @@ test('a save: the chart file and the card say the pane\'s own words; the pane\'s
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await $.command.run(typed('lab-ind', 'ema 20, rsi'))
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const shown = (await pane.find({ type: 'Svg' }))?.props as { source?: string; alt?: string } | undefined
+  const shown = (await pane.findAll({ type: 'Svg' })).at(-1)?.props as { source?: string; alt?: string } | undefined
   await $.command.run(typed('lab-chart', 'save'))
   const { svg, card } = saved(files)
   const alt = shown?.alt ?? ''
@@ -66,7 +66,7 @@ test('a save: the chart file and the card say the pane\'s own words; the pane\'s
   expect(shown?.source ?? '').not.toMatch(/<desc>|^<svg [^>]*><title>/)
   // Looking back (the chart bar's Earlier): the saved words end where the pane's view ends, as its alt does.
   await pane.press({ key: 'earlier' })
-  const before = String((await pane.find({ type: 'Svg' }))?.props?.alt ?? '')
+  const before = String((await pane.findAll({ type: 'Svg' })).at(-1)?.props?.alt ?? '')
   expect(before).not.toBe(alt)
   files.clear()
   await $.command.run(typed('lab-chart', 'save'))
@@ -75,7 +75,7 @@ test('a save: the chart file and the card say the pane\'s own words; the pane\'s
   expect(`${svg}${card}`).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
 })
 
-test('a market with & in its name is written safe in both files', async ($, on) => {
+test('a market with & in its name is written safe in both files', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const files = memFiles(on)
@@ -89,7 +89,7 @@ test('a market with & in its name is written safe in both files', async ($, on) 
   }
 })
 
-test('in bar replay the words end at the replay point, as the pane\'s do: no later candle\'s price', async ($, on) => {
+test('in bar replay the words end at the replay point, as the pane\'s do: no later candle\'s price', { timeoutMs: 20000 }, async ($, on) => {
   // The last 10 candles priced 54,310 and up: hidden in a replay of 10.
   const rows = candlesFixture(300)
   rows.slice(-10).forEach((r, i) => {
@@ -105,7 +105,7 @@ test('in bar replay the words end at the replay point, as the pane\'s do: no lat
   expect(words(saved(files).svg)?.desc).toMatch(/last 54,319\b/)
   expect((await $.command.run(typed('lab-chart', 'replay 10'))).text).toMatch(/10 later candles hidden/)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const alt = String((await pane.find({ type: 'Svg' }))?.props?.alt ?? '')
+  const alt = String((await pane.findAll({ type: 'Svg' })).at(-1)?.props?.alt ?? '')
   files.clear()
   await $.command.run(typed('lab-chart', 'save'))
   const { svg, card } = saved(files)

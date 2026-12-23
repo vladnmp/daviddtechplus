@@ -29,7 +29,7 @@ export const LEARN: Readonly<Record<Kind, { reads: string; watch: string }>> = {
     watch: 'It restarts at 00:00 UTC, so early in the day it follows price closely.',
   },
   donchian: {
-    reads: 'The highest high and lowest low of the last candles. A close beyond them is a break out of the recent range.',
+    reads: 'The highest high and lowest low of the last candles, this one included, so a new high or low moves the line with it. A close past the line of the candle before is a break out of the recent range.',
     watch: 'Many breaks fall back inside; volume helps tell them apart.',
   },
   supertrend: {

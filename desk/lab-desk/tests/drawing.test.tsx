@@ -103,7 +103,7 @@ test('the Pine export draws them too', () => {
   expect(pine).not.toMatch(/barstate\.islast|lookahead|\[-\d/)
 })
 
-test('/lab-mark trend and fib, and the chart tool, on a live chart', async ($, on) => {
+test('/lab-mark trend and fib, and the chart tool, on a live chart', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)

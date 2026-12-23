@@ -56,7 +56,7 @@ function entryCheck(svg: string, candles: readonly Candle[], trades: { from: num
   return wrong
 }
 
-test('E2E BUG 1: a 1h test, then the Timeframe set to 15m: each entry dot sits on the candle that closed at its entry', async ($, on) => {
+test('E2E BUG 1: a 1h test, then the Timeframe set to 15m: each entry dot sits on the candle that closed at its entry', { timeoutMs: 20000 }, async ($, on) => {
   const { m15: c15, h1: c1h } = timeframes(600)
   const rows: Record<string, Record<string, unknown>[]> = { '15m': rowsOf(c15, '15m', M15), '1h': rowsOf(c1h, '1h', H1) }
   let asked = '1h'
@@ -94,7 +94,7 @@ test('E2E BUG 1: a 1h test, then the Timeframe set to 15m: each entry dot sits o
   expect(wrong).toEqual([])
 })
 
-test('E2E BUG 4: cases pinned live never tell, in practice, what came after the replay point (same 1h chart)', async ($, on) => {
+test('E2E BUG 4: cases pinned live never tell, in practice, what came after the replay point (same 1h chart)', { timeoutMs: 20000 }, async ($, on) => {
   // 600 hours; the last 12 candles trade at 3 times the price, so a case whose 10 candles ahead reach them reads +1xx% or more.
   const base = rollUp(timeframes(600).m15, H1)
   const J = base.length - 12

@@ -196,10 +196,10 @@ export function windowOf(view: { coin: string; interval: string; candles: readon
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-/** A day in words, UTC: "3 Nov". */
-export const dayWords = (t: number): string => `${new Date(t).getUTCDate()} ${MONTHS[new Date(t).getUTCMonth()] ?? ''}`
-/** A candle's open in words, UTC: "3 Nov 14:00"; the day alone on daily and weekly candles. */
-export const whenWords = (t: number, isDaily = false): string => (isDaily ? dayWords(t) : `${dayWords(t)} ${new Date(t).toISOString().slice(11, 16)}`)
+/** A day in words, UTC: "3 Nov"; with the time now given, a day of another year says it: "3 Nov 2025". */
+export const dayWords = (t: number, now = t): string => `${new Date(t).getUTCDate()} ${MONTHS[new Date(t).getUTCMonth()] ?? ''}${new Date(t).getUTCFullYear() === new Date(now).getUTCFullYear() ? '' : ` ${new Date(t).getUTCFullYear()}`}`
+/** A candle's open in words, UTC: "3 Nov 14:00"; the day alone on daily and weekly candles; the year as in dayWords. */
+export const whenWords = (t: number, isDaily = false, now = t): string => (isDaily ? dayWords(t, now) : `${dayWords(t, now)} ${new Date(t).toISOString().slice(11, 16)}`)
 
 /** A stretch of time in round words: "about 3 days", "about 7 weeks", "about 7 months", "about 2 years". */
 export function aboutSpan(ms: number): string {

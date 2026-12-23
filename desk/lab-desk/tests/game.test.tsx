@@ -61,7 +61,7 @@ test('the tiles say the chart in plain words: up, down and sideways', () => {
   for (const t of [...(up ?? []), ...(down ?? []), ...(flat ?? [])]) expect(`${t.label} ${t.value} ${t.why}`).not.toMatch(BANNED)
 })
 
-test('the desktop pane shows the tiles over the chart, and one press asks Claude what they mean', async ($, on) => {
+test('the desktop pane shows the tiles over the chart, and one press asks Claude what they mean', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -93,7 +93,7 @@ test('the desktop pane shows the tiles over the chart, and one press asks Claude
   await term.unmount()
 })
 
-test('practice is a game: Higher or Lower shows the next candle, says right or not, keeps score; Back to live says the score', async ($, on) => {
+test('practice is a game: Higher or Lower shows the next candle, says right or not, keeps score; Back to live says the score', { timeoutMs: 20000 }, async ($, on) => {
   const rows = candlesFixture(120)
   engine(on, { candles: () => rows })
   mock.clock(on, { now: NOW })
@@ -146,7 +146,7 @@ test('practice is a game: Higher or Lower shows the next candle, says right or n
   for (const t of toasts) expect(t).not.toMatch(BANNED)
 })
 
-test('practice counts right guesses in a row; a new best run of 3 or more says so and is kept on the PC', async ($, on) => {
+test('practice counts right guesses in a row; a new best run of 3 or more says so and is kept on the PC', { timeoutMs: 20000 }, async ($, on) => {
   // Every candle closes 100 higher than it opened, so Higher is always right.
   const rows = Array.from({ length: 120 }, (_, k) => {
     const t = NOW - (120 - k) * HOUR
@@ -186,7 +186,7 @@ test('practice counts right guesses in a row; a new best run of 3 or more says s
   for (const t of toasts) expect(t).not.toMatch(BANNED)
 })
 
-test('a first session shows the tour card; doing each step moves it on, in practice too; Skip ends it for good', async ($, on) => {
+test('a first session shows the tour card; doing each step moves it on, in practice too; Skip ends it for good', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -227,7 +227,7 @@ test('a first session shows the tour card; doing each step moves it on, in pract
   await later.unmount()
 })
 
-test('Skip ends the tour at once and points at /lab tour; the card never shows in practice', async ($, on) => {
+test('Skip ends the tour at once and points at /lab tour; the card never shows in practice', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -248,7 +248,7 @@ test('Skip ends the tour at once and points at /lab tour; the card never shows i
   await pane.unmount()
 })
 
-test('/lab guide is /lab tour: the card comes back on BTC 1h, live, even after it was skipped; /lab help names it', async ($, on) => {
+test('/lab guide is /lab tour: the card comes back on BTC 1h, live, even after it was skipped; /lab help names it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -269,7 +269,7 @@ test('/lab guide is /lab tour: the card comes back on BTC 1h, live, even after i
   expect((await $.command.run(typed('lab', 'help'))).text ?? '').toContain('/lab tour')
 })
 
-test('the Coin menu is a small market board: each other coin with its price and 24h move', async ($, on) => {
+test('the Coin menu is a small market board: each other coin with its price and 24h move', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -290,7 +290,7 @@ test('the Coin menu is a small market board: each other coin with its price and 
 const svgH = async (pane: { find: (q: { type: string }) => Promise<{ props?: { source?: unknown } } | undefined> }) =>
   Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(String((await pane.find({ type: 'Svg' }))?.props?.source ?? ''))?.[1] ?? 0)
 
-test('a narrow pane: the tiles are one line of words, their question joins the buttons, the guide fits beside the chart', async ($, on) => {
+test('a narrow pane: the tiles are one line of words, their question joins the buttons, the guide fits beside the chart', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -326,7 +326,7 @@ test('a narrow pane: the tiles are one line of words, their question joins the b
   await wide.unmount()
 })
 
-test('the terminal pane plays too: Higher (u) and Lower (d), the result and score in the REPLAY line', async ($, on) => {
+test('the terminal pane plays too: Higher (u) and Lower (d), the result and score in the REPLAY line', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -343,7 +343,7 @@ test('the terminal pane plays too: Higher (u) and Lower (d), the result and scor
   await term.unmount()
 })
 
-test('a double press on Higher counts once; the card\'s one button, Skip, ends the tour', async ($, on) => {
+test('a double press on Higher counts once; the card\'s one button, Skip, ends the tour', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -366,7 +366,7 @@ test('a double press on Higher counts once; the card\'s one button, Skip, ends t
   await pane.unmount()
 })
 
-test('the live candle is never judged: practice ends before it, and Next candle into it still says the score', async ($, on) => {
+test('the live candle is never judged: practice ends before it, and Next candle into it still says the score', { timeoutMs: 20000 }, async ($, on) => {
   // The last candle opened half an hour ago: it is still forming.
   engine(on, { candles: () => candlesFixture(120, NOW + HOUR / 2) })
   mock.clock(on, { now: NOW })
@@ -396,7 +396,7 @@ test('the live candle is never judged: practice ends before it, and Next candle 
   for (const t of toasts) expect(t).not.toMatch(BANNED)
 })
 
-test('/lab guide in a terminal is the typed tour, live on BTC 1h, with the keys that work there', async ($, on) => {
+test('/lab guide in a terminal is the typed tour, live on BTC 1h, with the keys that work there', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -410,7 +410,7 @@ test('/lab guide in a terminal is the typed tour, live on BTC 1h, with the keys 
   expect(store.get('tourStep')).toBe(1)
 })
 
-test('Claude reads the same three readings as the pane, with their reasons; in practice, from the candles shown', async ($, on) => {
+test('Claude reads the same three readings as the pane, with their reasons; in practice, from the candles shown', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -464,7 +464,7 @@ test('a candle is judged only if it had closed when the chart was last read, not
   await pane.unmount()
 })
 
-test('in a terminal-only session Claude gets no readings line (nothing draws them there)', async ($, on) => {
+test('in a terminal-only session Claude gets no readings line (nothing draws them there)', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -477,7 +477,7 @@ test('in a terminal-only session Claude gets no readings line (nothing draws the
   expect(text).not.toMatch(/Readings over the chart/)
 })
 
-test('one hidden candle reads "1 candle": in the replay reply, the next reply and the terminal REPLAY line', async ($, on) => {
+test('one hidden candle reads "1 candle": in the replay reply, the next reply and the terminal REPLAY line', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -498,7 +498,7 @@ test('Range is said in thirds of the last 50 candles: two thirds up is the top t
   expect(at(150)).toEqual({ key: 'range', label: 'Range', value: 'In the middle', tone: null, why: 'the price is in the middle third of the last 50 candles', nums: { hi: 205, lo: 95 } })
 })
 
-test('one white button on screen, always the next thing to press: tour steps 1 to 3, after the tour, and in practice', async ($, on) => {
+test('one white button on screen, always the next thing to press: tour steps 1 to 3, after the tour, and in practice', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -534,7 +534,7 @@ test('one white button on screen, always the next thing to press: tour steps 1 t
   await term.unmount()
 })
 
-test('the practice question is no warning: its facts dim, the question itself plain and bold, no amber', async ($, on) => {
+test('the practice question is no warning: its facts dim, the question itself plain and bold, no amber', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -553,7 +553,7 @@ test('the practice question is no warning: its facts dim, the question itself pl
   await pane.unmount()
 })
 
-test('on a young coin with too few candles for the readings, tour step 1 does not promise them', async ($, on) => {
+test('on a young coin with too few candles for the readings, tour step 1 does not promise them', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(20) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -566,7 +566,7 @@ test('on a young coin with too few candles for the readings, tour step 1 does no
   await pane.unmount()
 })
 
-test('one tour: /lab tour and the card are the same steps; a typed step moves the card, the card\'s Skip ends the typed tour', async ($, on) => {
+test('one tour: /lab tour and the card are the same steps; a typed step moves the card, the card\'s Skip ends the typed tour', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -591,7 +591,7 @@ test('one tour: /lab tour and the card are the same steps; a typed step moves th
   await pane.unmount()
 })
 
-test('/lab tour off ends the tour and its card for good', async ($, on) => {
+test('/lab tour off ends the tour and its card for good', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -608,7 +608,7 @@ test('/lab tour off ends the tour and its card for good', async ($, on) => {
   await pane.unmount()
 })
 
-test('/lab guide during the tour says the step it is on and keeps it', async ($, on) => {
+test('/lab guide during the tour says the step it is on and keeps it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(120) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)

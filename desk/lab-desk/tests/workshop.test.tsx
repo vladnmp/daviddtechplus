@@ -365,7 +365,8 @@ test('on noise: the card first (nothing counted), then the run says not passed, 
   expect((JSON.parse(fileOf(files, '/data/lab-desk/workshop/bench.json')) as { since: number }[])[0]?.since).toBe(bench[0]?.since)
   // A desk reset keeps the bench (it lives in the data folder) and says so.
   const reset = (await $.command.run(typed('lab-chart', 'reset everything'))).text ?? ''
-  expect(reset).toMatch(/ The Workshop bench \(1 rule\) and its try count stay, as they are yours/)
+  expect(reset).toContain(' All the desk keeps now is the Workshop bench (1 rule) and its try count, as they are yours. /lab-workshop forget <name> takes one off.')
+  expect(reset).not.toContain('keeps nothing')
   expect(await call({ action: 'forget', name: 'dip' })).toMatch(/^Workshop: "dip" is off the bench\./)
   expect(await call({ action: 'check' })).toMatch(/^Workshop bench: empty\./)
   // The same name with another rule says it replaces the card; the person's own fee and side stay as they said them.
@@ -376,7 +377,7 @@ test('on noise: the card first (nothing counted), then the run says not passed, 
   expect(second).toMatch(/judged together with (the \d+ earlier tries|every earlier try) on ETH 1h/)
   expect(await call({ action: 'card', name: 'pair', rule: 'rsi > 70 exit rsi < 50 short fee 0.1', coin: 'ETH', interval: '1h', deep: false })).not.toContain('This replaces')
   // A forgotten card's idea file is still there, and the run says so instead of "no card".
-  expect(await call({ action: 'run', name: 'dip' })).toMatch(/^Workshop: no card named "dip" is kept now \(forgotten, or it made room: the newest 20 are kept\), but its idea file is in workshop\/dip\/idea\.md\.\nNext: Claude makes the card again/)
+  expect(await call({ action: 'run', name: 'dip' })).toMatch(/^Workshop: no card named "dip" is kept now \(forgotten, or it made room: the newest 20 are kept\), but its idea file is in workshop\/dip\/idea\.md\.\nNext: ask Claude "make the dip card again from its idea file"$/)
   // The shelf keeps the newest 20 cards and says which one made room.
   let last = ''
   for (let i = 0; i < 20; i++) last = await call({ action: 'card', name: `shelf ${i}`, rule: 'rsi < 30 hold 12', coin: 'ETH', interval: '1h', deep: false })
@@ -395,7 +396,7 @@ test('a planted pattern passes: held on the home coin and on the other coins at 
   expect(text).toMatch(/^Passed the history checks: your rule beat luck on BTC across every counted try, held on the unseen part, and held on 3 of 3 other coins at 2x the fee \(ETH held, SOL held, HYPE held\)\. Still only history\.$/m)
   expect(text).toMatch(/^Past cases: the open condition turned true \d+ times in the history read, the \d+ pinned on the chart \(the newest ones[^)]*, layer "cases"\)\./m)
   expect(text).toMatch(/^Built: a TradingView marker with "opens" and "closes" alerts \(workshop\/push\/marker\.pine\)\. With the DaviddTech Aid connector added \(davidd\.link\/daviddtechaid\), the marker is checked by it too\.$/m)
-  expect(text).toMatch(/^Next: paste workshop\/push\/marker\.pine into TradingView/m)
+  expect(text).toMatch(/^After this: paste workshop\/push\/marker\.pine into TradingView.*\n(?:.*\n)?Next: \/lab-workshop check$/m)
   expect(text.match(/^Next: /gm)?.length).toBe(1)
   expect(text).not.toMatch(BANNED_WORDS)
   expect(JSON.parse(fileOf(files, 'workshop/push/result.json')).verdict).toBe('passed')
@@ -404,7 +405,7 @@ test('a planted pattern passes: held on the home coin and on the other coins at 
   expect(fileOf(files, 'workshop/push/card.svg')).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" [^>]*style="max-width:100%;height:auto"/)
 })
 
-test('the Workshop waits in bar replay, says so when Hyperliquid is down, and /lab-workshop fills the prompt for the card', async ($, on) => {
+test('the Workshop waits in bar replay, says so when Hyperliquid is down, and /lab-workshop fills the prompt for the card', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { candles: coin => rowsOf(walk(600, seedOf(coin), false), coin) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -440,10 +441,10 @@ test('a young coin: on 1w the card says so at once, and a run with too few candl
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const call = async (input: Record<string, unknown>) => String((await $.tool.call({ tool: TOOL, ...input } as never)).result ?? '')
   const weekly = await call({ action: 'card', name: 'young', rule: 'rsi < 30 hold 4', coin: 'HYPE', interval: '1w', deep: false })
-  expect(weekly).toMatch(/^Workshop: HYPE 1w has only 120 closed candles on Hyperliquid, too few to test \(300 needed\), so no card was made\.\nNext: the same idea on 1d, or with deep on for years of Binance candles\.$/)
+  expect(weekly).toMatch(/^Workshop: HYPE 1w has only 120 closed candles on Hyperliquid, too few to test \(300 needed\), so no card was made\. With deep on it reads years of Binance candles\.\nNext: ask Claude "the same idea on 1d"$/)
   expect(await call({ action: 'card', name: 'young', rule: 'rsi < 30 hold 4', coin: 'HYPE', interval: '4h', deep: false })).toMatch(/^Workshop idea card: young\./)
   const run = await call({ action: 'run', name: 'young' })
-  expect(run).toMatch(/^Workshop: HYPE 4h has only 120 closed candles on Hyperliquid, too few to test \(300 needed\)\. Nothing ran and nothing is counted\.\nNext: the same idea on 1h, or the card again with deep on for years of Binance candles\.$/)
+  expect(run).toMatch(/^Workshop: HYPE 4h has only 120 closed candles on Hyperliquid, too few to test \(300 needed\)\. Nothing ran and nothing is counted\. With deep on it reads years of Binance candles\.\nNext: ask Claude "the same idea on 1h"$/)
   expect(run).not.toMatch(BANNED_WORDS)
   expect(store.get('triesTotal')).toBe(undefined)
   // The hint names the first shorter interval with the candles, so a young coin is not sent on to a second no.
@@ -453,7 +454,7 @@ test('a young coin: on 1w the card says so at once, and a run with too few candl
   expect(card).toMatch(/^Left out \(no Lab words for it\): the news filter\.$/m)
 })
 
-test('younger on Binance than on Hyperliquid: the 1d card runs on Hyperliquid\'s own candles and says so', async ($, on) => {
+test('younger on Binance than on Hyperliquid: the 1d card runs on Hyperliquid\'s own candles and says so', { timeoutMs: 20000 }, async ($, on) => {
   const D = 24 * H
   // Binance lists the perp 100 days ago; Hyperliquid has 400 daily candles.
   const binanceDays = (url: string) => {

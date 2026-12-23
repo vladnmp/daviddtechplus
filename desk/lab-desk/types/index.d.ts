@@ -104,10 +104,12 @@ export type Mark = {
   /** Trend line: its second point's candle (ms). */
   t2?: number
   /**
-   * A plan drawn without a time: the moment it was drawn (ms). How it went counts only the candles that open at or
-   * after it, on any interval; `t` still says where it is drawn from.
+   * A plan drawn without a time, or with one still to come: the moment it was drawn (ms). How it went counts only the
+   * candles that open at or after it, on any interval; `t` still says where it is drawn from.
    */
   at?: number
+  /** A plan given a time inside a candle: that moment (ms). How it went counts from it, not from its candle's open (`t`). */
+  given?: number
   label: string
   /** Pins and spans (from layers only, never stored as marks): their layer's color. */
   ink?: string

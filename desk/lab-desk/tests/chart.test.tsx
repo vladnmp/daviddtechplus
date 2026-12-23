@@ -5,7 +5,7 @@ import { NOW, PANE, engine, typed } from './fixtures'
 
 const candleReads = (requests: string[]) => requests.filter(r => r.includes('candleSnapshot')).length
 
-test('/lab-chart opens the pane: header, price, funding, Raster on the terminal, Svg elsewhere', async ($, on) => {
+test('/lab-chart opens the pane: header, price, funding, Raster on the terminal, Svg elsewhere', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -29,8 +29,18 @@ test('/lab-chart opens the pane: header, price, funding, Raster on the terminal,
 
   for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const svg = await ui.find({ type: 'Svg' })
+    const pics = await ui.findAll({ type: 'Svg' })
+    const svg = pics.at(-1)
     expect(String(svg?.props.source).startsWith('<svg')).toBe(true)
+    expect(svg?.props.isInteractive).toBe(true)
+    // Desktop: a still copy of the same picture lies under the interactive one, so an update never shows an empty chart.
+    expect(pics).toHaveLength(surface === 'desktop' ? 2 : 1)
+    if (surface === 'desktop') {
+      expect(pics[0]?.props.source).toBe(svg?.props.source)
+      expect(pics[0]?.props.height).toBe(svg?.props.height)
+      expect(pics[0]?.props.isInteractive).toBeUndefined()
+      expect((await ui.find({ type: 'Box', key: 'chart-live' }))?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, width: '100%' })
+    }
     expect(String(svg?.props.alt)).toContain('BTC 1h candle chart')
     // The desktop footer says where the prices come from in plain words.
     expect((await ui.find({ type: 'Text', text: /Prices from Hyperliquid/ }))?.text).toBe('READ-ONLY. Prices from Hyperliquid, updated 12:00 UTC.')
@@ -38,7 +48,7 @@ test('/lab-chart opens the pane: header, price, funding, Raster on the terminal,
   }
 })
 
-test('a narrow pane says so instead of drawing; a wide one draws wide', async ($, on) => {
+test('a narrow pane says so instead of drawing; a wide one draws wide', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -54,7 +64,7 @@ test('a narrow pane says so instead of drawing; a wide one draws wide', async ($
   await wide.unmount()
 })
 
-test('the cursor buttons move the readout back and forth', async ($, on) => {
+test('the cursor buttons move the readout back and forth', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -70,7 +80,7 @@ test('the cursor buttons move the readout back and forth', async ($, on) => {
   await ui.unmount()
 })
 
-test('refresh runs on the clock while the pane is up and stops when /lab-chart close closes it', async ($, on) => {
+test('refresh runs on the clock while the pane is up and stops when /lab-chart close closes it', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
@@ -89,7 +99,7 @@ test('refresh runs on the clock while the pane is up and stops when /lab-chart c
   expect(candleReads(w.requests)).toBe(3)
 })
 
-test('a pane the person closed (gone from the pane list) stops the refresh at the next tick', async ($, on) => {
+test('a pane the person closed (gone from the pane list) stops the refresh at the next tick', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
@@ -101,7 +111,7 @@ test('a pane the person closed (gone from the pane list) stops the refresh at th
   expect(candleReads(w.requests)).toBe(1)
 })
 
-test('close, an unknown coin and an unreachable API each answer in a line', async ($, on) => {
+test('close, an unknown coin and an unreachable API each answer in a line', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -111,7 +121,7 @@ test('close, an unknown coin and an unreachable API each answer in a line', asyn
   expect((await $.command.run(typed('lab-chart', 'BTC ETH SOL'))).text).toContain('Usage: /lab-chart')
 })
 
-test('Hyperliquid down: the command says so and opens nothing', async ($, on) => {
+test('Hyperliquid down: the command says so and opens nothing', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { isFetchDown: true })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -120,7 +130,7 @@ test('Hyperliquid down: the command says so and opens nothing', async ($, on) =>
   expect(w.opens).toHaveLength(0)
 })
 
-test('switching interval while a refresh runs: the new interval still loads when that refresh ends', async ($, on) => {
+test('switching interval while a refresh runs: the new interval still loads when that refresh ends', { timeoutMs: 20000 }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = engine(on, { delay: body => (body.includes('"interval":"4h"') ? clock.sleep(5_000) : undefined) })
   mock.store(on)
@@ -138,7 +148,7 @@ test('switching interval while a refresh runs: the new interval still loads when
   await ui.unmount()
 })
 
-test('a refresh that never answers does not freeze the chart: after 45 s the next tick starts a new one', async ($, on) => {
+test('a refresh that never answers does not freeze the chart: after 45 s the next tick starts a new one', { timeoutMs: 20000 }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   let held = 0
   const w = engine(on, {

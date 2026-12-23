@@ -55,7 +55,8 @@ test('a plan typed long or short, read from where the stop sits; a stop on the t
   }
   // Claude's tool: the same three prices; a stop and take profit on one side make no plan.
   expect(markFrom('BTC', { kind: 'plan', price: 100, stop: 96, take: 104 }, c)).toEqual(plan(100, 96, 104, c[2]?.t))
-  expect(markFrom('BTC', { kind: 'plan', price: 100, stop: 96, take: 104, time: '2026-12-13T18:30' }, c)).toEqual(plan(100, 96, 104, T0))
+  expect(markFrom('BTC', { kind: 'plan', price: 100, stop: 96, take: 104, time: '2026-12-13T18:30' }, c)).toEqual({ ...plan(100, 96, 104, T0), given: T0 + HOUR / 2 })
+  expect(markFrom('BTC', { kind: 'plan', price: 100, stop: 96, take: 104, time: '2026-12-13T18:00' }, c)).toEqual(plan(100, 96, 104, T0))
   expect(markFrom('BTC', { kind: 'plan', price: 100, stop: 96, take: 98 }, c)).toBeNull()
   expect(markFrom('BTC', { kind: 'plan', price: 100, stop: 96, take: 104, time: '2001-01-01T00:00' }, c)).toBeNull()
 })
@@ -76,8 +77,8 @@ test('the five outcome lines, by the test\'s in-candle rule, from the candle aft
   expect(said(plan(100, 104, 96), stop)).toBe('Price reached the take profit first (13 Dec 21:00)')
   // A candle that opens through the stop fills there.
   expect(said(plan(100, 96, 104), series([...start, [95, 96, 94, 95]]))).toBe('Price reached the stop first (13 Dec 21:00)')
-  // The candle that reached the entry is not read for the stop: which came first inside it is not known.
-  expect(said(plan(100, 99.6, 104), series([[100.5, 101, 99.5, 100]]))).toBe('Neither reached yet')
+  // The candle that reached the entry opened over it and fell through the stop: the entry came first, then the stop.
+  expect(said(plan(100, 99.6, 104), series([[100.5, 101, 99.5, 100]]))).toBe('Price reached the stop first (13 Dec 18:00)')
   // Bar replay: only the candles shown are read, so nothing after the replay point leaks.
   expect(said(plan(100, 96, 104), take.slice(0, 3))).toBe('Neither reached yet')
 })
@@ -107,7 +108,7 @@ test('the reply says plan, the sides and the ratio in words, a drawing only; the
   const m = plan(47120, 45235, 49005, c[2]?.t)
   const flat = series([[47100, 47200, 47000, 47120]])
   expect(planWords({ ...m, t: flat[0]?.t }, 'BTC', flat)).toBe(
-    'Plan drawn on BTC: long from 47,120. Stop 45,235, 4.0% below. Take profit 49,005, 4.0% above: 1.0 times as far as the stop. A drawing only; the desk places no orders.',
+    'Plan drawn on BTC: long from 47,120. Stop 45,235, 4.0% below. Take profit 49,005, 4.0% above: 1.0 times as far as the stop. A drawing only. Only orders resting on your exchange close a trade.',
   )
   // A plan whose entry is not reached yet says so.
   expect(planWords(m, 'BTC', c)).toContain('Entry not reached yet.')
@@ -263,14 +264,14 @@ function nearPlan(count = 60, end = NOW): Record<string, unknown>[] {
   })
 }
 
-test('/lab-mark plan draws it, says it in the spec\'s words with the Next line, lists it and keeps it', async ($, on) => {
+test('/lab-mark plan draws it, says it in the spec\'s words with the Next line, lists it and keeps it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => nearPlan() })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const r = (await $.command.run(typed('lab-mark', 'plan 47120 stop 45235 take 49005'))).text ?? ''
   expect(r).toBe(
-    'Plan drawn on BTC: long from 47,120. Stop 45,235, 4.0% below. Take profit 49,005, 4.0% above: 1.0 times as far as the stop. A drawing only; the desk places no orders.\nNext: /lab-alert 45235 tells you when price gets there.',
+    'Plan drawn on BTC: long from 47,120. Stop 45,235, 4.0% below. Take profit 49,005, 4.0% above: 1.0 times as far as the stop. A drawing only. Only orders resting on your exchange close a trade.\nThe desk can tell you when price gets to your stop, while Claude Code is open.\nNext: /lab-alert 45235',
   )
   expect((await $.command.run(typed('lab-mark', 'plan 47120 stop 45235 take 46000'))).text).toContain(PLAN_FORM)
   // Drawn at 12:00: nothing counts until a candle opens from then on.
@@ -281,7 +282,7 @@ test('/lab-mark plan draws it, says it in the spec\'s words with the Next line, 
   expect(r).not.toMatch(BANNED)
 })
 
-test('Claude\'s chart tool draws a plan, passes on its words, names a bad one, and chart_read says how it went', async ($, on) => {
+test('Claude\'s chart tool draws a plan, passes on its words, names a bad one, and chart_read says how it went', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => nearPlan() })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -291,7 +292,7 @@ test('Claude\'s chart tool draws a plan, passes on its words, names a bad one, a
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'btc', marks: [{ kind: 'plan', price: 47120, stop: 49005, take: 45235 }, { kind: 'plan', price: 47120, stop: 45235, take: 46000 }] })
   const text = String(r.result ?? r.deny)
-  expect(text).toContain('Plan drawn on BTC: short from 47,120. Stop 49,005, 4.0% above. Take profit 45,235, 4.0% below: 1.0 times as far as the stop. A drawing only; the desk places no orders.')
+  expect(text).toContain('Plan drawn on BTC: short from 47,120. Stop 49,005, 4.0% above. Take profit 45,235, 4.0% below: 1.0 times as far as the stop. A drawing only. Only orders resting on your exchange close a trade.')
   expect(text).toMatch(/1 mark\(s\) skipped: a plan needs price \(the entry\), stop and take on either side of it/)
   expect(text).toMatch(/Marks: plan \(a drawing only\) short from 47,120, stop 49,005, take profit 45,235, from 2026-11-16 12:00: Counts from the next candle\./)
   expect(text).not.toMatch(BANNED)

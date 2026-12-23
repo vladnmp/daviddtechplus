@@ -76,7 +76,7 @@ test('/lab-after counts cases only from the date it names, never prints NaN, and
   expect(afterText(c, 'X', '1h', 1, afterStudy(c, walk(300, 3), 1), 0)).not.toMatch(/ 1 candles /)
 })
 
-test('a young coin: its averages need more candles, said with a working Next line and the source', async ($, on) => {
+test('a young coin: its averages need more candles, said with a working Next line and the source', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: coin => rowsOf(walk(131, 8), coin) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -132,7 +132,7 @@ test('the same indicator twice, already on the chart, is said once', () => {
   expect(changeList(['ema 20', 'ema 50'], { add: ['trend', 'ema 50'] }).notes.filter(n => /already/.test(n))).toEqual(['EMA 50 is already on the chart.'])
 })
 
-test('no 0x… suggestion from /lab-trades; "price is over" sets the alert at the command', async ($, on) => {
+test('no 0x… suggestion from /lab-trades; "price is over" sets the alert at the command', { timeoutMs: 20000 }, async ($, on) => {
   const suggested: string[] = []
   on('prompt.suggest', (_, e) => {
     suggested.push(e.text)

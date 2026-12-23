@@ -417,7 +417,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
     // A plan drawn now starts on the candle it was drawn in, on any interval, as on the desktop: on the newest candle
     // when its own is not held yet, and nothing pulled onto a chart that looks back.
     const newest = input.past ? undefined : input.candles.at(-1)?.t
-    const from = m.at !== undefined ? Math.max(m.t ?? 0, Math.min(m.at - 1, newest ?? m.at - 1)) : (m.t ?? null)
+    const from = m.at !== undefined ? Math.max(m.t ?? 0, Math.min(m.at - 1, newest ?? m.at - 1)) : (m.given ?? m.t ?? null)
     // One that starts after the last candle shown (the chart looks back before it) is off the chart, as on the desktop.
     const end = L.shown[L.shown.length - 1]
     if (from !== null && end && from >= end.t + Math.max(1, stepMs)) continue

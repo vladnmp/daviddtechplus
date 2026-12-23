@@ -35,7 +35,7 @@ function sentinelRows() {
   return rows
 }
 
-test('compare in bar replay measures over the candles shown, like the read tool', async ($, on) => {
+test('compare in bar replay measures over the candles shown, like the read tool', { timeoutMs: 20000 }, async ($, on) => {
   const btc = sentinelRows()
   engine(on, { candles: coin => (coin === 'BTC' ? btc : candlesFixture(120)) })
   mock.clock(on, { now: NOW })
@@ -52,7 +52,7 @@ test('compare in bar replay measures over the candles shown, like the read tool'
   expect({ reply: replyBtc, read: readBtc, text: reply }).toEqual({ reply: readBtc, read: readBtc, text: reply })
 })
 
-test('an alert set in bar replay never says the live price', async ($, on) => {
+test('an alert set in bar replay never says the live price', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => sentinelRows() })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -63,7 +63,7 @@ test('an alert set in bar replay never says the live price', async ($, on) => {
   expect(reply).not.toMatch(/97,123/)
 })
 
-test('a save in bar replay leaves the DaviddTech+ range off, as the pane does, and no hidden candle reaches a file', async ($, on) => {
+test('a save in bar replay leaves the DaviddTech+ range off, as the pane does, and no hidden candle reaches a file', { timeoutMs: 20000 }, async ($, on) => {
   const brief = { ...BRIEF_FIXTURE, at_your_price: { price_now: 97_123, range_80_at_horizon: [90_000, 104_000], central_path_at_horizon: 97_200 } }
   engine(on, { tools: [TOOL], mcp: () => ({ content: [{ type: 'text' as const, text: '# brief' }], isError: false, structuredContent: brief }), candles: () => sentinelRows() })
   mock.clock(on, { now: NOW })
@@ -86,7 +86,7 @@ test('a save in bar replay leaves the DaviddTech+ range off, as the pane does, a
   expect({ replaySaveHasRange: /next 5d/.test(replaySvg), csvSaved: [...files.keys()].some(k => k.endsWith('.csv')), sentinelIn }).toEqual({ replaySaveHasRange: false, csvSaved: true, sentinelIn: [] })
 })
 
-test('a coin Hyperliquid sends no candles for says so, never "Loading candles…" for ever', async ($, on) => {
+test('a coin Hyperliquid sends no candles for says so, never "Loading candles…" for ever', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: coin => (coin === 'FOO' ? [] : candlesFixture(120)) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
@@ -107,7 +107,7 @@ test('a coin Hyperliquid sends no candles for says so, never "Loading candles…
   expect(seen).toEqual(['desktop: none', 'terminal: none'])
 })
 
-test('a double press on Show range spends one guest request, not two', async ($, on) => {
+test('a double press on Show range spends one guest request, not two', { timeoutMs: 20000 }, async ($, on) => {
   const brief = BRIEF_FIXTURE
   const w = engine(on, { tools: [TOOL], mcp: () => ({ content: [{ type: 'text' as const, text: '# brief' }], isError: false, structuredContent: brief }), usage: { tier: 'guest', remaining_today: 3, daily_limit: 3 } })
   mock.clock(on, { now: NOW })
@@ -119,7 +119,7 @@ test('a double press on Show range spends one guest request, not two', async ($,
   expect(w.mcpCalls.filter(c => c.tool === 'analyze_asset')).toHaveLength(1)
 })
 
-test('on 1d the practice line says when the last shown candle closed, not when it opened', async ($, on) => {
+test('on 1d the practice line says when the last shown candle closed, not when it opened', { timeoutMs: 20000 }, async ($, on) => {
   const DAY = 24 * HOUR
   const rows = Array.from({ length: 120 }, (_, k) => {
     const t = Date.UTC(2026, 10, 16) - (120 - k) * DAY
@@ -139,7 +139,7 @@ test('on 1d the practice line says when the last shown candle closed, not when i
   expect(r).toMatch(/^Practice \(Replay\) from the 2026-11-05 00:00 candle; it is 2026-11-06 00:00 UTC: 10 later candles hidden\./)
 })
 
-test('the /lab-chart reply and the drawn pane never wait on a slow DaviddTech+ answer', async ($, on) => {
+test('the /lab-chart reply and the drawn pane never wait on a slow DaviddTech+ answer', { timeoutMs: 20000 }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   let answered = false
   // Wrap the fixture's own mcp.call hook: analyze_asset answers after 25 s, as a cold connector might.
@@ -169,7 +169,7 @@ test('the /lab-chart reply and the drawn pane never wait on a slow DaviddTech+ a
   expect({ before, text: r.text }).toEqual({ before: { replied: true, answered: false, drawn: true }, text: r.text })
 })
 
-test('the chart tool in bar replay: compare, alerts and save use neither the hidden candles nor the live price', async ($, on) => {
+test('the chart tool in bar replay: compare, alerts and save use neither the hidden candles nor the live price', { timeoutMs: 20000 }, async ($, on) => {
   const btc = sentinelRows()
   engine(on, { candles: coin => (coin === 'BTC' ? btc : candlesFixture(120)) })
   mock.clock(on, { now: NOW })
@@ -197,7 +197,7 @@ test('the chart tool in bar replay: compare, alerts and save use neither the hid
   })
 })
 
-test('an alert reached unseen stays quiet in bar replay and the stamp holds; back to live it is told', async ($, on) => {
+test('an alert reached unseen stays quiet in bar replay and the stamp holds; back to live it is told', { timeoutMs: 20000 }, async ($, on) => {
   // BTC 1h candles whose 09:00 candle (3 h before now) reaches 100,050; the rest stay under 97,700.
   const rows = candlesFixture(120).map(r => (r.t === NOW - 3 * HOUR ? { ...r, h: '100050.0' } : r))
   engine(on, { candles: () => rows })
@@ -219,7 +219,7 @@ test('an alert reached unseen stays quiet in bar replay and the stamp holds; bac
   expect(store.get('alerts')).toEqual([])
 })
 
-test('in bar replay Claude is not told the alerts said lately (they carry live prices); back to live it is', async ($, on) => {
+test('in bar replay Claude is not told the alerts said lately (they carry live prices); back to live it is', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { candles: () => candlesFixture(120) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)

@@ -58,6 +58,8 @@ export type SwarmResult = {
   few: number
   /** Earlier tries on this coin and interval, judged with this swarm on the seen part. */
   earlier: number
+  /** What just holding the coin made over the seen part, for scale. */
+  hold: number
   /** Rules left out: their averages take so long to settle that the seen part has too little room (see seenFits). */
   left?: { words: string; needs: number }[]
 }
@@ -65,12 +67,18 @@ export type SwarmResult = {
 /** An earlier try on the same coin and interval, from the ledger: run again so a new search can't forget it. */
 export type Prior = { spec: TestSpec; sawUnseen: boolean; s?: number }
 
-/** "rsi < 30 hold 10; rsi < 25 hold 10" or one rule a line, as separate rules. */
+/**
+ * "rsi < 30 hold 10; rsi < 25 hold 10" or one rule a line, as separate rules. List marks go ("- ", "•", "3. ", "3) ");
+ * a number that starts the rule stays ("2 * atr < high - low"). A dash straight before a word, or a bare or dashed
+ * number ("1 rsi", "1 - rsi"), is a list mark only when every rule has one and the numbers count up from 1.
+ */
 export function splitRules(text: string): string[] {
-  return text
+  const rules = text
     .split(/\s*(?:;|\n)\s*/)
-    .map(x => x.trim().replace(/^[^:]{1,40}:\s*/, '').replace(/^[-*•\d.)\s]+(?=[a-z])/i, ''))
+    .map(x => x.trim().replace(/^[^:]{1,40}:\s*/, '').replace(/^(?:[*•]\s*|-\s+|\d+[.)]+(?!\d)\s*)+/, ''))
     .filter(x => x !== '')
+  const marks = rules.map((x, i) => new RegExp(`^(?:-|${i + 1}\\s*-?\\s*)(?=[a-z])`, 'i').exec(x)?.[0].length ?? 0)
+  return rules.length > 1 && marks.every(n => n > 0) ? rules.map((x, i) => x.slice(marks[i])) : rules
 }
 
 /** Every rule on the same candles; the seen part judged together, the unseen part opened only for those that beat luck. */
@@ -82,7 +90,7 @@ export function runSwarm(given: readonly TestSpec[], candles: readonly Candle[],
   const left = given.filter(s => !seenFits(specWarmup(s), candles.length)).map(s => ({ words: specWords(s), needs: candlesNeeded(specWarmup(s)) }))
   const leftOut = left.length > 0 ? { left } : {}
   if (specs.length === 0)
-    return { rows: [], cut, warm: 0, from: candles[0]?.t ?? 0, cutT: (candles[cut] as Candle | undefined)?.t ?? 0, to: candles.at(-1)?.t ?? 0, p: 1, used: 0, draws: Math.max(99, Math.round(draws)), block: 0, walk: null, unseenP: null, few: 0, earlier: 0, ...leftOut }
+    return { rows: [], cut, warm: 0, from: candles[0]?.t ?? 0, cutT: (candles[cut] as Candle | undefined)?.t ?? 0, to: candles.at(-1)?.t ?? 0, p: 1, used: 0, draws: Math.max(99, Math.round(draws)), block: 0, walk: null, unseenP: null, few: 0, earlier: 0, hold: 0, ...leftOut }
   // Earlier tries join the luck check: on the seen part all of them (each was a look at it), on the unseen part those
   // that saw it. A rule tried again counts once.
   const mine = new Set(specs.map(specKey))
@@ -224,6 +232,7 @@ export function runSwarm(given: readonly TestSpec[], candles: readonly Candle[],
     unseenP,
     few: rows.filter(r => r.seen.n < MIN_SCORED).length,
     earlier: seenPrior.length,
+    hold: partResult([], seenCandles, warm, cut, 'long').hold,
     ...leftOut,
   }
 }
@@ -267,8 +276,7 @@ export function swarmText(x: SwarmResult, coin: string, interval: string, venue:
     if (sa !== sb) return sa ? -1 : 1
     return sa ? b.t - a.t : b.seen.total - a.seen.total
   })
-  const hold = x.rows.find(r => r.spec.side === 'long')?.seen.hold ?? -(x.rows[0]?.seen.hold ?? 0)
-  lines.push(`Best on the seen part (just holding: ${pct(hold, 1)}; by a per-candle score with the market's own drift taken off):`)
+  lines.push(`Best on the seen part (just holding: ${pct(x.hold, 1)}; by a per-candle score with the market's own drift taken off; drops counted at trade closes):`)
   ranked.slice(0, SWARM_SHOWN).forEach((r, k) => lines.push(rowLine(r, k + 1)))
   if (n > SWARM_SHOWN) lines.push(`… and ${n - SWARM_SHOWN} more.`)
   if (x.few > 0) lines.push(`${x.few} of the ${n} had under ${MIN_SCORED} trades on the seen part: in the luck check, never named as beating it.`)
@@ -290,7 +298,7 @@ export function swarmText(x: SwarmResult, coin: string, interval: string, venue:
     else lines.push(`Honest empty: none of the ${n} beat luck${lostAnyway ? ' and made money' : ''} on the seen part. That is the usual answer, and a useful one: ${judged === n ? 'these ideas are' : `the ${judged} with enough trades are`} crossed off${judged === n ? '' : ` (the other ${x.few} had too few to judge)`}, and the unseen part stays sealed for the next ones.`)
   } else {
     const opened = x.rows.filter(r => r.unseen).sort((a, b) => b.t - a.t)
-    lines.push(`Unseen part, opened for the ${opened.length} strongest that beat luck (the part that counts):`)
+    lines.push(`Unseen part, opened for the ${opened.length} strongest that beat luck (the part that counts; drops at trade closes):`)
     for (const r of opened) {
       const u = r.unseen as PartResult
       if (u.n < MIN_CASES) lines.push(`· ${r.words}: ${u.n} trade${u.n === 1 ? '' : 's'}: under ${MIN_CASES}, no numbers.`)

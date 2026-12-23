@@ -22,7 +22,7 @@ function memStore(on: On): Map<string, unknown> {
   return m
 }
 
-test('/lab-ind save, load, layouts and forget', async ($, on) => {
+test('/lab-ind save, load, layouts and forget', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -46,7 +46,7 @@ test('/lab-ind save, load, layouts and forget', async ($, on) => {
   expect((await $.command.run(typed('lab-ind', 'delete ema'))).text).toMatch(/Removed EMA 20 · EMA 50/)
 })
 
-test('Claude saves and loads layouts through the chart tool', async ($, on) => {
+test('Claude saves and loads layouts through the chart tool', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)

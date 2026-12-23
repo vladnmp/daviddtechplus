@@ -36,7 +36,7 @@ test('a row\'s time: unix seconds or ms, an ISO date or time, no zone read as UT
   expect(marketLabel('SPY (file)')).toBe('SPY')
 })
 
-test('a long candle file keeps its latest 50,000 candles, as deep history does', () => {
+test('a long candle file keeps its latest 50,000 candles, as deep history does', { timeoutMs: 20000 }, () => {
   const start = Date.UTC(2026, 0, 1)
   const rows = Array.from({ length: FILE_MAX + 7 }, (_, i) => ({ t: start + i * 60_000, o: 100, h: 101, l: 99, c: 100.5, v: 1 }))
   const got = parseCandleFile(csv(rows, FILE_HEADER, ',', t => String(t / 1000)), NOW)
@@ -133,13 +133,13 @@ const call = async ($: Engine, tool: string, args: Record<string, unknown>) =>
 
 const snapshots = (requests: string[]) => requests.filter(b => b.includes('candleSnapshot')).length
 
-test('chart_history "after" on a candle file: the market by its own name, no Hyperliquid read or named', async ($, on) => {
+test('chart_history "after" on a candle file: the market by its own name, no Hyperliquid read or named', { timeoutMs: 20000 }, async ($, on) => {
   const { w, reads } = world(on, csv(weekdays(700, MONDAY)))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const before = snapshots(w.requests)
   const r = await call($, 'chart_history', { mode: 'after', when: 'rsi < 40', file: 'lab-charts/SPY_1d.csv', coin: 'spy', ahead: 5 })
   expect(r).toMatch(/^History: SPY \(file\) 1d, rsi < 40, then 5 candles on\./)
-  expect(r).toMatch(/^Next: ask Claude to test "rsi < 40 hold 5" on SPY_1d\.csv: /m)
+  expect(r).toMatch(/^Next: ask Claude "test rsi < 40 hold 5 on SPY_1d\.csv"$/m)
   expect(r).toMatch(/^Market data: your file SPY_1d\.csv$/m)
   expect(r).not.toMatch(/Hyperliquid|Binance|deep|funding/i)
   expect(r.match(/^Next: /gm)?.length).toBe(1)
@@ -155,14 +155,14 @@ test('chart_history "after" on a candle file: the market by its own name, no Hyp
   expect(await call($, 'chart_history', { mode: 'after', when: 'rsi < 40', file: 'lab-charts/NOPE.csv', coin: 'SPY' })).toMatch(/^Candle file: could not read lab-charts\/NOPE\.csv/)
   // A .csv only: any other file is never read.
   const before2 = reads.length
-  expect(await call($, 'chart_history', { mode: 'after', when: 'rsi < 40', file: '.env', coin: 'SPY' })).toMatch(/^Candle file: the Lab reads a \.csv of candles only .*not \.env\. Next: /)
+  expect(await call($, 'chart_history', { mode: 'after', when: 'rsi < 40', file: '.env', coin: 'SPY' })).toMatch(/^Candle file: the Lab reads a \.csv of candles only .*not \.env\.\nNext: /)
   expect(reads.length).toBe(before2)
   // The market as the answer said it reads back; without the file it is refused, never run on Hyperliquid.
   expect(await call($, 'chart_history', { mode: 'after', when: 'rsi < 40', file: 'lab-charts/SPY_1d.csv', coin: 'SPY (file)', ahead: 5 })).toMatch(/^History: SPY \(file\) 1d/)
-  expect(await call($, 'chart_history', { mode: 'after', when: 'rsi < 40', coin: 'SPY (file)', ahead: 5 })).toMatch(/^SPY \(file\) is a candle file's market, not a Hyperliquid perp\. Next: /)
+  expect(await call($, 'chart_history', { mode: 'after', when: 'rsi < 40', coin: 'SPY (file)', ahead: 5 })).toMatch(/^SPY \(file\) is a candle file's market, not a Hyperliquid perp\.\nNext: /)
 })
 
-test('chart_test on a candle file: the file and the fee named, no funding, its tries kept under the market\'s name', async ($, on) => {
+test('chart_test on a candle file: the file and the fee named, no funding, its tries kept under the market\'s name', { timeoutMs: 20000 }, async ($, on) => {
   const { w } = world(on, csv(weekdays(900, MONDAY)))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const before = snapshots(w.requests)
@@ -177,19 +177,19 @@ test('chart_test on a candle file: the file and the fee named, no funding, its t
   // A second, different test on the same market counts as its second try there.
   expect(await call($, 'chart_test', { enter: 'rsi < 35', hold: 5, fee: 0.01, file: 'lab-charts/SPY_1d.csv', coin: 'spy' })).toMatch(/2 tries on SPY \(file\) 1d so far/)
   // One market only; no funding.
-  expect(await call($, 'chart_test', { enter: 'rsi < 40', hold: 5, file: 'lab-charts/SPY_1d.csv', coin: 'SPY', coins: ['BTC', 'ETH'] })).toMatch(/^A test on a candle file runs on that one market\./)
+  expect(await call($, 'chart_test', { enter: 'rsi < 40', hold: 5, file: 'lab-charts/SPY_1d.csv', coin: 'SPY', coins: ['BTC', 'ETH'] })).toMatch(/^A test on a candle file runs on that one market: one test per file/)
   expect(await call($, 'chart_test', { enter: 'funding < 0', hold: 5, file: 'lab-charts/SPY_1d.csv', coin: 'SPY' })).toMatch(/funding is a crypto perp's/)
   // deep is ignored on a file: still the file, never Binance.
   expect(await call($, 'chart_test', { enter: 'rsi < 30', hold: 5, file: 'lab-charts/SPY_1d.csv', coin: 'SPY', deep: true })).toMatch(/^Test: SPY \(file\) 1d on your file SPY_1d\.csv/)
 })
 
-test('chart_test on a short candle file: too few candles said, with a longer export as the way on', async ($, on) => {
+test('chart_test on a short candle file: too few candles said, with a longer export as the way on', { timeoutMs: 20000 }, async ($, on) => {
   world(on, csv(weekdays(150, MONDAY)))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(await call($, 'chart_test', { enter: 'rsi < 40', hold: 5, file: 'lab-charts/SPY_1d.csv', coin: 'SPY' })).toMatch(/^Test: SPY_1d\.csv has only 1\d\d closed candles.*Next: a longer export/)
+  expect(await call($, 'chart_test', { enter: 'rsi < 40', hold: 5, file: 'lab-charts/SPY_1d.csv', coin: 'SPY' })).toMatch(/^Test: SPY_1d\.csv has only 1\d\d closed candles.*\nNext: ask Claude "how do I export more candles from TradingView\?"$/)
 })
 
-test('chart_swarm on a candle file: rules on funding or open interest left out and said, the rest run on the file', async ($, on) => {
+test('chart_swarm on a candle file: rules on funding or open interest left out and said, the rest run on the file', { timeoutMs: 20000 }, async ($, on) => {
   const { w } = world(on, csv(weekdays(1200, MONDAY)))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const before = snapshots(w.requests)

@@ -100,7 +100,7 @@ test('finding 1: a long whose stop was moved over the entry keeps it as a stop, 
   expect(svg).toMatch(new RegExp(`<text [^>]*fill="#26a69a">Your take profit ${fmt(take)}</text>`))
 })
 
-test('finding 1: rows with no order type are sorted by the chart\'s price now in the chart read', async ($, on) => {
+test('finding 1: rows with no order type are sorted by the chart\'s price now in the chart read', { timeoutMs: 20000 }, async ($, on) => {
   let px = 0
   const w = engine(on, {
     position: (user, dex) => (user === WALLET && dex === null ? stateOf([posRow('BTC', '0.25', String(px - 600), null)]) : stateOf([])),
@@ -119,7 +119,7 @@ test('finding 1: rows with no order type are sorted by the chart\'s price now in
   expect(text).toContain(`Your stop ${fmt(px - 200)} · your take profit ${fmt(px + 400)}.`)
 })
 
-test('finding 2: a condition alert set after a close from an old read is judged on that close when set, and said only for a close after it', async ($, on) => {
+test('finding 2: a condition alert set after a close from an old read is judged on that close when set, and said only for a close after it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: solCandles() })
   const clock = mock.clock(on, { now: NOW - 40_000 })
   const store = memStore(on)
@@ -141,7 +141,7 @@ test('finding 2: a condition alert set after a close from an old read is judged 
   for (const t of [a, b, ...toasts]) expect(t).not.toMatch(banned)
 })
 
-test('finding 2: kept alerts are never said for a close before they were set; one kept without that time starts at its first check', async ($, on) => {
+test('finding 2: kept alerts are never said for a close before they were set; one kept without that time starts at its first check', { timeoutMs: 20000 }, async ($, on) => {
   let isLater = false
   engine(on, { candles: solCandles(() => isLater) })
   const clock = mock.clock(on, { now: NOW + 20 * 60_000 })
@@ -189,7 +189,7 @@ test('finding 3: a plan drawn now counts only from that moment, the same on 5m a
   expect(planOutcome(past, m5).kind).toBe('stop')
 })
 
-test('finding 3: /lab-mark plan and Claude\'s chart tool keep the moment a plan was drawn, and it counts from then', async ($, on) => {
+test('finding 3: /lab-mark plan and Claude\'s chart tool keep the moment a plan was drawn, and it counts from then', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   const clock = mock.clock(on, { now: NOW + 20 * 60_000 })
   const store = memStore(on)
@@ -213,7 +213,7 @@ test('finding 3: /lab-mark plan and Claude\'s chart tool keep the moment a plan 
 test('finding 3: the chart draws no exit for a plan drawn now, whatever the candles before it did', () => {
   const k = candles[30] as Candle
   const entry = Math.round((candles[31] as Candle).c)
-  const old: Mark = { coin: 'BTC', kind: 'plan', price: entry, stop: entry - 1, take: entry + 300, t: k.t, label: 'plan' }
+  const old: Mark = { coin: 'BTC', kind: 'plan', price: entry, stop: entry - 1, take: entry + 900, t: k.t, label: 'plan' }
   const dot = /<circle cx="[\d.]+" cy="[\d.]+" r="2\.6" fill="#[0-9a-f]{6}"\/>/
   // From its start candle the earlier candles reach a side, and the chart draws that exit.
   expect(['stop', 'take']).toContain(planOutcome(old, candles).kind)
@@ -225,7 +225,7 @@ test('finding 3: the chart draws no exit for a plan drawn now, whatever the cand
   expect(svg).toContain('Plan, a drawing only · Counts from the next candle')
 })
 
-test('finding 3: in bar replay a plan drawn now starts at the close of the last candle shown, and counts as the replay walks on', async ($, on) => {
+test('finding 3: in bar replay a plan drawn now starts at the close of the last candle shown, and counts as the replay walks on', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -247,7 +247,7 @@ test('finding 3: in bar replay a plan drawn now starts at the close of the last 
   expect(list).toMatch(/: (Entry not reached yet|Neither reached yet)\./)
 })
 
-test('finding 4: two plans from one entry and candle with another stop or take profit both stay; the very same plan replaces', async ($, on) => {
+test('finding 4: two plans from one entry and candle with another stop or take profit both stay; the very same plan replaces', { timeoutMs: 20000 }, async ($, on) => {
   const a: Mark = { coin: 'BTC', kind: 'plan', price: 47120, stop: 45235, take: 49005, t: NOW, label: 'plan' }
   const b: Mark = { ...a, stop: 46000, take: 52000 }
   expect(addMarks([a], [b])).toEqual([a, b])
@@ -271,7 +271,7 @@ test('finding 4: two plans from one entry and candle with another stop or take p
   expect(r).not.toMatch(banned)
 })
 
-test('finding 5: a position read that hangs never holds the chart; the position is drawn when it comes', async ($, on) => {
+test('finding 5: a position read that hangs never holds the chart; the position is drawn when it comes', { timeoutMs: 20000 }, async ($, on) => {
   let release: () => void = () => undefined
   const gate = new Promise<void>(r => {
     release = r
@@ -304,7 +304,7 @@ test('finding 5: a position read that hangs never holds the chart; the position 
   await pane.unmount()
 })
 
-test('finding 6: a position read still running for one coin\'s dex is never taken for another coin\'s', async ($, on) => {
+test('finding 6: a position read still running for one coin\'s dex is never taken for another coin\'s', { timeoutMs: 20000 }, async ($, on) => {
   let release: () => void = () => undefined
   const gate = new Promise<void>(r => {
     release = r

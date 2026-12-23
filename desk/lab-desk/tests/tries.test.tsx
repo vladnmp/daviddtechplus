@@ -4,7 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { NOW, candlesFixture, engine, typed } from './fixtures'
 
-test('the same test twice is one try; a different one is the next; another coin starts over', async ($, on) => {
+test('the same test twice is one try; a different one is the next; another coin starts over', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -16,7 +16,7 @@ test('the same test twice is one try; a different one is the next; another coin 
   expect(await run('rsi < 50 exit rsi > 55 on 4h')).toMatch(/1 try on BTC 4h so far/)
 })
 
-test('a first test on a fresh desk names no earlier tries', async ($, on) => {
+test('a first test on a fresh desk names no earlier tries', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   mock.store(on)

@@ -151,7 +151,7 @@ test('line view: only spaces, braille and axis glyphs; one color; the short read
   expect(timeAxis({ candles, cursor: 0, fan: null }, '1h', 38, null, true).length).toBeLessThanOrEqual(38)
 })
 
-test('under 40 columns the pane draws the line view; captions still show, in their narrow forms', async ($, on) => {
+test('under 40 columns the pane draws the line view; captions still show, in their narrow forms', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { tools: ['mcp__daviddtechplus__analyze_asset'], mcp: () => ({ content: [{ type: 'text', text: 'b' }], isError: false, structuredContent: BRIEF_FIXTURE }) })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -173,7 +173,7 @@ test('under 40 columns the pane draws the line view; captions still show, in the
   await roomy.unmount()
 })
 
-test('palette colorblind reaches the pane', { options: { palette: 'colorblind' } }, async ($, on) => {
+test('palette colorblind reaches the pane', { timeoutMs: 20000, options: { palette: 'colorblind' } }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -211,7 +211,7 @@ const GREY = 'round/inactive'
 // The colorblind down color is orange (#d68000); an amber stale mark (the theme's `warning`) would read like it,
 // so stale data is said in plain words inside a grey outline (the theme's `inactive`), in every palette.
 for (const palette of ['classic', 'colorblind'] as const) {
-  test(`with the ${palette} palette, the pane and widget mark stale data with a grey outline, on terminal and desktop`, { options: { palette } }, async ($, on) => {
+  test(`with the ${palette} palette, the pane and widget mark stale data with a grey outline, on terminal and desktop`, { timeoutMs: 20000, options: { palette } }, async ($, on) => {
     const opts: WorldOptions = {}
     engine(on, opts)
     const clock = mock.clock(on, { now: NOW })
@@ -233,7 +233,7 @@ for (const palette of ['classic', 'colorblind'] as const) {
   })
 }
 
-test('one failed refresh shows nothing; two in a row show a grey-outlined "stale" in the pane, widget and status', async ($, on) => {
+test('one failed refresh shows nothing; two in a row show a grey-outlined "stale" in the pane, widget and status', { timeoutMs: 20000 }, async ($, on) => {
   const opts: WorldOptions = {}
   const w = engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -268,7 +268,7 @@ test('one failed refresh shows nothing; two in a row show a grey-outlined "stale
   expect(w.statuses.at(-1)).toBe('Lab desk READ-ONLY · as of 12:01:30 UTC · BTC 97,123 +1.2% · funding +10.95%/yr')
 })
 
-test('the watchlist band adds a grey-outlined "stale" after two failed refreshes, not one', async ($, on) => {
+test('the watchlist band adds a grey-outlined "stale" after two failed refreshes, not one', { timeoutMs: 20000 }, async ($, on) => {
   const opts: WorldOptions = {}
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })

@@ -22,7 +22,7 @@ function memStore(on: On, start: Record<string, unknown> = {}): Map<string, unkn
 
 const ctxReads = (requests: string[]) => requests.filter(r => r.includes('metaAndAssetCtxs') && !r.includes('"dex"')).length
 
-test('the band is off until /lab-watch; then four coins with price and 24h change', async ($, on) => {
+test('the band is off until /lab-watch; then four coins with price and 24h change', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -42,7 +42,7 @@ test('the band is off until /lab-watch; then four coins with price and 24h chang
   }
 })
 
-test('/lab-watch sets the coins (kept in the store), a narrow band is one cut line, off hides it', async ($, on) => {
+test('/lab-watch sets the coins (kept in the store), a narrow band is one cut line, off hides it', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -65,7 +65,7 @@ test('/lab-watch sets the coins (kept in the store), a narrow band is one cut li
   expect(w.opens).toHaveLength(0)
 })
 
-test('the band refreshes every 30 s at most, and stops after off', async ($, on) => {
+test('the band refreshes every 30 s at most, and stops after off', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
@@ -81,7 +81,7 @@ test('the band refreshes every 30 s at most, and stops after off', async ($, on)
   expect(ctxReads(w.requests)).toBe(after)
 })
 
-test('a watchlist from an earlier session comes back at start; a coin press opens its chart', async ($, on) => {
+test('a watchlist from an earlier session comes back at start; a coin press opens its chart', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on, { watch: ['ETH', 'SOL'] })

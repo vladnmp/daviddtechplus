@@ -98,7 +98,7 @@ test('alerts taken or skipped: a trip its way within 3 of its candles', () => {
   expect(h[0]?.lagMs).toBe(30 * 60_000)
   const text = habitsText(h, () => 0.01)
   expect(text).toMatch(/^Of 3 long or short alerts on coins you trade, you took 1 and skipped 2/)
-  expect(text).toMatch(/under 10 each: no numbers yet/)
+  expect(text).toMatch(/1 taken and 2 skipped graded so far; each side needs 10, so no numbers yet\./)
   expect(habitsText([], () => null)).toMatch(/^No long or short/)
 })
 

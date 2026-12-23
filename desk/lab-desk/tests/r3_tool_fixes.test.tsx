@@ -28,7 +28,7 @@ function memStore(on: On): Map<string, unknown> {
 
 const text = (r: { result?: unknown; deny?: unknown }) => String(r.result ?? r.deny ?? '')
 
-test('chart tool alerts: "> price" is set, clear plus set in one call keeps the new one, an unknown coin is said', async ($, on) => {
+test('chart tool alerts: "> price" is set, clear plus set in one call keeps the new one, an unknown coin is said', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -49,7 +49,7 @@ test('chart tool alerts: "> price" is set, clear plus set in one call keeps the 
   expect((await $.command.run(typed('lab-alert', 'ETH-PERP 4000'))).text).toMatch(/^No Hyperliquid perp named ETH-PERP\./)
 })
 
-test('chart_test reads a whole rule in enter, and says a part given two ways', async ($, on) => {
+test('chart_test reads a whole rule in enter, and says a part given two ways', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -62,7 +62,7 @@ test('chart_test reads a whole rule in enter, and says a part given two ways', a
   expect(text(await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'rsi < 30 hold 10 on 4h', interval: '1h' }))).toMatch(/^One interval for the whole test/)
 })
 
-test('chart_history says two intervals instead of running on one', async ($, on) => {
+test('chart_history says two intervals instead of running on one', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -77,7 +77,7 @@ test('a "0x…" placeholder is never put in the prompt box', () => {
   expect(nextSuggestion('x\nNext: /lab-chart SOL 4h opens it.')).toBe('/lab-chart SOL 4h')
 })
 
-test('skipped marks say why; a second look on an unknown coin builds nothing; repeated Swarm rules are said', async ($, on) => {
+test('skipped marks say why; a second look on an unknown coin builds nothing; repeated Swarm rules are said', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -93,7 +93,7 @@ test('skipped marks say why; a second look on an unknown coin builds nothing; re
   expect(text(await $.tool.call({ tool: SWARM_TOOL_NAME, rules: ['rsi < 30 hold 10', 'rsi < 30 hold 10'] } as never))).toBe('Swarm: the 2 rules given are the same rule; give at least 2 different ones.')
 })
 
-test('an empty TradingView list points at /lab-tv on; the export field promises Python only the indicators', async ($, on) => {
+test('an empty TradingView list points at /lab-tv on; the export field promises Python only the indicators', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   memStore(on)

@@ -165,11 +165,11 @@ function realWords(d: DropRange): string {
 
 /**
  * The one line said after the unseen part of a test: "In another order these trades could have dropped 8% to 19% at
- * the deepest. Longest losing run 6 trades; profit factor 1.3."
+ * the deepest, counted at trade closes. Longest losing run 6 trades; profit factor 1.3."
  */
 export function dropLine(d: DropRange): string {
   if (d.factor === null) return 'None of these trades lost money, so no order of them has a drop.'
-  return `In another order these trades could have dropped ${rangeText(d)} at the deepest${realWords(d)}. Longest losing run ${d.run} trade${d.run === 1 ? '' : 's'}; profit factor ${factorText(d.factor)}.`
+  return `In another order these trades could have dropped ${rangeText(d)} at the deepest, counted at trade closes${realWords(d)}. Longest losing run ${d.run} trade${d.run === 1 ? '' : 's'}; profit factor ${factorText(d.factor)}.`
 }
 
 /** The small line under the test picture's "Deepest drop": "−8% to −19% if reshuffled" (a real minus, as the picture writes it). */

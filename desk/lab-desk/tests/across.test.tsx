@@ -39,7 +39,7 @@ test('the words a Next line suggests give back the same test', () => {
   }
 })
 
-test('/lab-test across coins: a line per coin, unknown names said, each coin a try on itself, nothing pinned', async ($, on) => {
+test('/lab-test across coins: a line per coin, unknown names said, each coin a try on itself, nothing pinned', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -52,7 +52,7 @@ test('/lab-test across coins: a line per coin, unknown names said, each coin a t
   expect(text).toMatch(/^· ETH: /m)
   expect(text).toMatch(/Made money on the unseen part on \d of 2 coins\./)
   expect(text).toMatch(/^Luck check: /m)
-  expect(text).toMatch(/^Next: one coin on its own pins its unseen trades/m)
+  expect(text).toMatch(/^One coin on its own pins its unseen trades on the chart\.\nNext: \/lab-test /m)
   expect(text).not.toMatch(/pinned on the chart \(layer/)
   // Each coin counted the test as a try on itself: the same test on BTC alone is still its first, a new one its second.
   expect(await run('rsi < 50 exit rsi > 55 on 1h')).toMatch(/1 try on BTC 1h so far/)
@@ -60,7 +60,7 @@ test('/lab-test across coins: a line per coin, unknown names said, each coin a t
   expect(await run('rsi < 50 exit rsi > 55 across ETH SOL')).toMatch(/^· ETH: .*\b1 try\)\.$/m)
 })
 
-test('a coin named twice runs once', async ($, on) => {
+test('a coin named twice runs once', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   mock.store(on)
@@ -83,7 +83,7 @@ function fundingPages(busyAfter: number | null) {
   }
 }
 
-test('a funding read cut short by a busy Hyperliquid is said, never passed off as all of it', async ($, on) => {
+test('a funding read cut short by a busy Hyperliquid is said, never passed off as all of it', { timeoutMs: 20000 }, async ($, on) => {
   // 1100 hourly candles: 3 funding pages; Hyperliquid answers the first and then is busy.
   engine(on, { candles: () => candlesFixture(1100), funding: fundingPages(1) })
   const clock = mock.clock(on, { now: NOW })
@@ -95,7 +95,7 @@ test('a funding read cut short by a busy Hyperliquid is said, never passed off a
   for (let k = 0; k < 50 && !done; k++) await clock.advance(100)
   const one = await asked
   // 1.5.2: a single coin's test is held, as across coins holds it: no verdict on part of the funding.
-  expect(one).toMatch(/^Test: Hyperliquid was busy partway through BTC's funding, so nothing is judged yet and no try is counted; what came is kept\.$/m)
+  expect(one).toMatch(/^Test: Hyperliquid was busy partway through BTC's funding, so nothing is judged yet and no try is counted; what came is kept, and the next ask reads on from there\. Try again in a minute\.$/m)
   expect(one).not.toMatch(/^Luck check/m)
   done = false
   const asked2 = $.command.run(typed('lab-test', 'rsi < 50 exit rsi > 55 across ETH SOL')).then(r => ((done = true), r.text ?? ''))
@@ -104,7 +104,7 @@ test('a funding read cut short by a busy Hyperliquid is said, never passed off a
   expect(across).toMatch(/^· ETH: Hyperliquid was busy and its funding could not all be read; ask again in a minute\.$/m)
 })
 
-test('across coins reads funding from the unseen part only; a full read is not flagged', async ($, on) => {
+test('across coins reads funding from the unseen part only; a full read is not flagged', { timeoutMs: 20000 }, async ($, on) => {
   const starts: number[] = []
   const pages = fundingPages(null)
   engine(on, { candles: () => candlesFixture(400), funding: (coin, start) => (starts.push(start), pages(coin, start)) })

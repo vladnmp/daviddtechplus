@@ -46,8 +46,10 @@ test('none in view line and jump', { timeoutMs: 120_000 }, async ($, on) => {
   expect(swarmLines.length).toBe(1)
   expect(swarmLines[0]).toMatch(/^None of the strongest rule's \d+ unseen trades are on the live chart: the newest one is from \d+ \w{3}, \d\d:\d\d UTC\. The chart now shows that one\. Press Now for the live chart\.$/)
   expect(tradesSaid({ on: 0, total: 41, who: "the strongest rule's", newest: D, where: 'desktop', jumped: true, replaced: 'list', name: 'BTC', run: 'Swarm run' })).toBe(
-    "None of the strongest rule's 41 unseen trades are on the live chart: the newest one is from 3 Nov, 14:00 UTC. The chart now shows that one. Press Now for the live chart. This replaces the trades of your last Swarm run on BTC; its picture and list stay in lab-charts/.",
+    "None of the strongest rule's 41 unseen trades are on the live chart: the newest one is from 3 Nov, 14:00 UTC. The chart now shows that one. Press Now for the live chart. This replaces the trades of your last Swarm run on BTC; its list stays in lab-charts/.",
   )
+  // A Swarm writes no picture: with no list of its own either (a layer kept by 1.5.4), no file is spoken of.
+  expect(tradesSaid({ on: 12, total: 41, who: "the strongest rule's", oldest: D, where: 'none', replaced: 'layer', name: 'BTC', run: 'Swarm run' })).toMatch(/, back to 3 Nov\. This replaces the trades of your last Swarm run on BTC\.$/)
 })
 
 test('some in view line replaces the old one (one line only)', { timeoutMs: 120_000 }, async ($, on) => {

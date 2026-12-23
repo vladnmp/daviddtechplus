@@ -210,15 +210,18 @@ export function rangeCaption(lo: string, hi: string, steps: number, unit: string
   return [first, seconds.find(t => t.length <= columns) ?? '1 in 10 above, 1 in 10 below']
 }
 
-/** The dim legend under a one-line caption: the darker shade, the middle and where the range starts, as much as fits. */
-export function legendLine(fan: Fan, lastPrice: number, fmt: (p: number) => string, columns: number): string {
+/**
+ * The dim legend under a one-line caption: the darker shade, the middle and where the range starts, as much as fits.
+ * `askedAt`: when it was asked ("14:05 UTC"), given once the price it starts at is no longer the live one.
+ */
+export function legendLine(fan: Fan, lastPrice: number, fmt: (p: number) => string, columns: number, askedAt = ''): string {
   const end = fanAt(fan, lastPrice, 1)
   const anchor = fanAnchor(fan, lastPrice)
   const ref = fan.referencePrice
   const isLive = fan.livePrice != null && fan.livePrice > 0
   const isFromLatest = !isLive && (ref === null || (anchor !== ref && anchor !== ref * 1000))
   const from = dayLabel(fan.asOf)
-  const start = isLive ? ` · at the live price ${fmt(anchor)}` : isFromLatest ? ' · from the latest price' : from ? ` · from the ${from} close` : ''
+  const start = isLive ? (askedAt ? ` · at ${fmt(anchor)}, asked ${askedAt}` : ` · at the live price ${fmt(anchor)}`) : isFromLatest ? ' · from the latest price' : from ? ` · from the ${from} close` : ''
   const range50 = `50% range ${fmt(end.p25)} to ${fmt(end.p75)}`
   const middle = ` · middle ${fmt(fan.middle ?? end.p50)}`
   const forms = [`Darker shade: ${range50}${middle}${start}`, `Darker shade: ${range50}${middle}`, `${range50}${middle}`]
@@ -232,11 +235,11 @@ export type FanCaption = { lineA: string; lineB: string; isLegend: boolean }
  * here from the forecast's percents and the chart's own price, so a
  * DaviddTech+ that shows only percents changes nothing.
  */
-export function fanCaption(fan: Fan, lastPrice: number, fmt: (p: number) => string, columns: number): FanCaption {
+export function fanCaption(fan: Fan, lastPrice: number, fmt: (p: number) => string, columns: number, askedAt = ''): FanCaption {
   const end = fanAt(fan, lastPrice, 1)
   const [lo, hi] = fan.range80 ?? [end.p10, end.p90]
   const lines = rangeCaption(fmt(lo), fmt(hi), fan.steps, fan.unit, columns)
   const [a = '', b] = lines
   if (b !== undefined) return { lineA: a, lineB: b, isLegend: false }
-  return { lineA: a, lineB: legendLine(fan, lastPrice, fmt, columns), isLegend: true }
+  return { lineA: a, lineB: legendLine(fan, lastPrice, fmt, columns, askedAt), isLegend: true }
 }

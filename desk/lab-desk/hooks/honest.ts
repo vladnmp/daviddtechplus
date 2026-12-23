@@ -5,7 +5,7 @@
 
 import type { Candle } from '../types'
 import { MIN_CASES, conditionSeries, conditionWarmup, parseCondition, pct, day } from './history'
-import { evalFormula, parseFormula } from './formula'
+import { SERIES, evalFormula, parseFormula, printFormula } from './formula'
 import type { Node } from './formula'
 import type { Condition } from './history'
 import { LOW_POWER, MIN_SCORED, SPA_ALPHA, SPA_DRAWS, barReturns, blockLength, spaTest } from './spa'
@@ -91,6 +91,25 @@ export function intervalClash(spec: TestSpec, ...asked: unknown[]): string | nul
   const said = asked.map(a => (typeof a === 'string' && a.trim() !== '' ? a.trim().toLowerCase() : null))
   const all = [...new Set([...said, spec.enter.interval, spec.exit?.interval ?? null].filter((x): x is string => x !== null))]
   return all.length > 1 ? `One interval for the whole test, said once at the end, e.g. rsi < 30 exit rsi > 50 on 4h (this one says ${all.join(' and ')}).` : null
+}
+
+/**
+ * A part no candle can make true, and the form that works: a price past the highest or lowest of candles that include
+ * its own ("close > ta.highest(high, 20)"). Checked where a new test comes in, as intervalClash is; null when all can be.
+ */
+export function neverTrue(spec: TestSpec): { why: string; works: string } | null {
+  for (const p of [...spec.enter.parts, ...(spec.exit?.parts ?? [])]) {
+    const isOver = p.op === '>' || p.op === 'crosses above'
+    if (!isOver && p.op !== '<' && p.op !== 'crosses below') continue
+    const [over, under] = isOver ? [p.left, p.right] : [p.right, p.left]
+    for (const [own, edge, fn, end, op] of [[over, under, 'ta.highest', 'high', '>='], [under, over, 'ta.lowest', 'low', '<=']] as const) {
+      if (edge.t !== 'call' || edge.fn !== fn) continue
+      const [src, len] = edge.args.map(a => printFormula(a))
+      const isPrice = own.t === 'var' && own.name !== 'volume' && (SERIES as readonly string[]).includes(own.name)
+      if (printFormula(own) === src || (isPrice && src === end)) return { why: `${p.text} can never be true, as the last ${len} candles include this one`, works: `${src} ${op} ${printFormula(edge)}` }
+    }
+  }
+  return null
 }
 
 /** Whether a fee was given at all: a number, or words with a number in them. null, '' or nothing is "not given" (never 0%). */
@@ -219,6 +238,11 @@ export function runningTotal(eq: number, ret: number): number {
   return Math.max(0, eq * (1 + ret))
 }
 
+/** Holding the coin while its price moved by `move`, or one short over it: a short can lose no more than all of it (see runningTotal). */
+export function holdMade(move: number, side: 'long' | 'short'): number {
+  return side === 'long' ? move : Math.max(-1, -move)
+}
+
 export function partResult(trades: readonly Trade[], candles: readonly Candle[], from: number, to: number, side: 'long' | 'short'): PartResult {
   const rets = trades.map(t => t.ret)
   const n = rets.length
@@ -234,7 +258,7 @@ export function partResult(trades: readonly Trade[], candles: readonly Candle[],
   }
   const a = candles[from]
   const b = candles[Math.min(to, candles.length) - 1]
-  const hold = a && b ? (side === 'long' ? 1 : -1) * (b.c / a.c - 1) : 0
+  const hold = a && b ? holdMade(b.c / a.c - 1, side) : 0
   return { trades: [...trades], n, winShare: n ? rets.filter(r => r > 0).length / n : 0, avg, total: eq - 1, maxDrawdown: dd, hold, tStat: sd > 0 ? avg / (sd / Math.sqrt(n)) : 0 }
 }
 
@@ -652,11 +676,12 @@ export function stopWords(s: { stop?: number; take?: number }): string {
 export const chanceText = (c: number) => (c < 0.001 ? 'under 0.1%' : c < 0.01 ? `about ${(c * 100).toFixed(1)}%` : c > SPA_ALPHA && Math.round(c * 100) <= SPA_ALPHA * 100 ? `just over ${SPA_ALPHA * 100}%` : `about ${Math.round(c * 100)}%`)
 
 
-function partLine(name: string, r: PartResult, side: 'long' | 'short'): string {
+function partLine(name: string, r: PartResult, side: 'long' | 'short', isSeen = false): string {
   if (r.n === 0) return `${name}: no trades.`
-  const open = r.trades.some(t => t.open) ? ' (the last still open, valued at the latest close)' : ''
+  // The seen part ends before now: a trade still running there is cut, not open.
+  const open = r.trades.some(t => t.open) ? (isSeen ? ' (the last one cut where the seen part ends, valued there)' : ' (the last still open, valued at the latest close)') : ''
   if (r.n < MIN_CASES) return `${name}: ${r.n} trade${r.n === 1 ? '' : 's'}${open}: under ${MIN_CASES}, no numbers (${side === 'long' ? 'just holding' : 'just staying short'}: ${pct(r.hold, 1)}).`
-  return `${name}: ${r.n} trade${r.n === 1 ? '' : 's'}${open}, ${share(r.winShare)} won, average ${pct(r.avg)} a trade, all together ${pct(r.total, 1)}, deepest drop ${pct(r.maxDrawdown, 1)} (${side === 'long' ? 'just holding' : 'just staying short'}: ${pct(r.hold, 1)}).`
+  return `${name}: ${r.n} trade${r.n === 1 ? '' : 's'}${open}, ${share(r.winShare)} won, average ${pct(r.avg)} a trade, all together ${pct(r.total, 1)}, deepest drop ${pct(r.maxDrawdown, 1)}, counted at trade closes (${side === 'long' ? 'just holding' : 'just staying short'}: ${pct(r.hold, 1)}).`
 }
 
 /** The plain luck line, from the unseen part only. */
@@ -695,7 +720,7 @@ export function testText(r: TestResult, coin: string, interval: string, onChart:
   const lines = [
     `Test: ${coin} ${interval} on ${r.venue}, ${s.side}, enter when ${s.enter.said}, ${exitText}. Fee ${(s.fee * 100).toFixed(3)}% a side${r.fundingFrom === null ? (r.isFundingShort ? `, funding not read (${r.venue} was busy; ask again in a minute)` : ', funding not counted (no history)') : `, funding from ${day(r.fundingFrom).slice(0, 10)} on${r.isFundingShort ? ` (${r.venue} was busy, so the latest hours count none; ask again in a minute for all of it)` : ''}`}. ${day(r.from)} to ${day(r.to)} UTC; unseen part from ${day(r.cutT)} on.`,
     partLine('Unseen (last 30%, the part that counts)', r.unseen, s.side),
-    partLine('Seen (first 70%)', r.seen, s.side),
+    partLine('Seen (first 70%)', r.seen, s.side, true),
   ]
   if (r.unseen.n > 0) {
     const fees = r.unseen.trades.length * 2 * s.fee
@@ -754,7 +779,7 @@ export function acrossText(rows: readonly CoinRow[], interval: string): string {
   const first = ok[0]?.r.spec
   const lines: string[] = []
   if (first) {
-    const exitText = [first.exit ? `exit when ${first.exit.said}` : '', first.hold !== null ? `${first.exit ? 'or ' : 'exit '}after ${first.hold} candle${first.hold === 1 ? '' : 's'}` : ''].filter(x => x).join(' ')
+    const exitText = [first.exit ? `exit when ${first.exit.said}` : '', first.hold !== null ? `${first.exit ? 'or ' : 'exit '}after ${first.hold} candle${first.hold === 1 ? '' : 's'}` : ''].filter(x => x).join(' ') + stopWords(first).replace(' take profit', ', take profit').replace(/^ stop/, ', stop').replace(/^ take/, ', take')
     lines.push(`Test across ${rows.length} coins on ${interval}: ${first.side}, enter when ${first.enter.said}, ${exitText}. Fee ${(first.fee * 100).toFixed(3)}% a side and each coin's real funding. Only each coin's unseen last 30% is shown; every coin counts as a try on that coin.`)
   }
   let passed = 0

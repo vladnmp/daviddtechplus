@@ -137,6 +137,12 @@ export type World = {
   fills: string[]
   /** Whether the pane is open, as `$.ui.panes()` answers. */
   isOpen: boolean
+  /**
+   * Every request by kind, each with the time it came (WorldOptions.now): a POST under its info type ("l2Book",
+   * "metaAndAssetCtxs" for both dexes; the dex is in `requests`), a GET of the TradingView feed under "feed", any other
+   * GET under "GET".
+   */
+  tally: Record<string, number[]>
   /** A coin's mark price as metaAndAssetCtxs answers now. */
   price: (coin: string) => number
   /** Moves a coin's mark and mid price for the next metaAndAssetCtxs read. */
@@ -162,8 +168,19 @@ export type WorldOptions = {
   feed?: (url: string) => { status: number; body: unknown } | undefined
   /** What a plain GET of another site answers (Binance, Bybit, Deribit, FRED), or undefined for 404. */
   get?: (url: string) => { status: number; text: string } | undefined
-  /** The fills userFillsByTime answers for a wallet and window; [] when absent. */
-  fills?: (user: string, startTime: number, endTime: number) => Record<string, unknown>[]
+  /** The fills userFillsByTime answers for a wallet and window; `aggregate` is the request's aggregateByTime (Hyperliquid's default: false); [] when absent. */
+  fills?: (user: string, startTime: number, endTime: number, aggregate: boolean) => Record<string, unknown>[]
+  /**
+   * What l2Book answers for a coin (xyz:GOLD for Gold), sent as JSON with status 200 (bookFixture() gives the shape);
+   * Hyperliquid answers null for a coin it has no book for. '[]' when absent.
+   */
+  book?: (coin: string) => unknown
+  /** A failing status l2Book answers for a coin (429: busy), or undefined to answer the book. */
+  bookStatus?: (coin: string) => number | undefined
+  /** What orderStatus answers for a wallet and order id, or null for 503; '[]' when absent. Hyperliquid answers {"status":"unknownOid"} for an id it does not know. */
+  orderStatus?: (user: string, oid: number | string) => unknown
+  /** The time each request is tallied at in `tally`, e.g. () => clock.now() of a mock.clock; absent, every time is NaN (the counts stay right). */
+  now?: () => number
   /** What one MCP tool answers, ahead of `mcp`; null passes on to `mcp`. */
   mcpTool?: (server: string, tool: string, args: Record<string, unknown>) => { content: { type: 'text'; text: string }[]; isError: boolean; structuredContent?: unknown } | null
   /** The reason the pane cannot open here; absent, every pane opens. */
@@ -180,6 +197,61 @@ export type WorldOptions = {
   position?: (user: string, dex: string | null) => unknown
   /** What frontendOpenOrders answers for a wallet on a dex, or null for 503; '[]' when absent. */
   orders?: (user: string, dex: string | null) => unknown
+}
+
+/** The info type of a request body ("candleSnapshot"), or "?" when it is not JSON with a type. */
+function typeOf(body: string): string {
+  try {
+    const t = (JSON.parse(body) as { type?: unknown } | null)?.type
+    return typeof t === 'string' ? t : '?'
+  } catch {
+    return '?'
+  }
+}
+
+/** l2Book in Hyperliquid's shape (samples/l2Book_BTC.json): `levels` bids under `mid` and as many asks over it, `step` apart, `size` each; px and sz as strings. */
+export function bookFixture(coin: string, mid: number, step = 1, size = 2, levels = 20, time = NOW) {
+  const num = (x: number) => x.toFixed(6).replace(/\.?0+$/, '')
+  const row = (px: number) => ({ px: num(px), sz: num(size), n: 3 })
+  return { coin, time, levels: [Array.from({ length: levels }, (_, i) => row(mid - step * (i + 1))), Array.from({ length: levels }, (_, i) => row(mid + step * (i + 1)))] }
+}
+
+/** What everyFake hands back: the periods asked and refused so far, and `allow(n)` to let n more through. */
+export type EveryFake = { asked: () => number; refused: () => number; allow: (n: number) => void }
+
+/**
+ * The engine's own way of ending an interval (index.d.ts, clock.every: "a refused period ends the interval"): every
+ * `clock.every` of `ms` gets `fires` periods, then its next period is refused, so the timer goes quiet while the
+ * plugin's handle stays set. `fires` 0: the first period is refused at once. `allow(n)` lets n more periods through,
+ * e.g. for a timer the plugin starts again.
+ *
+ * Register it before mock.clock: a hook added after mock.clock never hears the period. It hooks with a `{ ms }`
+ * matcher (a test's `on` takes one plain clock.every hook: mock.clock's), so one fake per period; fakes of different
+ * periods live side by side. The count is shared by every timer of that period: the alert check, the watchlist band
+ * and a 15m or 1h chart's refresh are all 30,000 ms; a 1m or 5m chart is 15,000; a 4h, 1d or 1w chart and the
+ * TradingView feed are 60,000. A refused period shows as "$.clock.every refused" in the engine's report and does not
+ * fail the test.
+ */
+export function everyFake(on: On, ms: number, fires: number): EveryFake {
+  let asked = 0
+  let refused = 0
+  let left = fires
+  on('clock.every', { ms }, (_, e, next) => {
+    asked++
+    if (left > 0) {
+      left--
+      return next(e)
+    }
+    refused++
+    return { deny: 'the interval ended (everyFake)' }
+  })
+  return {
+    asked: () => asked,
+    refused: () => refused,
+    allow: n => {
+      left += n
+    },
+  }
 }
 
 /** The engine beneath the plugin: the info API, panes, commands, MCP, status. */
@@ -217,6 +289,7 @@ export function engine(on: On, opts: WorldOptions = {}): World {
     usageCalls: [],
     fills: [],
     isOpen: false,
+    tally: {},
     price: coin => moved[coin] ?? Number(mainRows[names.indexOf(coin)]?.markPx ?? XYZ_FIXTURE[1][xyzNames.indexOf(coin)]?.markPx ?? NaN),
     setPrice: (coin, price) => {
       moved[coin] = price
@@ -228,6 +301,8 @@ export function engine(on: On, opts: WorldOptions = {}): World {
     const body = typeof e.init?.body === 'string' ? e.init.body : ''
     w.requests.push(body)
     w.fetches.push(`${e.init?.method ?? 'GET'} ${e.url}`)
+    const kind = e.url.includes('/tv/') ? 'feed' : (e.init?.method ?? 'GET') === 'GET' ? 'GET' : typeOf(body)
+    w.tally[kind] = [...(w.tally[kind] ?? []), opts.now?.() ?? NaN]
     await opts.delay?.(body)
     const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (opts.isFetchDown) return { value: { status: 503, ok: false, headers, text: 'down' } }
@@ -239,7 +314,7 @@ export function engine(on: On, opts: WorldOptions = {}): World {
       const got = opts.get?.(e.url)
       return { value: got ? { status: got.status, ok: got.status < 300, headers, text: got.text } : { status: 404, ok: false, headers, text: 'Not found' } }
     }
-    const req = JSON.parse(body) as { type: string; dex?: string; req?: { coin?: string; interval?: string }; coin?: string; startTime?: number; endTime?: number; user?: string }
+    const req = JSON.parse(body) as { type: string; dex?: string; req?: { coin?: string; interval?: string }; coin?: string; startTime?: number; endTime?: number; user?: string; aggregateByTime?: boolean; oid?: number | string }
     const failed = req.type === 'candleSnapshot' ? opts.candleStatus?.(req.req?.coin ?? '', req.req?.interval ?? '') : undefined
     if (failed !== undefined) return { value: { status: failed, ok: false, headers, text: 'null' } }
     if (req.type === 'metaAndAssetCtxs' && req.dex === 'xyz') {
@@ -251,7 +326,16 @@ export function engine(on: On, opts: WorldOptions = {}): World {
       const got = answer(req.user ?? '', req.dex ?? null)
       return { value: got === null ? { status: 503, ok: false, headers, text: 'down' } : { status: 200, ok: true, headers, text: JSON.stringify(got) } }
     }
-    if (req.type === 'userFillsByTime') return { value: { status: 200, ok: true, headers, text: JSON.stringify(opts.fills?.(req.user ?? '', req.startTime ?? 0, req.endTime ?? 0) ?? []) } }
+    if (req.type === 'userFillsByTime') return { value: { status: 200, ok: true, headers, text: JSON.stringify(opts.fills?.(req.user ?? '', req.startTime ?? 0, req.endTime ?? 0, req.aggregateByTime === true) ?? []) } }
+    if (req.type === 'l2Book' && opts.book) {
+      const failing = opts.bookStatus?.(req.coin ?? '')
+      if (failing !== undefined) return { value: { status: failing, ok: false, headers, text: 'null' } }
+      return { value: { status: 200, ok: true, headers, text: JSON.stringify(opts.book(req.coin ?? '') ?? null) } }
+    }
+    if (req.type === 'orderStatus' && opts.orderStatus) {
+      const got = opts.orderStatus(req.user ?? '', req.oid ?? '')
+      return { value: got === null ? { status: 503, ok: false, headers, text: 'down' } : { status: 200, ok: true, headers, text: JSON.stringify(got) } }
+    }
     if (req.type === 'fundingHistory' && opts.funding) {
       const rows = opts.funding(req.coin ?? '', req.startTime ?? 0)
       if (rows === null) return { value: { status: 429, ok: false, headers, text: 'null' } }

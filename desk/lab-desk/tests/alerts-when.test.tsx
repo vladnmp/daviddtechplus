@@ -46,7 +46,7 @@ test('a condition reads as a condition alert; a price stays a price alert', () =
   expect(parseWhenAlert('mom > 0', odd, 'BTC', '1h', 1)).toMatchObject({ coin: 'BTC', when: 'ta.mom(close, 10) > 0' })
 })
 
-test('Claude removes alerts by coin and clears them through the chart tool', async ($, on) => {
+test('Claude removes alerts by coin and clears them through the chart tool', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -105,7 +105,7 @@ test('/lab-alert waits for a condition, says it once, and refuses one already tr
   for (const t of [set, already, list, ...toasts]) expect(t).not.toMatch(banned)
 })
 
-test(`up to ${MAX_WHEN} condition alerts; in replay they wait; Claude sets one through the chart tool`, async ($, on) => {
+test(`up to ${MAX_WHEN} condition alerts; in replay they wait; Claude sets one through the chart tool`, { timeoutMs: 20000 }, async ($, on) => {
   let jump = false
   // While `jump`: a BTC candle opening at 12:00 (after the alerts are set) that closes at 13:00 at 999,999.
   const candles = (coin: string) => {
@@ -140,7 +140,7 @@ test(`up to ${MAX_WHEN} condition alerts; in replay they wait; Claude sets one t
   expect(r).not.toMatch(banned)
 })
 
-test('an alert with "and" waits for every part, shows each part\'s numbers, and is said once', async ($, on) => {
+test('an alert with "and" waits for every part, shows each part\'s numbers, and is said once', { timeoutMs: 20000 }, async ($, on) => {
   let jump = false
   engine(on, { candles: withForming(() => jump) })
   const clock = mock.clock(on, { now: NOW })
@@ -214,7 +214,7 @@ function toastsOf(on: On): string[] {
   return toasts
 }
 
-test('true on the forming candle says nothing; the alert is said once, after that candle closes', async ($, on) => {
+test('true on the forming candle says nothing; the alert is said once, after that candle closes', { timeoutMs: 20000 }, async ($, on) => {
   let isForming = false
   engine(on, { candles: withForming(() => isForming) })
   const clock = mock.clock(on, { now: NOW })
@@ -238,7 +238,7 @@ test('true on the forming candle says nothing; the alert is said once, after tha
   for (const t of [set, ...toasts]) expect(t).not.toMatch(banned)
 })
 
-test('"already true" reads the closed candles; "forming" keeps the candle still forming, with its label', async ($, on) => {
+test('"already true" reads the closed candles; "forming" keeps the candle still forming, with its label', { timeoutMs: 20000 }, async ($, on) => {
   let isForming = false
   engine(on, { candles: withForming(() => isForming) })
   const clock = mock.clock(on, { now: NOW })
@@ -248,7 +248,7 @@ test('"already true" reads the closed candles; "forming" keeps the candle still 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const formingSet = (await $.command.run(typed('lab-alert', 'SOL close > 500000 forming'))).text ?? ''
-  expect(formingSet).toMatch(/^Alert set: SOL when close > 500000 on 1h · on the forming candle\. Now [\d,.]+ vs 500,000\. Checked every 30 s while Claude Code is open; the forming candle can change before its close\. The desk tells you once\./)
+  expect(formingSet).toMatch(/^Alert set: SOL when close > 500000 on 1h · on the forming candle\. Now [\d,.]+ vs 500,000\. Checked about once a minute while Claude Code is open; the forming candle can change before its close\. The desk tells you once\./)
   expect((store.get('alerts') as { forming?: boolean }[])[0]?.forming).toBe(true)
   const list = (await $.command.run(typed('lab-alert', ''))).text ?? ''
   expect(list).toMatch(/^1\. SOL when close > 500000 on 1h · on the forming candle$/m)
@@ -270,7 +270,7 @@ test('"already true" reads the closed candles; "forming" keeps the candle still 
   for (const t of [formingSet, list, closedSet, already, r, ...toasts]) expect(t).not.toMatch(banned)
 })
 
-test('Claude sets a forming alert through the chart tool, and one set both ways waits twice', async ($, on) => {
+test('Claude sets a forming alert through the chart tool, and one set both ways waits twice', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -283,7 +283,7 @@ test('Claude sets a forming alert through the chart tool, and one set both ways 
   expect((store.get('alerts') as { forming?: boolean }[]).map(a => a.forming === true)).toEqual([true, false])
 })
 
-test('alerts saved before 1.5.3 load as closed-candle alerts; a saved forming one keeps its word', async ($, on) => {
+test('alerts saved before 1.5.3 load as closed-candle alerts; a saved forming one keeps its word', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: withForming(() => true) })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on)

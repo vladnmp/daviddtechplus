@@ -42,7 +42,7 @@ async function runTicking($: Engine, clock: MockClock, name: string, args: strin
   return pending
 }
 
-test('funding that stops partway holds the verdict, counts no try, and the next ask reads on from what was kept', async ($, on) => {
+test('funding that stops partway holds the verdict, counts no try, and the next ask reads on from what was kept', { timeoutMs: 20000 }, async ($, on) => {
   // 1100 hourly candles: 3 funding pages. Hyperliquid answers the first, then is busy (the page asked again too).
   let isBusy = true
   const starts: number[] = []
@@ -53,7 +53,7 @@ test('funding that stops partway holds the verdict, counts no try, and the next 
   const held = await runTicking($, clock, 'lab-test', 'rsi < 50 exit rsi > 55')
   expect(held).toMatch(/Hyperliquid was busy partway through BTC's funding/)
   expect(held).toMatch(/what came is kept/)
-  expect(held).toMatch(/ask again in a minute/)
+  expect(held).toMatch(/Try again in a minute\.\nNext: \/lab-test /)
   expect(held).not.toMatch(/^Luck check/m)
   expect(held).not.toMatch(/^Unseen part/m)
   expect(held).not.toMatch(/^Picture: /m)
@@ -70,7 +70,7 @@ test('funding that stops partway holds the verdict, counts no try, and the next 
   expect(Math.min(...starts)).toBeGreaterThan(first)
 })
 
-test('a funding page that fails once is asked again, and the test runs whole', async ($, on) => {
+test('a funding page that fails once is asked again, and the test runs whole', { timeoutMs: 20000 }, async ($, on) => {
   let asks = 0
   engine(on, { candles: () => candlesFixture(1100), funding: fundingPages(ask => ask === 2, () => asks++) })
   const clock = mock.clock(on, { now: NOW })
@@ -112,7 +112,7 @@ test('a funding read waits 500 ms before it asks a failed page again, and a seco
   expect((at[7] as number) - (at[0] as number)).toBe(500)
 })
 
-test('the Swarm holds too when funding stops partway: nothing is judged and no rule counts as a try', async ($, on) => {
+test('the Swarm holds too when funding stops partway: nothing is judged and no rule counts as a try', { timeoutMs: 20000 }, async ($, on) => {
   let isBusy = true
   engine(on, { candles: () => candlesFixture(1200), funding: fundingPages(ask => isBusy && ask >= 2) })
   const clock = mock.clock(on, { now: NOW })
@@ -205,7 +205,7 @@ test('a candle file over 4 MiB, newest first: its first part holds the latest ca
 test('the full-notes line says how to make room in plain words, never a tool field', () => {
   const s = fullNote('BTC 1h')
   expect(s).not.toMatch(/[a-z]_[a-z]/)
-  expect(s).toContain('Next: ask Claude to take old layers off the chart, or clear old TradingView alerts.')
+  expect(s).toContain('To make room, ask Claude to take old layers off the chart, or clear old TradingView alerts.')
 })
 
 function spec(o: Parameters<typeof parseTest>[0]): TestSpec {

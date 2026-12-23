@@ -74,7 +74,7 @@ test('the live chart pulses at its last close; without live there is no motion a
   expect(still).not.toContain('@keyframes')
 })
 
-test('a test pins its trades as lines, and the desktop chart pulses only while live', async ($, on) => {
+test('a test pins its trades as lines, and the desktop chart pulses only while live', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)

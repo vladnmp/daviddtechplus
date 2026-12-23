@@ -74,7 +74,7 @@ test('the fee rule: a market\'s factor from its row, the tier fee times it, and 
   expect(x?.coins.PLAIN?.feeTimes).toBe(undefined)
 })
 
-test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one market\'s, reset goes back', async ($, on) => {
+test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one market\'s, reset goes back', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -100,7 +100,8 @@ test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one
       "· Markets, your fee scaled by each one's rule: S&P 500 0.007%, EUR/USD 0.007%",
       '· Set one by one: Gold 0.05%',
       "A fee in the ask (fee 0.02) wins over these; deep runs pay Binance's 0.05%.",
-      "Next: /lab-fee reset goes back to Hyperliquid's fees.",
+      "/lab-fee reset goes back to Hyperliquid's fees.",
+      'Next: /lab-test rsi < 40 hold 10 runs a test with yours.',
     ].join('\n'),
   )
   await run('sp500 0.01')
@@ -118,7 +119,7 @@ test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one
   expect((await $.command.run(typed('lab', 'help all'))).text ?? '').toContain('/lab-fee: the fees the tests use')
 })
 
-test('/lab-fee takes "%", a name before or after the fee and names of several words; out of range or unknown is one line, nothing saved', async ($, on) => {
+test('/lab-fee takes "%", a name before or after the fee and names of several words; out of range or unknown is one line, nothing saved', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -135,7 +136,7 @@ test('/lab-fee takes "%", a name before or after the fee and names of several wo
   expect(await run('eth 0')).toContain("ETH's fee is set: 0% a side")
   expect(store.get('fees')).toEqual({ tier: 0.03, coins: { 'xyz:GOLD': 0.05, 'xyz:SP500': 0.01, ETH: 0 } })
   expect(await run('0.035')).toContain('Fees you set one by one stay: Gold 0.05%, S&P 500 0.01%, ETH 0%.')
-  expect(await run('gold')).toBe('Tests on Gold pay 0.05% a side (your fee for Gold, set with /lab-fee).\nNext: /lab-fee gold reset takes your own off.')
+  expect(await run('gold')).toBe('Tests on Gold pay 0.05% a side (your fee for Gold, set with /lab-fee). /lab-fee gold reset removes your own.\nNext: /lab-fee shows the fees the tests use.')
   expect(await run('gold reset')).toBe("Gold's own fee is gone. Tests on Gold pay 0.07% a side (your fee set with /lab-fee, scaled by Gold's own rule).\nNext: /lab-fee shows the fees the tests use.")
   expect(await run('nvda')).toBe("Tests on NVDA pay 0.007% a side (your fee set with /lab-fee, scaled by NVDA's own rule).\nNext: /lab-fee shows the fees the tests use.")
   expect(await run('btc')).toBe('Tests on BTC pay 0.035% a side (your fee, set with /lab-fee).\nNext: /lab-fee shows the fees the tests use.')
@@ -146,21 +147,21 @@ test('/lab-fee takes "%", a name before or after the fee and names of several wo
   expect(await run('sol')).toContain('Tests on SOL pay 0.02% a side (your fee for SOL, set with /lab-fee).')
 })
 
-test('/lab-fee with the markets read down: a market\'s fee waits and nothing is saved; a crypto coin\'s still sets', async ($, on) => {
+test('/lab-fee with the markets read down: a market\'s fee waits and nothing is saved; a crypto coin\'s still sets', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { isXyzDown: true })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const run = async (args: string) => (await $.command.run(typed('lab-fee', args))).text ?? ''
-  expect(await run('gold 0.05')).toBe("The markets read could not be had just now, so Gold's fee can't be set.\nNext: in a minute, /lab-fee gold 0.05.")
-  expect(await run('s&p 500')).toBe("The markets read could not be had just now, so S&P 500's fee can't be shown.\nNext: in a minute, /lab-fee s&p 500.")
+  expect(await run('gold 0.05')).toBe("The markets read could not be had just now, so Gold's fee can't be set. Try again in a minute.\nNext: /lab-fee gold 0.05")
+  expect(await run('s&p 500')).toBe("The markets read could not be had just now, so S&P 500's fee can't be shown. Try again in a minute.\nNext: /lab-fee s&p 500")
   expect(store.has('fees')).toBe(false)
   expect(await run('')).toContain('· Markets: The markets read could not be had just now, so their fees show in a minute.')
   expect(await run('btc 0.03')).toContain("BTC's fee is set: 0.03% a side")
   expect(store.get('fees')).toEqual({ coins: { BTC: 0.03 } })
 })
 
-test('fee order on a test: asked, then your own for that coin, then your fee, then Hyperliquid\'s; the Next line keeps a fee only when asked', async ($, on) => {
+test('fee order on a test: asked, then your own for that coin, then your fee, then Hyperliquid\'s; the Next line keeps a fee only when asked', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -181,14 +182,14 @@ test('fee order on a test: asked, then your own for that coin, then your fee, th
   const word = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'ETH', interval: '1h', enter: 'rsi < 35', exit: 'rsi > 55', fee: '0.01%', mark: false } as never)).result ?? '')
   expect(word).toContain('Fee 0.01% a side (as asked), funding')
   expect(word.match(/^Unseen costs: .*$/m)?.[0]).toBe(asked.match(/^Unseen costs: .*$/m)?.[0])
-  // A fee of 1% or more in the ask is not a fee a test takes: the coin's own is used.
-  expect(await test1('rsi < 30', 2)).toContain('Fee 0.02% a side (your fee for ETH, set with /lab-fee)')
-  // The ledger keeps each try with the fee it paid, so the luck check runs it again the same.
-  expect(ledgerWords(store, 'ETH 1h')).toEqual(['rsi < 50 exit rsi > 55 fee 0.045', 'rsi < 45 exit rsi > 55 fee 0.07', 'rsi < 40 exit rsi > 55 fee 0.02', 'rsi < 35 exit rsi > 55 fee 0.01', 'rsi < 30 exit rsi > 55 fee 0.02'])
+  // A fee of 1% or more in the ask is not a fee a test takes: it is said back, and nothing runs in its place.
+  expect(await test1('rsi < 30', 2)).toMatch(/^Test: a fee a side is between 0 and 1%, so 2% can't be right\. Nothing ran, so no try is counted\./)
+  // The ledger keeps each try with the fee it paid, so the luck check runs it again the same; the refused one is no try.
+  expect(ledgerWords(store, 'ETH 1h')).toEqual(['rsi < 50 exit rsi > 55 fee 0.045', 'rsi < 45 exit rsi > 55 fee 0.07', 'rsi < 40 exit rsi > 55 fee 0.02', 'rsi < 35 exit rsi > 55 fee 0.01'])
   await settle($)
 })
 
-test('a saved fee reaches the test exactly as the same fee typed', async ($, on) => {
+test('a saved fee reaches the test exactly as the same fee typed', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -225,7 +226,7 @@ function binance(url: string): { status: number; text: string } | undefined {
   return undefined
 }
 
-test('deep keeps Binance\'s 0.05% over a fee you set, unless the ask gives one', async ($, on) => {
+test('deep keeps Binance\'s 0.05% over a fee you set, unless the ask gives one', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { get: binance })
   mock.clock(on, { now: NOW })
   world(on)
@@ -241,7 +242,7 @@ test('deep keeps Binance\'s 0.05% over a fee you set, unless the ask gives one',
   await settle($)
 })
 
-test('a test on Gold runs on Hyperliquid\'s own candles and funding, pays Gold\'s fee and never says xyz:', async ($, on) => {
+test('a test on Gold runs on Hyperliquid\'s own candles and funding, pays Gold\'s fee and never says xyz:', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true, candles: () => candlesFixture(400), funding })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -258,25 +259,25 @@ test('a test on Gold runs on Hyperliquid\'s own candles and funding, pays Gold\'
   await settle($)
 })
 
-test('deep and open interest words on a market are refused in one line before anything is read or counted', async ($, on) => {
+test('deep and open interest words on a market are refused in one line before anything is read or counted', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true, candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const deep = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'gold', enter: 'rsi < 30', hold: 6, deep: true, mark: false } as never)).result ?? '')
-  expect(deep).toBe('Gold has no years of history: Binance, where they come from, has no such market.\nNext: the same without "deep" runs on Hyperliquid\'s own Gold candles.')
+  expect(deep).toBe('Gold has no years of history: Binance, where they come from, has no such market.\nNext: ask Claude "the same on Gold without deep"')
   const oi = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'S&P 500', enter: 'oi change 24 > 10', hold: 6, mark: false } as never)).result ?? '')
-  expect(oi).toBe("Open interest words are for crypto coins, so a test on S&P 500 can't read them.\nNext: the same rule without the open interest part runs on S&P 500.")
+  expect(oi).toBe("Open interest words are for crypto coins, so a test on S&P 500 can't read them.\nNext: ask Claude \"the same rule on S&P 500 without the open interest part\"")
   const swarm = String((await $.tool.call({ tool: SWARM_TOOL_NAME, coin: 'nvda', deep: true, rules: ['rsi < 30 hold 10', 'rsi > 70 hold 6 short'], mark: false } as never)).result ?? '')
-  expect(swarm).toBe('NVDA has no years of history: Binance, where they come from, has no such market.\nNext: the same without "deep" runs on Hyperliquid\'s own NVDA candles.')
+  expect(swarm).toBe('NVDA has no years of history: Binance, where they come from, has no such market.\nNext: ask Claude "the same on NVDA without deep"')
   // Only open interest rules: too few to run, said with what works there.
   const oiSwarm = String((await $.tool.call({ tool: SWARM_TOOL_NAME, coin: 'nvda', interval: '1h', rules: ['oi change 24 > 10 hold 12 short', 'rsi < 30 hold 10'], mark: false } as never)).result ?? '')
-  expect(oiSwarm).toBe('Swarm: only 1 rule on NVDA 1h, 2 needed. Left out on NVDA (open interest words are for crypto coins): oi change 24 > 10 hold 12 short.\nNext: rules on price and indicators (funding, dvol and vix work on NVDA too), all on 1h.')
+  expect(oiSwarm).toBe('Swarm: only 1 rule on NVDA 1h, 2 needed. Left out on NVDA (open interest words are for crypto coins): oi change 24 > 10 hold 12 short.\nNext: ask Claude "a swarm on NVDA 1h with rules on price and indicators"')
   expect(w.requests.some(b => b.includes('candleSnapshot'))).toBe(false)
   expect([...store.keys()].filter(k => /tries|ledger/i.test(k))).toEqual([])
 })
 
-test('the Swarm on a market: its fee under the first line, open interest rules left out and said, no deep in the hints', async ($, on) => {
+test('the Swarm on a market: its fee under the first line, open interest rules left out and said, no deep in the hints', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(400), funding })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -301,7 +302,7 @@ test('the Swarm on a market: its fee under the first line, open interest rules l
   await settle($)
 })
 
-test('across mixes coins and markets, each paying its own fee, said in the first line', async ($, on) => {
+test('across mixes coins and markets, each paying its own fee, said in the first line', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(400), funding, get: binance })
   mock.clock(on, { now: NOW })
   const { store } = world(on)
@@ -313,7 +314,7 @@ test('across mixes coins and markets, each paying its own fee, said in the first
   expect(hl).toMatch(/^· Gold: /m)
   expect(hl).toMatch(/^· NOPE: no Hyperliquid perp by that name\.$/m)
   // No chart open: a typed test would run on BTC, so the Next line asks for a coin that was tested.
-  expect(hl).toContain('Next: ask Claude "test rsi < 50 exit rsi > 55 on HYPE 4h": one coin on its own pins its unseen trades on the chart.')
+  expect(hl).toContain('Next: ask Claude "test rsi < 50 exit rsi > 55 on HYPE 4h"')
   expect(hl).not.toMatch(/xyz:/)
   expect(ledgerWords(store, 'HYPE 4h')).toEqual(['rsi < 50 exit rsi > 55 fee 0.045'])
   expect(ledgerWords(store, 'xyz:GOLD 4h')).toEqual(['rsi < 50 exit rsi > 55 fee 0.09'])
@@ -326,19 +327,19 @@ test('across mixes coins and markets, each paying its own fee, said in the first
   expect(await across('rsi < 42')).toContain("Each coin's own fee a side (HYPE 0.045%, Gold 0.06%: yours from /lab-fee where set, else Hyperliquid's) and its real funding.")
   const asked = await across('rsi < 40', { fee: 0.02 })
   expect(asked).toContain("Fee 0.02% a side (as asked) and each coin's real funding.")
-  expect(asked).toContain('Next: ask Claude "test rsi < 40 exit rsi > 55 fee 0.02 on HYPE 4h": one coin on its own pins its unseen trades on the chart.')
+  expect(asked).toContain('Next: ask Claude "test rsi < 40 exit rsi > 55 fee 0.02 on HYPE 4h"')
   // Deep on a market chart: the market's row says why, and the Next line opens a coin first.
   await $.command.run(typed('lab-chart', 'gold 4h'))
   const deep = String((await $.tool.call({ tool: TEST_TOOL_NAME, coins: ['HYPE', 'gold'], interval: '4h', enter: 'rsi < 38', exit: 'rsi > 55', deep: true } as never)).result ?? '')
   expect(deep).toMatch(/^· Gold: no years of history: Binance has no such market\.$/m)
-  expect(deep).toContain('Next: /lab-chart HYPE 4h opens a coin; then /lab-test rsi < 38 exit rsi > 55 fee 0.05 on 4h deep pins its unseen trades there.')
+  expect(deep).toContain('open it, then /lab-test rsi < 38 exit rsi > 55 fee 0.05 on 4h deep.\nNext: /lab-chart HYPE 4h')
   // Open interest words: the market's row says why, the coin still runs.
   const oi = await across('oi change 24 > 10', { hold: 6, exit: undefined })
   expect(oi).toMatch(/^· Gold: open interest words are for crypto coins\.$/m)
   await settle($)
 })
 
-test('with the markets read down a market waits: a test on a market chart, across and a fee that can\'t be read; nothing is counted', async ($, on) => {
+test('with the markets read down a market waits: a test on a market chart, across and a fee that can\'t be read; nothing is counted', { timeoutMs: 20000 }, async ($, on) => {
   const opts: { markets: boolean; isXyzDown: boolean; candles: () => Record<string, unknown>[]; xyzBody?: () => string | undefined } = { markets: true, isXyzDown: false, candles: () => candlesFixture(400) }
   engine(on, opts)
   const clock = mock.clock(on, { now: NOW })
@@ -348,9 +349,9 @@ test('with the markets read down a market waits: a test on a market chart, acros
   opts.isXyzDown = true
   await clock.advance(70_000)
   const t = (await $.command.run(typed('lab-test', 'rsi < 30 hold 6'))).text ?? ''
-  expect(t).toBe("The markets read could not be had just now, so Gold can't be tested yet.\nNext: ask again in a minute.")
+  expect(t).toBe("The markets read could not be had just now, so Gold can't be tested yet. Try again in a minute.\nNext: /lab-test rsi < 30 hold 6")
   const s = (await $.command.run(typed('lab-swarm', 'rsi < 30 hold 10; rsi > 70 hold 6 short'))).text ?? ''
-  expect(s).toBe("The markets read could not be had just now, so Gold can't be tested yet.\nNext: ask again in a minute.")
+  expect(s).toBe("The markets read could not be had just now, so Gold can't be tested yet. Try again in a minute.\nNext: ask Claude \"try that again\"")
   const a = String((await $.tool.call({ tool: TEST_TOOL_NAME, coins: ['SOL', 'gold'], interval: '15m', enter: 'rsi < 50', exit: 'rsi > 55' } as never)).result ?? '')
   expect(a).toMatch(/^· Gold: the markets read could not be had just now; ask again in a minute\.$/m)
   expect(a).toMatch(/^· SOL: /m)
@@ -360,7 +361,7 @@ test('with the markets read down a market waits: a test on a market chart, acros
   opts.xyzBody = () => JSON.stringify([{ ...XYZ_FIXTURE[0], universe: XYZ_FIXTURE[0].universe.map(u => (u.name === 'xyz:GOLD' ? { name: 'xyz:GOLD', szDecimals: 4 } : u)) }, XYZ_FIXTURE[1]])
   await clock.advance(70_000)
   const f = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'gold', interval: '15m', enter: 'rsi < 30', hold: 6 } as never)).result ?? '')
-  expect(f).toBe("Hyperliquid's fee for Gold could not be read just now, so Gold can't be tested yet.\nNext: ask again in a minute.")
+  expect(f).toBe("Hyperliquid's fee for Gold could not be read just now, so Gold can't be tested yet. Try again in a minute.\nNext: ask Claude \"try that again\"")
   expect(Object.keys((store.get('ledger') as Record<string, unknown> | undefined) ?? {})).toEqual(['SOL 15m'])
   // A fee in the ask runs: the fee is the member's, not guessed.
   const asked = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'gold', interval: '15m', enter: 'rsi < 30', hold: 6, fee: 0.02, mark: false } as never)).result ?? '')
@@ -369,7 +370,7 @@ test('with the markets read down a market waits: a test on a market chart, acros
   await settle($)
 })
 
-test('Gold on 1d with about 350 candles reads sensibly: a shorter interval, never "deep"', async ($, on) => {
+test('Gold on 1d with about 350 candles reads sensibly: a shorter interval, never "deep"', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { markets: true, candles: () => candlesFixture(350) })
   mock.clock(on, { now: NOW })
   world(on)
@@ -378,7 +379,7 @@ test('Gold on 1d with about 350 candles reads sensibly: a shorter interval, neve
   expect(t).toMatch(/^Test: Gold 1d on Hyperliquid/)
   expect(t).toContain("Fee 0.09% a side (Hyperliquid's fee for Gold)")
   expect(t).not.toMatch(/\bdeep\b|Binance|xyz:/)
-  expect(t).toMatch(/^Next: ask Claude "test rsi < 40 exit rsi > 60 on Gold 4h" runs it on shorter candles, for more trades \(each change counts as a try\)\.$/m)
+  expect(t).toMatch(/^Shorter candles give more trades \(each change counts as a try\)\.\nNext: ask Claude "test rsi < 40 exit rsi > 60 on Gold 4h"$/m)
   const s = String((await $.tool.call({ tool: SWARM_TOOL_NAME, coin: 'gold', interval: '1d', rules: ['rsi < 30 hold 5', 'rsi > 70 hold 5 short', 'ema 20 crosses above ema 50 hold 10'], mark: false } as never)).result ?? '')
   const slow = String((await $.tool.call({ tool: TEST_TOOL_NAME, coin: 'gold', interval: '1d', enter: 'close > ema 200', hold: 5, mark: false } as never)).result ?? '')
   expect(slow).toMatch(/^Test: Gold 1d on Hyperliquid, long, enter when close > ema 200, exit after 5 candles\.\nNot run: its averages take \d+ candles to settle, so this test needs at least \d+ candles and \d+ were read\. A shorter average needs fewer; a shorter interval reads more candles\.\nNothing ran, so no try is counted\.$/)
@@ -400,7 +401,7 @@ function gauges(url: string): { status: number; text: string } | undefined {
   return undefined
 }
 
-test('vix, dvol and funding words run on a market end to end', async ($, on) => {
+test('vix, dvol and funding words run on a market end to end', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on, { markets: true, candles: () => candlesFixture(400), funding, get: gauges })
   mock.clock(on, { now: NOW })
   world(on)

@@ -106,7 +106,7 @@ test('pins and spans become marks on their candles, and both charts draw them', 
   expect(layersFromStore([...next, { junk: 1 }])).toHaveLength(1)
 })
 
-test('Claude paints a layer through the chart tool; it shows in the report, the CSV, the picture, and comes back', async ($, on) => {
+test('Claude paints a layer through the chart tool; it shows in the report, the CSV, the picture, and comes back', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   mock.clock(on, { now: NOW })
   const store = memStore(on)

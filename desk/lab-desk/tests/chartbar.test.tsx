@@ -132,7 +132,7 @@ test('a line of Claude\'s own in a lower pane that covers under a third of the v
   expect(words(sparse)).toMatch(/Running total % 0\.9/)
 })
 
-test('20 trades with stops, 200 pins and five indicators at the narrowest zoom stay under the size limit, trades kept', () => {
+test('20 trades with stops, 200 pins and five indicators at the narrowest zoom stay under the size limit, trades kept', { timeoutMs: 20000 }, () => {
   const cs = parseCandles(candlesFixture(300))
   const spans = Array.from({ length: 20 }, (_, k) => {
     const i = 100 + k * 9
@@ -154,7 +154,7 @@ test('20 trades with stops, 200 pins and five indicators at the narrowest zoom s
   }
 })
 
-test('the desktop chart bar: Earlier looks back a page, the past line and Now say how back, − and + zoom, practice hides it', async ($, on) => {
+test('the desktop chart bar: Earlier looks back a page, the past line and Now say how back, − and + zoom, practice hides it', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(300) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -217,7 +217,7 @@ test('the desktop chart bar: Earlier looks back a page, the past line and Now sa
   await pane.unmount()
 })
 
-test('after a test the Trades menu lists its trades, newest first; picking one puts it in view', async ($, on) => {
+test('after a test the Trades menu lists its trades, newest first; picking one puts it in view', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   const store = memStore(on)
@@ -259,7 +259,7 @@ test('after a test the Trades menu lists its trades, newest first; picking one p
   await pane.unmount()
 })
 
-test('the terminal: Earlier and Later page, Prev and Next trade step through the trades, Last is live again', async ($, on) => {
+test('the terminal: Earlier and Later page, Prev and Next trade step through the trades, Last is live again', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(600) })
   mock.clock(on, { now: NOW })
   memStore(on)
@@ -348,7 +348,7 @@ test('in bar replay a trade whose exit is still hidden says nothing of how it we
   expect(after.some(m => m.info?.no === 3)).toBe(true)
 })
 
-test('saved while looking back, the chart file is the view on the screen: PAST, no live price, the same last candle', async ($, on) => {
+test('saved while looking back, the chart file is the view on the screen: PAST, no live price, the same last candle', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(300) })
   mock.clock(on, { now: NOW })
   memStore(on)

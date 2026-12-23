@@ -4,7 +4,7 @@
 // Pure: no `$`.
 
 import type { Candle, Market } from '../types'
-import { INTERVALS, resolveCoin } from './data'
+import { INTERVALS, fmtClock, resolveCoin } from './data'
 import type { Funding } from './honest'
 import { fundingBetween } from './honest'
 import { afterStudy, day, parseCondition, pct, spread, MIN_CASES } from './history'
@@ -14,6 +14,8 @@ import type { Spread } from './history'
 export const MAX_KEPT = 2000
 /** How often the desk asks for new alerts. */
 export const FEED_MS = 60_000
+/** A read of the feed that takes longer hangs: the next one passes it over. */
+export const FEED_HUNG_MS = 15_000
 /** Candles after an alert the scorecard looks at. */
 export const STEPS = [5, 20, 50] as const
 export const MAX_PINS_SHOWN = 200
@@ -72,9 +74,9 @@ export function feedUrlOf(text: string): string | null {
   return m ? `${m[0]}/recent` : null
 }
 
-/** The feed address with the cursor: only alerts after the last one kept. */
-export function feedQuery(url: string, lastId: string | null): string {
-  return lastId ? `${url}?after=${lastId}` : url
+/** The feed address with the cursor: only alerts after the last one kept, or with none kept, those that came later than `since`. */
+export function feedQuery(url: string, lastId: string | null, since = 0): string {
+  return lastId ? `${url}?after=${lastId}` : since > 0 ? `${url}?since=${since}` : url
 }
 
 /** The kept list with new alerts added (no repeats by id), newest last, at most MAX_KEPT. */
@@ -113,9 +115,24 @@ export function dplusLine(d: DplusAt): string {
   return `DaviddTech+ ${d.days} days: ${d.lean}, ${Math.round(d.chance_up * 100)}% up, 80% range ${d.range80[0] >= 0 ? '+' : ''}${d.range80[0].toFixed(1)}% to ${d.range80[1] >= 0 ? '+' : ''}${d.range80[1].toFixed(1)}%`
 }
 
-/** What the toast says for a new alert. */
-export function toastText(a: TvAlert): string {
-  return `TradingView: ${alertLine(a)}${a.dplus ? ` · ${dplusLine(a.dplus)}` : ''}`
+/** An alert this much older than now says when it came: it reached the feed while the desk was not reading. */
+export const LATE_MS = 2 * 60_000
+
+/** A time as the desk says it: "14:02 UTC"; a day or more before now, with its date. */
+export function utcWords(at: number, now: number): string {
+  return `${now - at < 86_400_000 ? fmtClock(at).slice(0, 5) : day(at)} UTC`
+}
+
+/** When an alert came and how long ago: "came 12:01 UTC, 2 h ago". */
+export function cameWords(at: number, now: number): string {
+  const min = Math.round((now - at) / 60_000)
+  const ago = min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} days`
+  return `came ${utcWords(at, now)}, ${ago} ago`
+}
+
+/** What the toast says for a new alert; told at `now` more than LATE_MS after it came, with when that was. */
+export function toastText(a: TvAlert, now?: number): string {
+  return `TradingView: ${alertLine(a)}${a.dplus ? ` · ${dplusLine(a.dplus)}` : ''}${now !== undefined && now - a.at > LATE_MS ? ` · ${cameWords(a.at, now)}` : ''}`
 }
 
 /** Pins for the chart's coin and interval: ▲ long, ▼ short, • close or no side, the newest MAX_PINS_SHOWN. */
@@ -130,8 +147,12 @@ export function alertPins(kept: readonly TvAlert[], coin: string, interval: stri
 // The scorecard
 // ---------------------------------------------------------------------------
 
-/** One group: the same alert name on the same coin and interval. */
-export type Group = { key: string; name: string; coin: string | null; interval: string; side: 'long' | 'short' | 'close' | null; rule: string | null; alerts: TvAlert[] }
+/**
+ * One group: the same alert name on the same coin and interval. `side`: the side every long or short alert in it says,
+ * null when they differ or none says one; `rule`: the first one an entry carries (a close's rule is the way out), and
+ * `ruleSide` that entry's side.
+ */
+export type Group = { key: string; name: string; coin: string | null; interval: string; side: 'long' | 'short' | 'close' | null; rule: string | null; ruleSide: 'long' | 'short' | null; alerts: TvAlert[] }
 
 export function groupAlerts(kept: readonly TvAlert[], market: Market | null): Group[] {
   const by = new Map<string, Group>()
@@ -140,16 +161,22 @@ export function groupAlerts(kept: readonly TvAlert[], market: Market | null): Gr
     const interval = alertInterval(a)
     const name = a.name ?? a.rule ?? 'alert'
     const key = `${name.toLowerCase()}|${coin ?? a.ticker ?? '?'}|${interval}`
-    const g = by.get(key) ?? { key, name, coin, interval, side: null, rule: null, alerts: [] }
+    const g = by.get(key) ?? { key, name, coin, interval, side: null, rule: null, ruleSide: null, alerts: [] }
     g.alerts.push(a)
-    if (a.side && a.side !== 'close') g.side = g.side && g.side !== a.side ? null : a.side
-    if (a.rule && !g.rule) g.rule = a.rule
+    if (a.rule && a.side !== 'close' && !g.rule) {
+      g.rule = a.rule
+      g.ruleSide = a.side ?? null
+    }
     by.set(key, g)
+  }
+  for (const g of by.values()) {
+    const sides = new Set(g.alerts.map(a => a.side).filter(x => x === 'long' || x === 'short'))
+    g.side = sides.size === 1 ? ([...sides][0] ?? null) : null
   }
   return [...by.values()].sort((x, y) => y.alerts.length - x.alerts.length)
 }
 
-/** The sign an alert is graded in: +1 long or no side (the move up), -1 short. */
+/** The sign an alert is graded in: +1 long or no side (the move up), -1 short. A close is not graded (scoreGroup). */
 const signOf = (a: TvAlert) => (a.side === 'short' ? -1 : 1)
 
 /** Index of the first candle that opens at or after `t` (the alert is graded from there), or -1. */
@@ -164,6 +191,12 @@ export function firstOpenAfter(candles: readonly Candle[], t: number): number {
   return lo < candles.length ? lo : -1
 }
 
+/** An alert that came before the candle it would be graded from is held (`step`: a candle's length): too old to grade. */
+export function isBefore(candles: readonly Candle[], t: number, step: number): boolean {
+  const first = candles[0]
+  return first !== undefined && t <= first.t - step
+}
+
 /** The move from the open of candle i to the close of candle i+k-1, in the alert's direction, with funding. */
 function moveAt(candles: readonly Candle[], funding: readonly Funding[], i: number, k: number, sign: number, step: number): number | null {
   const a = candles[i]
@@ -172,23 +205,50 @@ function moveAt(candles: readonly Candle[], funding: readonly Funding[], i: numb
   return sign * (b.c / a.o - 1) - sign * fundingBetween(funding, a.t, b.t + step)
 }
 
-export type Step = { k: number; cases: number[]; open: number; stats: Spread | null; base: Spread }
+/** Any candle's middle move and share its way. */
+type Base = { median: number; up: number }
 
-export type Score = { group: Group; graded: number; steps: Step[]; dplus: { agree: number[]; against: number[]; k: number } | null; backtest: { k: number; n: number; median: number; up: number } | null; from: number; to: number }
+/** Any candle where a `shorts` share of the cases were shorts: the long moves and the short moves weighed by that share. */
+function mixBase(long: readonly number[], short: readonly number[], shorts: number): Base {
+  const all = [...long.map(x => ({ x, w: (1 - shorts) / long.length })), ...short.map(x => ({ x, w: shorts / short.length }))].sort((a, b) => a.x - b.x)
+  let sum = 0
+  const i = all.findIndex(m => (sum += m.w) >= 0.5 - 1e-9)
+  const mid = all[i]?.x ?? NaN
+  // Half of the weight ends right on this move (as many longs as shorts): the middle of it and the next, as in spread.
+  return { median: sum > 0.5 + 1e-9 ? mid : (mid + (all[i + 1]?.x ?? mid)) / 2, up: all.reduce((s, m) => s + (m.x > 0 ? m.w : 0), 0) }
+}
+
+export type Step = { k: number; cases: number[]; open: number; stats: Spread | null; base: Base }
+
+/**
+ * `count`: the alerts there were to grade; `left`: what was left out, in words ("12 closes"), '' for nothing; `side`:
+ * what they say, in words; `way`: the share's word, 'their way' when some are graded on the move up and some on the
+ * move down; `isFundingPart`: not all of the funding could be read (set by the reader).
+ */
+export type Score = { group: Group; count: number; left: string; side: string; way: 'up' | 'down' | 'their way'; isFundingPart?: boolean; graded: number; steps: Step[]; dplus: { agree: number[]; against: number[]; k: number } | null; backtest: { k: number; n: number; median: number; up: number } | null; from: number; to: number }
 
 /**
  * The scorecard of one group on its coin's closed candles: for each of STEPS, every alert graded from the first
  * candle that opens after it arrived, alerts at least k candles apart (five alerts in a row count as one), the move
- * in the alert's direction with funding; and the same for any candle in the same stretch.
+ * in the alert's direction with funding; and the same for any candle in the same stretch, with the same share of longs
+ * and shorts as the cases. Closes are ways out, not entries: they are left out of both, and so are alerts from before
+ * the candles held.
  */
 export function scoreGroup(g: Group, candles: readonly Candle[], funding: readonly Funding[]): Score {
   const step = INTERVALS[g.interval] ?? 3_600_000
-  const sorted = [...g.alerts].sort((a, b) => a.at - b.at)
-  const sign = g.side === 'short' ? -1 : 1
+  const entries = g.alerts.filter(a => a.side !== 'close').sort((a, b) => a.at - b.at)
+  const sorted = entries.filter(a => !isBefore(candles, a.at, step))
+  const closes = g.alerts.length - entries.length
+  const old = entries.length - sorted.length
+  const left = [closes > 0 ? `${closes} close${closes === 1 ? '' : 's'}` : '', old > 0 ? `${old} from before the candles at hand` : ''].filter(x => x !== '').join(' and ')
+  const has = (x: TvAlert['side']) => sorted.some(a => a.side === x)
+  const side = has('short') ? (has('long') ? 'long and short' : has(undefined) ? 'short, some with no side' : 'short') : has('long') ? 'long' : ''
+  const way = !has('short') ? 'up' : side === 'short' ? 'down' : 'their way'
   const steps: Step[] = []
   let graded = 0
   for (const k of STEPS) {
     const cases: number[] = []
+    let shorts = 0
     let open = 0
     let next = 0
     for (const a of sorted) {
@@ -201,19 +261,25 @@ export function scoreGroup(g: Group, candles: readonly Candle[], funding: readon
       const m = moveAt(candles, funding, i, k, signOf(a), step)
       if (m === null) continue
       cases.push(m)
+      if (signOf(a) < 0) shorts++
       next = i + k
     }
     graded = Math.max(graded, cases.length)
-    // Any candle over the stretch the alerts cover (from a week before the first): the yardstick.
+    // Any candle over the stretch the alerts cover (from a week before the first, to the last): the yardstick.
     const i0 = Math.max(0, firstOpenAfter(candles, (sorted[0]?.at ?? 0) - 7 * 86_400_000))
-    const base: number[] = []
-    for (let i = i0; i + k - 1 < candles.length; i++) {
-      const m = moveAt(candles, funding, i, k, sign, step)
-      if (m !== null) base.push(m)
+    const last = firstOpenAfter(candles, sorted.at(-1)?.at ?? 0)
+    const anyMove = (sign: number) => {
+      const base: number[] = []
+      for (let i = i0; i + k - 1 < candles.length && (last < 0 || i <= last); i++) {
+        const m = moveAt(candles, funding, i, k, sign, step)
+        if (m !== null) base.push(m)
+      }
+      return base
     }
-    steps.push({ k, cases, open, stats: cases.length >= MIN_CASES ? spread(cases) : null, base: spread(base) })
+    const base = shorts === 0 ? spread(anyMove(1)) : shorts === cases.length ? spread(anyMove(-1)) : mixBase(anyMove(1), anyMove(-1), shorts / cases.length)
+    steps.push({ k, cases, open, stats: cases.length >= MIN_CASES ? spread(cases) : null, base })
   }
-  return { group: g, graded, steps, dplus: dplusSplit(sorted, candles, funding, step), backtest: null, from: sorted[0]?.at ?? 0, to: sorted.at(-1)?.at ?? 0 }
+  return { group: g, count: sorted.length, left, side, way, graded, steps, dplus: dplusSplit(sorted, candles, funding, step), backtest: null, from: sorted[0]?.at ?? 0, to: sorted.at(-1)?.at ?? 0 }
 }
 
 /** DaviddTech+ leaned the alert's way (upward for long, downward for short), or against it; null when neutral or none. */
@@ -225,7 +291,10 @@ export function dplusAgrees(a: TvAlert): boolean | null {
   return a.side === 'long' ? up : down
 }
 
-/** The moves after alerts where DaviddTech+ leaned the same way vs against, over the step closest to its 5 days. */
+/**
+ * The moves after alerts where DaviddTech+ leaned the same way vs against, over the step closest to its 5 days: of the
+ * cases graded at that step, so alerts closer together than it count once here too.
+ */
 function dplusSplit(sorted: readonly TvAlert[], candles: readonly Candle[], funding: readonly Funding[], step: number): Score['dplus'] {
   if (!sorted.some(a => a.dplus)) return null
   const days = sorted.find(a => a.dplus)?.dplus?.days ?? 5
@@ -233,13 +302,15 @@ function dplusSplit(sorted: readonly TvAlert[], candles: readonly Candle[], fund
   const k = [...STEPS].sort((x, y) => Math.abs(x - want) - Math.abs(y - want))[0] as number
   const agree: number[] = []
   const against: number[] = []
+  let next = 0
   for (const a of sorted) {
-    const v = dplusAgrees(a)
-    if (v === null) continue
     const i = firstOpenAfter(candles, a.at)
-    if (i < 0 || i + k - 1 >= candles.length) continue
+    if (i < next || i + k - 1 >= candles.length) continue
     const m = moveAt(candles, funding, i, k, signOf(a), step)
-    if (m !== null) (v ? agree : against).push(m)
+    if (m === null) continue
+    next = i + k
+    const v = dplusAgrees(a)
+    if (v !== null) (v ? agree : against).push(m)
   }
   return { agree, against, k }
 }
@@ -265,7 +336,11 @@ function stepRow(s: Step, dirWord: string): string {
   return `  ${String(s.k).padStart(2)} on: median ${pct(st.median, 1)} (middle half ${pct(st.p25, 1)} to ${pct(st.p75, 1)}), ${dirWord} ${share(st.up)} [${range(st)}] · any candle ${pct(s.base.median, 1)}, ${dirWord} ${share(s.base.up)}`
 }
 
-/** Whether the alert's share range sits above any candle's share at the 20-candle step. */
+/** What the alerts are held against, in words. */
+const anyOf = (sc: Score) => `any candle${sc.way === 'their way' ? ' with the same share of longs and shorts' : ''}`
+const leftOut = (sc: Score) => (sc.left === '' ? '' : ` (${sc.left} left out)`)
+
+/** Whether the alert's share range sits above any candle's share at the 20-candle step ("any candle" of the same mix, as the head says). */
 export function scoreVerdict(sc: Score): string | null {
   const s = sc.steps.find(x => x.k === 20) ?? sc.steps[0]
   if (!s?.stats) return null
@@ -277,8 +352,10 @@ export function scoreVerdict(sc: Score): string | null {
 /** The scorecard of one group, in full. */
 export function scoreText(sc: Score): string {
   const g = sc.group
-  const dirWord = g.side === 'short' ? 'down' : 'up'
-  const lines = [`${g.name} · ${g.coin} ${g.interval}${g.side ? ` · ${g.side}` : ''}: ${g.alerts.length} alert${g.alerts.length === 1 ? '' : 's'} from ${day(sc.from)} to ${day(sc.to)} UTC, ${sc.graded} graded (at each step, alerts closer together than that count once; funding counted, no fees).`]
+  const dirWord = sc.way
+  if (sc.count === 0) return `${g.name} · ${g.coin} ${g.interval}: nothing to grade${leftOut(sc)}.`
+  const fund = sc.isFundingPart ? 'Hyperliquid was busy, so not all funding is counted' : 'funding counted'
+  const lines = [`${g.name} · ${g.coin} ${g.interval}${sc.side ? ` · ${sc.side}` : ''}: ${sc.count} alert${sc.count === 1 ? '' : 's'} from ${day(sc.from)} to ${day(sc.to)} UTC${leftOut(sc)}, ${sc.graded} graded (at each step, alerts closer together than that count once; ${fund}, no fees${dirWord === 'their way' && sc.steps.some(s => s.stats) ? '; any candle here has the same share of longs and shorts' : ''}).`]
   for (const s of sc.steps) lines.push(stepRow(s, dirWord))
   const v = scoreVerdict(sc)
   if (v) lines.push(`  ${v}`)
@@ -288,13 +365,17 @@ export function scoreText(sc: Score): string {
       const a = spread(agree)
       const b = spread(against)
       lines.push(`  With DaviddTech+ leaning the same way (${agree.length}): median ${pct(a.median, 1)}, ${dirWord} ${share(a.up)}; leaning against (${against.length}): median ${pct(b.median, 1)}, ${dirWord} ${share(b.up)} (${k} on).`)
-    } else lines.push(`  DaviddTech+ leaned the same way ${agree.length} times and against ${against.length}: under ${MIN_CASES} each, too few to compare yet.`)
+    } else lines.push(`  DaviddTech+ leaned the same way ${agree.length} times and against ${against.length}: ${Math.max(agree.length, against.length) < MIN_CASES ? `under ${MIN_CASES} each` : `one side under ${MIN_CASES}`}, too few to compare yet.`)
   }
   if (sc.backtest) {
     const b = sc.backtest
     const live = sc.steps.find(x => x.k === b.k)?.stats
+    // Longs and shorts together: the rule is one of the two, so it is read its own alert's way and not against both.
+    const way = g.ruleSide === 'short' ? 'down' : 'up'
+    const isOwn = way !== dirWord
     if (b.n < MIN_CASES || !Number.isFinite(b.median)) lines.push(`  Backtest of the rule "${g.rule}": ${b.n} cases in this history, under ${MIN_CASES}: no numbers.`)
-    else lines.push(`  Backtest of the rule "${g.rule}" on the same history, ${b.k} on: median ${pct(b.median, 1)}, ${dirWord} ${share(b.up)} over ${b.n} cases · live: ${live ? `median ${pct(live.median, 1)}, ${dirWord} ${share(live.up)}` : `under ${MIN_CASES} cases yet`}.`)
+    // A short's median is its own gain, so its share is said as "their way": "median -5.9%, down 0%" reads as two sides.
+    else lines.push(`  Backtest of the rule "${g.rule}"${isOwn ? ` (${way === 'down' ? 'short' : 'long'})` : ''} on the same history, ${b.k} on: median ${pct(b.median, 1)}, ${isOwn && way === 'down' ? 'their way' : way} ${share(b.up)} over ${b.n} cases${isOwn ? '' : ` · live: ${live ? `median ${pct(live.median, 1)}, ${dirWord} ${share(live.up)}` : `under ${MIN_CASES} cases yet`}`}.`)
   }
   return lines.join('\n')
 }
@@ -303,9 +384,11 @@ export function scoreText(sc: Score): string {
 export function scoreRow(sc: Score): string {
   const g = sc.group
   const s = sc.steps.find(x => x.k === 20)
-  const head = `${g.name} · ${g.coin} ${g.interval}: ${g.alerts.length} fired`
-  if (!s?.stats) return `${head}, ${sc.graded} graded: no numbers under ${MIN_CASES}`
-  return `${head}, 20 on: median ${pct(s.stats.median, 1)}, ${g.side === 'short' ? 'down' : 'up'} ${share(s.stats.up)} vs any candle ${share(s.base.up)}`
+  if (sc.count === 0) return `${g.name} · ${g.coin} ${g.interval}: nothing to grade${leftOut(sc)}`
+  const head = `${g.name} · ${g.coin} ${g.interval}: ${sc.count} fired${leftOut(sc)}`
+  const n = s?.cases.length ?? 0
+  if (!s?.stats) return `${head}, ${n} case${n === 1 ? '' : 's'} 20 on: no numbers under ${MIN_CASES}`
+  return `${head}, 20 on: median ${pct(s.stats.median, 1)}, ${sc.way} ${share(s.stats.up)} vs ${anyOf(sc)} ${share(s.base.up)}`
 }
 
 /** Alerts the desk can't grade: not a Hyperliquid perp (stocks, currency pairs, or a ticker it can't read). */
@@ -313,8 +396,8 @@ export function ungradedLine(groups: readonly Group[]): string | null {
   const off = groups.filter(g => g.coin === null)
   if (off.length === 0) return null
   const n = off.reduce((a, g) => a + g.alerts.length, 0)
-  const names = off.slice(0, 4).map(g => `${g.name} (${g.alerts[0]?.ticker ?? '?'})`).join(', ')
-  return `${n} alert${n === 1 ? '' : 's'} not graded here, not a Hyperliquid perp: ${names}${off.length > 4 ? ', …' : ''}. Each keeps the DaviddTech+ forecast range it came with.`
+  const names = off.map(g => `${g.name} (${g.alerts[0]?.ticker ?? '?'})`).join(', ')
+  return `${n} alert${n === 1 ? '' : 's'} not graded here, not a Hyperliquid perp: ${names}. Each keeps the DaviddTech+ forecast range it came with.`
 }
 
 /** The latest alerts, newest first, one line each. */

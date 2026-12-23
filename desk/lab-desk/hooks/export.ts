@@ -580,7 +580,7 @@ function joinedPine(name: string, parts: readonly string[]): string[] {
  * candles, as the Lab test reads it) and has an "opens" and a "closes" alert. Parts that read what only the desk
  * watches are left out and named. Null when nothing of the open condition is left, or nothing would ever close it.
  */
-export function markerPine(o: { enter: Condition; exit: Condition | null; hold: number | null; side: 'long' | 'short'; name: string; rule: string; coin: string; interval: string }): { code: string; left: string[] } | null {
+export function markerPine(o: { enter: Condition; exit: Condition | null; hold: number | null; side: 'long' | 'short'; stop?: number; take?: number; name: string; rule: string; coin: string; interval: string }): { code: string; left: string[] } | null {
   const left: string[] = []
   const keep = (c: Condition) => {
     const out: string[] = []
@@ -594,24 +594,32 @@ export function markerPine(o: { enter: Condition; exit: Condition | null; hold: 
   const closes = o.exit ? keep(o.exit) : []
   if (opens.length === 0 || (closes.length === 0 && o.hold === null)) return null
   const long = o.side === 'long'
-  const closeIf = [...(closes.length > 0 ? [`closes_if`] : []), ...(o.hold !== null ? [`bar_index - opened_at >= ${o.hold}`] : [])].join(' or ')
+  const s = long ? 1 : -1
+  // Worked out as the Lab test does it, never rounded first: 1 + 0.14 is not quite 1.14, and a price can land right on it.
+  const level = (f: number, sign: number) => `close * (1 ${sign > 0 ? '+' : '-'} ${f})`
+  // The stop and take profit as the Lab test reads them: on every candle after the one it opened on, from its high and low.
+  const stops = [...(o.stop !== undefined ? [{ name: 'stop_at', said: 'the stop', at: level(o.stop, -s), if: long ? 'low <= stop_at' : 'high >= stop_at' }] : []), ...(o.take !== undefined ? [{ name: 'take_at', said: 'the take profit', at: level(o.take, s), if: long ? 'high >= take_at' : 'low <= take_at' }] : [])]
+  const closeIf = [...stops.map(x => x.if), ...(closes.length > 0 ? [`closes_if`] : []), ...(o.hold !== null ? [`bar_index - opened_at >= ${o.hold}`] : [])].join(' or ')
   const code = [
     ...header(`Workshop · ${o.name} · ${o.coin} ${o.interval}`, true),
     '',
     `// The tested rule (${o.side}): ${o.rule}`,
     ...(left.length > 0 ? [`// Left out, watched by the desk only (not the tested rule): ${left.join('; ')}`] : []),
     '// One trade at a time, read on closed candles, as the Lab test reads it.',
+    ...(stops.length > 0 ? [`// A candle that reaches ${stops.map(x => x.said).join(' or ')} closes the trade, as the Lab test fills ${stops.length > 1 ? 'them' : 'it'}; the alert comes when that candle closes.`] : []),
     '',
     ...joinedPine('opens_if', opens),
     ...(closes.length > 0 ? joinedPine('closes_if', closes) : []),
     '',
     'var int opened_at = na',
+    ...stops.map(x => `var float ${x.name} = na`),
     'bool opened = false',
     'bool closed = false',
     'if barstate.isconfirmed',
     '    if na(opened_at)',
     '        if bar_index >= 1 and opens_if',
     '            opened_at := bar_index',
+    ...stops.map(x => `            ${x.name} := ${x.at}`),
     '            opened := true',
     `    else if ${closeIf}`,
     '        opened_at := na',

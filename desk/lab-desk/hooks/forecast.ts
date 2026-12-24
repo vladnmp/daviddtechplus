@@ -192,22 +192,16 @@ export function stepWord(unit: string, steps: number): string {
   return steps === 1 ? noun : `${noun}s`
 }
 
+/** The 80% range in words. `lo` and `hi` come ready to print (prices here, percents in daviddtech-charts). */
+const wholeRange = (lo: string, hi: string, steps: number, unit: string) => `80% range ${lo} to ${hi} (${steps} ${stepWord(unit, steps)})`
+
 /**
- * The 80% range in words, in the first form that fits `columns`: one line
- * (F1, F2) or two (F3a or F4a, then F3b, F3c or F4b). `lo` and `hi` come
- * ready to print (prices here, percents in daviddtech-charts).
+ * The 80% range in words that fit `columns`: always one line, shorter in a narrow pane. It says no chance beyond either
+ * end (1.5.7, the owner's decision). daviddtech-charts words it the same way.
  */
 export function rangeCaption(lo: string, hi: string, steps: number, unit: string, columns: number): string[] {
-  const u = stepWord(unit, steps)
-  const isDays = u.startsWith('day')
-  const f1 = `80% range ${lo} to ${hi} · 1 in 10 ends above ${hi}, 1 in 10 below ${lo} (${steps} ${u})`
-  if (f1.length <= columns) return [f1]
-  const f2 = `80% range ${lo} to ${hi} · 1 in 10 ends above, 1 in 10 below (${steps} ${u})`
-  if (f2.length <= columns) return [f2]
-  const f3a = `80% range ${lo} to ${hi} (${steps} ${u})`
-  const first = f3a.length <= columns || !isDays ? f3a : `80% ${lo} to ${hi} (${steps}d)`
-  const seconds = [`1 in 10 ends above ${hi}, 1 in 10 below ${lo}`, '1 in 10 ends above, 1 in 10 below', '1 in 10 above, 1 in 10 below']
-  return [first, seconds.find(t => t.length <= columns) ?? '1 in 10 above, 1 in 10 below']
+  const whole = wholeRange(lo, hi, steps, unit)
+  return [whole.length <= columns || !stepWord(unit, steps).startsWith('day') ? whole : `80% ${lo} to ${hi} (${steps}d)`]
 }
 
 /**
@@ -228,18 +222,26 @@ export function legendLine(fan: Fan, lastPrice: number, fmt: (p: number) => stri
   return forms.find(t => t.length <= columns) ?? range50
 }
 
-export type FanCaption = { lineA: string; lineB: string; isLegend: boolean }
+/** `lineB` is '' where the pane shows the range line alone: then no row is kept for it. */
+export type FanCaption = { lineA: string; lineB: string }
+
+/** The legend shows where a pane is this many columns wider than the range line; a narrower one gives its row to the chart. */
+const LEGEND_ROOM = 36
 
 /**
- * The two caption rows under the chart (the source line is the third). Built
- * here from the forecast's percents and the chart's own price, so a
- * DaviddTech+ that shows only percents changes nothing.
+ * The caption under the chart: the range line, and the dim legend under it in a wide pane (the source line comes
+ * after them). Built here from the forecast's percents and the chart's own price, so a DaviddTech+ that shows only
+ * percents changes nothing.
  */
 export function fanCaption(fan: Fan, lastPrice: number, fmt: (p: number) => string, columns: number, askedAt = ''): FanCaption {
   const end = fanAt(fan, lastPrice, 1)
   const [lo, hi] = fan.range80 ?? [end.p10, end.p90]
-  const lines = rangeCaption(fmt(lo), fmt(hi), fan.steps, fan.unit, columns)
-  const [a = '', b] = lines
-  if (b !== undefined) return { lineA: a, lineB: b, isLegend: false }
-  return { lineA: a, lineB: legendLine(fan, lastPrice, fmt, columns, askedAt), isLegend: true }
+  const [lineA = ''] = rangeCaption(fmt(lo), fmt(hi), fan.steps, fan.unit, columns)
+  const isWide = columns - wholeRange(fmt(lo), fmt(hi), fan.steps, fan.unit).length >= LEGEND_ROOM
+  return { lineA, lineB: isWide ? legendLine(fan, lastPrice, fmt, columns, askedAt) : '' }
+}
+
+/** Rows the caption takes: 2 with the legend, 1 without, 0 with no range drawn. The pane keeps and draws exactly these. */
+export function captionRows(caption: FanCaption | null): number {
+  return caption === null ? 0 : caption.lineB === '' ? 1 : 2
 }

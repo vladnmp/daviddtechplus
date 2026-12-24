@@ -393,7 +393,7 @@ test('a planted pattern passes: held on the home coin and on the other coins at 
   const call = async (input: Record<string, unknown>) => String((await $.tool.call({ tool: TOOL, ...input } as never)).result ?? '')
   expect(await call({ action: 'card', name: 'push', rule: PLANT, coin: 'BTC', interval: '1h', deep: false })).toMatch(/^Workshop idea card: push\./)
   const text = await call({ action: 'run', name: 'push' })
-  expect(text).toMatch(/^Passed the history checks: your rule beat luck on BTC across every counted try, held on the unseen part, and held on 3 of 3 other coins at 2x the fee \(ETH held, SOL held, HYPE held\)\. Still only history\.$/m)
+  expect(text).toMatch(/^Passed the history checks: your rule beat luck on BTC (1h|4h|1d) across every try there, held on the unseen part, and held on 3 of 3 other coins at 2x the fee \(ETH held, SOL held, HYPE held\)\. Still only history\.$/m)
   expect(text).toMatch(/^Past cases: the open condition turned true \d+ times in the history read, the \d+ pinned on the chart \(the newest ones[^)]*, layer "cases"\)\./m)
   expect(text).toMatch(/^Built: a TradingView marker with "opens" and "closes" alerts \(workshop\/push\/marker\.pine\)\. With the DaviddTech Aid connector added \(davidd\.link\/daviddtechaid\), the marker is checked by it too\.$/m)
   expect(text).toMatch(/^After this: paste workshop\/push\/marker\.pine into TradingView.*\n(?:.*\n)?Next: \/lab-workshop check$/m)

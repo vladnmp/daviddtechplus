@@ -10,6 +10,7 @@ import { alertLine, cameWords, toastText, utcWords } from '../hooks/live'
 import type { TvAlert } from '../hooks/live'
 import { ALERTS_TOOL_NAME, READ_TOOL_NAME } from '../hooks/register'
 import { NOW, engine, everyFake, typed } from './fixtures'
+import { UNKNOWN_LINK } from './fixtures-r1'
 import { FEED, HOOK, START, WALLET, banned, gate, memStore, said } from './fixtures-r2'
 
 const H = 3_600_000
@@ -72,6 +73,8 @@ test('B6-1: with nothing typed, the next minute passes the hung read over', { ti
   await clock.advance(MIN)
   isHung = false
   await clock.advance(MIN)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(w.tally.feed).toHaveLength(2)
   expect(tvToasts(s.toasts)).toHaveLength(1)
 })
@@ -87,6 +90,8 @@ test('B6-2: a hung read that answers after it was passed over tells and keeps no
   await clock.advance(MIN)
   isHung = false
   await clock.advance(MIN)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(tvToasts(s.toasts)).toHaveLength(1)
   g.open()
   await clock.advance(5_000)
@@ -122,6 +127,8 @@ test('B6-3: an alert that reached the feed 3 h ago, while Claude Code was closed
   const s = said(on)
   await $.session.start(START)
   await clock.advance(MIN)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(tvToasts(s.toasts)).toEqual(['TradingView: Breakout · BTC 1h · short · came 09:00 UTC, 3 h ago', 'TradingView: Breakout · BTC 1h · short'])
   expect(s.notes).toEqual(tvToasts(s.toasts))
   expect(s.stays).toEqual([15_000, 15_000])
@@ -151,6 +158,8 @@ test('a typed list answers in 5 s from the alerts kept and says from when they a
   await clock.advance(3_000)
   g.open()
   await clock.advance(1_000)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(tvToasts(s.toasts)).toEqual(['TradingView: Breakout · BTC 1h · short'])
   // Read again, the list is as before: no "as of", its usual Next.
   isHung = false
@@ -201,6 +210,8 @@ test('the tool\'s list that joins the hung read of the minute answers in 8 s too
   expect(w.tally.feed).toHaveLength(1)
   g.open()
   await clock.advance(1_000)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(tvToasts(s.toasts)).toEqual(['TradingView: Breakout · BTC 1h · short'])
 })
 
@@ -220,6 +231,8 @@ test('/lab-tv link with a feed that does not answer is on after 5 s and says so;
   isHung = false
   list = [...list, row('3', NOW + 30_000)]
   await clock.advance(55_000)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(store.get('tvAlerts')).toHaveLength(3)
   expect(tvToasts(s.toasts)).toEqual(['TradingView: Breakout · BTC 1h · short'])
   // Read once, the feed's older alerts are told again as they come (they came while the desk was not reading).
@@ -276,6 +289,8 @@ test('the same link typed again while the minute\'s read is on its way waits on 
   await clock.advance(1_000)
   expect((await p).text).toMatch(/^TradingView alerts on: [^\n]* 1 alert from the last 30 days came in\.\n/)
   expect(w.tally.feed).toHaveLength(2)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(tvToasts(s.toasts)).toEqual(['TradingView: Breakout · BTC 1h · short'])
   expect(s.notes).toHaveLength(1)
 })
@@ -330,19 +345,20 @@ test('B4: a hung feed counts once per minute; /lab-tv off takes the line off; li
 })
 
 test('a renewed link is no miss: said once, no "not read" line and no more reads', { timeoutMs: 60_000 }, async ($, on) => {
-  const w = engine(on, { feed: () => undefined })
+  const w = engine(on, { feed: () => UNKNOWN_LINK })
   const clock = mock.clock(on, { now: NOW })
   memStore(on, { tvFeed: FEED })
   const s = said(on)
   await $.session.start(START)
   await clock.advance(6 * MIN)
-  expect(w.tally.feed).toHaveLength(1)
+  // Two reads in a row said so (1.5.7), then none any more.
+  expect(w.tally.feed).toHaveLength(2)
   expect(s.toasts.filter(t => t.startsWith('Your TradingView link was renewed'))).toHaveLength(1)
   expect(w.statuses.filter(t => t?.includes('not read'))).toEqual([])
   // A stopped read stays stopped, whatever is typed.
   await $.command.run(typed('lab-watch', 'list'))
   await clock.advance(6 * MIN)
-  expect(w.tally.feed).toHaveLength(1)
+  expect(w.tally.feed).toHaveLength(2)
 })
 
 test('B5: the minute\'s read the engine ended starts again with the next command, once', { timeoutMs: 60_000 }, async ($, on) => {
@@ -373,5 +389,7 @@ test('B5: after a reload with no session start, the first tool call brings the l
   expect(w.tally.feed).toHaveLength(1)
   // The cursor is the last alert kept, so nothing old is asked for again.
   expect(w.fetches.filter(f => f.includes('/tv/'))).toEqual([`GET ${FEED}?after=a`])
-  expect(w.tally.clearinghouseState).toEqual([NOW + 30_000, NOW + MIN])
+  // The address is back too: the coins and the markets at each look. This test's answer cannot be read, so the second
+  // try comes at the next look and the others 30 s apart.
+  expect(w.tally.clearinghouseState).toEqual([10, 20, 50].flatMap(s => [NOW + s * 1_000, NOW + s * 1_000]))
 })

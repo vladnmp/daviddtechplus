@@ -166,7 +166,7 @@ test('a 429 skips the next 1, then 2, then 4 checks; each skipped check is a mis
   expect(reads()).toEqual([60, 120, 210, 360])
   expect(w.statuses.filter(s => s?.includes('not checked'))[0]).toBe('Lab desk READ-ONLY · Alerts not checked since 12:00 UTC')
   const r = String((await $.tool.call({ tool: READ_TOOL_NAME } as never)).result)
-  expect(r).toContain('Alerts not checked since 12:00 UTC: Hyperliquid did not answer.')
+  expect(r).toContain('Alerts not checked since 12:00 UTC: Hyperliquid asked us to wait.')
   isBusy = false
   for (let k = 0; k < 5; k++) await clock.advance(30_000)
   expect(reads().at(-1)).toBe(510)
@@ -310,9 +310,10 @@ test('a Gold alert is not checked while the markets read is down, though the cry
   // The last markets read is good for a minute, then 3 checks in a row miss Gold.
   o.isXyzDown = true
   for (let k = 0; k < 6; k++) await clock.advance(30_000)
-  expect(w.statuses.at(-1)).toMatch(/^Lab desk READ-ONLY · Alerts not checked since 12:0[56] UTC$/)
+  // The BTC alert goes on being checked, so the line names the other one (1.5.7).
+  expect(w.statuses.at(-1)).toMatch(/^Lab desk READ-ONLY · Alerts not checked for Gold since 12:0[56] UTC$/)
   const r = await readText()
-  expect(r).toMatch(/Alerts not checked since 12:0[56] UTC: Hyperliquid did not answer\./)
+  expect(r).toMatch(/Alerts not checked for Gold since 12:0[56] UTC: Hyperliquid did not answer for it\. Your other alert is checked as usual\./)
   expect(r.match(/^Next: .*$/gm)).toEqual(['Next: /lab-alert list'])
   o.isXyzDown = false
   await clock.advance(30_000)

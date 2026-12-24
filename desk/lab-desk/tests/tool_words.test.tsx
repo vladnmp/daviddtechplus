@@ -55,7 +55,7 @@ test('five tools load by name and four stay in front, with every field they had'
     chart_swarm: 'rules,coin,interval,deep,fee,mark,file',
     chart_second_look: 'idea,coin,side',
     chart_alerts: 'action,link,name,count',
-    chart_trades: 'wallet,position,days,keep,review,check,size,notice',
+    chart_trades: 'wallet,position,days,keep,review,check,size,notice,live',
     chart_workshop: 'action,name,rule,idea,source,left_out,coin,interval,deep',
   })
   // The chart tool names the five, so an AI on an engine without listing lines still finds them.

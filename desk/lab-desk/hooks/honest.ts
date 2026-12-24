@@ -413,7 +413,10 @@ export type TestResult = {
   near: Nearby
   /** The luck check on the unseen part across every try there (null when it had too few trades, or lost). */
   luck: Luck | null
+  /** Different tests tried on this coin and interval so far. */
   tries: number
+  /** The same on all the coin's timeframes together, when it is more: a rule tried on five of them is five looks. */
+  coinTries?: number
   fundingFrom: number | null
   from: number
   to: number
@@ -585,6 +588,86 @@ export type Luck = {
   block: number
   /** Under LOW_POWER trades: a real effect can still be missed. */
   isLowPower: boolean
+} & Added
+
+/** What the coin's other timeframes did to a verdict (nothing here when no try there looked at the unseen part). */
+export type Added = {
+  /** Tries there that are in the chance. */
+  away?: number
+  /** Tries there that could not be run again, so they are not in it, by timeframe. */
+  left?: { interval: string; n: number }[]
+  /** The chance by the tries on this timeframe alone, when it beat luck by those and no longer does with the others. */
+  own?: number
+}
+
+/** Up to this many tries on another timeframe count one by one; more are run there as one family, or still count as this many when they can't be. */
+export const ONE_BY_ONE = 10
+/** Draws for a rule judged alone: finer than SPA_DRAWS, as its chance is taken times the tries. */
+export const ALONE_DRAWS = 10_000
+
+/**
+ * The tries on one other timeframe of the coin that looked at the unseen part: `n` are in the check, those of `family`
+ * run again together on that timeframe's own candles, the others one by one; `left` could not be run again and are not in it.
+ */
+export type Elsewhere = { interval: string; n: number; left: number; family?: { specs: readonly TestSpec[]; candles: readonly Candle[] } }
+
+/** A judged rule: its trades on candles [cut, end). */
+export type Judged = { spec: TestSpec; trades: readonly Trade[]; candles: readonly Candle[]; cut: number }
+
+/**
+ * The chance that luck gives a rule its strength on the coin's other timeframes, all added up: a rule tried on five of
+ * them had five goes at looking good. The sum is never under the true chance of them all together, so it is a little
+ * strict, never kind. A few tries on a timeframe count one by one, each with the rule's own chance alone; more are run
+ * as one family there (its unseen part, the market's own drift taken off, no funding), so 200 near-copies cost what the
+ * best of them could reach by luck, not 200 times.
+ */
+export function chanceElsewhere(rule: Judged, elsewhere: readonly Elsewhere[]): number {
+  if (!elsewhere.some(e => e.n > 0)) return 0
+  const { spec, trades, candles, cut } = rule
+  const row = barReturns(trades, candles, cut, candles.length, spec.side, spec.fee, true)
+  const block = blockLength(stepOf(candles), trades.map(t => t.j - t.i), candles.length - cut)
+  const alone = spaTest([row], { draws: ALONE_DRAWS, block, seed: seedOf(`${specKey(spec)}|${candles.length}|${candles.at(-1)?.t ?? 0}`) })
+  const strength = alone.t[0] ?? 0
+  if (!(strength > 0)) return 1
+  let sum = 0
+  for (const e of elsewhere) {
+    if (e.family) sum += familyChance(e.family.specs, e.family.candles, strength)
+    sum += Math.max(0, e.n - (e.family?.specs.length ?? 0)) * alone.p
+  }
+  return sum
+}
+
+/** The chance luck gives the best of these rules this strength on the unseen part of these candles. */
+function familyChance(specs: readonly TestSpec[], candles: readonly Candle[], strength: number): number {
+  const cut = sealIndex(candles.length)
+  const holds: number[] = []
+  const rows = specs.map(s => {
+    const trades = runTest(s, candles, [], cut)
+    for (const t of trades) holds.push(t.j - t.i)
+    return barReturns(trades, candles, cut, candles.length, s.side, s.fee, true)
+  })
+  const seed = seedOf(`${specs.map(specKey).join('|')}|${candles.length}|${candles.at(-1)?.t ?? 0}`)
+  return spaTest(rows, { block: blockLength(stepOf(candles), holds, candles.length - cut), seed }).chance(strength)
+}
+
+/** The time one candle spans. */
+const stepOf = (candles: readonly Candle[]): number => (candles.length > 1 ? (candles[1] as Candle).t - (candles[0] as Candle).t : 3_600_000)
+
+/** A verdict (its chance, whether it beats luck) with the coin's other timeframes added: it beats luck only while the sum is under the bar. */
+export function addElsewhere(p: number, survives: boolean, rule: Judged, elsewhere: readonly Elsewhere[]): { p: number; survives: boolean } & Added {
+  const left = elsewhere.filter(e => e.left > 0).map(e => ({ interval: e.interval, n: e.left }))
+  const gone = left.length > 0 ? { left } : {}
+  const away = elsewhere.reduce((a, e) => a + e.n, 0)
+  if (away === 0) return { p, survives, ...gone }
+  const all = Math.min(1, p + chanceElsewhere(rule, elsewhere))
+  const isStill = survives && all <= SPA_ALPHA
+  return { p: all, survives: isStill, away, ...(survives && !isStill ? { own: p } : {}), ...gone }
+}
+
+/** A test's result with the tries on the coin's other timeframes in its luck check (as it was when nothing was judged). */
+export function testElsewhere(r: TestResult, candles: readonly Candle[], elsewhere: readonly Elsewhere[]): TestResult {
+  if (!r.luck) return r
+  return { ...r, luck: { ...r.luck, ...addElsewhere(r.luck.p, r.luck.survives, { spec: r.spec, trades: r.unseen.trades, candles, cut: r.cut }, elsewhere) } }
 }
 
 export type HonestOptions = {
@@ -684,19 +767,55 @@ function partLine(name: string, r: PartResult, side: 'long' | 'short', isSeen = 
   return `${name}: ${r.n} trade${r.n === 1 ? '' : 's'}${open}, ${share(r.winShare)} won, average ${pct(r.avg)} a trade, all together ${pct(r.total, 1)}, deepest drop ${pct(r.maxDrawdown, 1)}, counted at trade closes (${side === 'long' ? 'just holding' : 'just staying short'}: ${pct(r.hold, 1)}).`
 }
 
+/** "6 on other timeframes", "1 on another timeframe". */
+export const onOthers = (n: number) => `${n} on ${n === 1 ? 'another timeframe' : 'other timeframes'}`
+/** "6 tries on other timeframes", "1 try on another timeframe": where no tries are named before it. */
+const triesOnOthers = (n: number) => onOthers(n).replace(' on ', n === 1 ? ' try on ' : ' tries on ')
+
+/**
+ * The tries on a coin over all its timeframes, "Try 9 on BTC (3 on 1h, 6 on other timeframes).", or '' when all of them
+ * were on this one (the line then says "3 tries on BTC 1h so far", as before). `where` is the coin and the interval;
+ * `many`: after a whole swarm, "Tries on BTC so far: 212 (200 on 4h, 12 on other timeframes).".
+ */
+export function triesSaid(r: { tries: number; coinTries?: number }, where: string, many = false): string {
+  const all = r.coinTries ?? r.tries
+  if (all <= r.tries) return ''
+  const at = where.lastIndexOf(' ')
+  const coin = where.slice(0, at)
+  return `${many ? `Tries on ${coin} so far: ${all}` : `Try ${all} on ${coin}`} (${r.tries} on ${where.slice(at + 1)}, ${onOthers(all - r.tries)}).`
+}
+
 /** The plain luck line, from the unseen part only. */
 export function luckLine(r: TestResult, where: string): string {
   const u = r.unseen
+  // On more than one timeframe the count over all of them ends the line; else the tries here, in brackets.
+  const all = triesSaid(r, where)
+  const tail = all === '' ? '' : ` ${all}`
+  // Judged alone though there are tries on other timeframes: none of them saw the unseen part, so the coin is named alone.
+  const first = `the first try on ${all === '' ? where : where.slice(0, where.lastIndexOf(' '))} to see the unseen part`
   const tries = `${r.tries} ${r.tries === 1 ? 'try' : 'tries'} on ${where} so far`
-  if (u.n < MIN_SCORED) return `Luck check: ${u.n} unseen trade${u.n === 1 ? '' : 's'}, too few to judge (${MIN_SCORED} needed; ${tries}).${r.isExtraMissing ? '' : r.venue === 'Binance' ? ' A looser entry or a shorter interval gives more.' : ' A looser entry, a shorter interval or "deep" for years of candles gives more.'}`
-  if (u.total <= 0 || u.avg <= 0) return `Luck check: on the unseen part it lost (${pct(u.total, 1)}), so whatever the seen part showed did not carry over (${tries}).`
+  const here = all === '' ? ` (${tries})` : ''
+  if (u.n < MIN_SCORED) return `Luck check: ${u.n} unseen trade${u.n === 1 ? '' : 's'}, too few to judge (${MIN_SCORED} needed${all === '' ? `; ${tries}` : ''}).${r.isExtraMissing ? '' : r.venue === 'Binance' ? ' A looser entry or a shorter interval gives more.' : ' A looser entry, a shorter interval or "deep" for years of candles gives more.'}${tail}`
+  if (u.total <= 0 || u.avg <= 0) return `Luck check: on the unseen part it lost (${pct(u.total, 1)}), so whatever the seen part showed did not carry over${here}.${tail}`
   const l = r.luck
-  if (!l) return `Luck check: not run (${tries}).`
-  const family = l.family > 1 ? `judged with all ${l.family} tries on ${where} that saw the unseen part` : r.older ? 'judged on its own (earlier tries could not be run again)' : `judged on its own, the first try on ${where} to see the unseen part`
+  if (!l) return `Luck check: not run${here}.${tail}`
+  const away = l.away ?? 0
+  const family =
+    l.family > 1
+      ? `judged with all ${l.family} tries on ${where} that saw the unseen part${away > 0 ? ` and ${onOthers(away)}` : ''}`
+      : away > 0
+        ? r.older
+          ? `judged with ${triesOnOthers(away)} (earlier tries on ${where} could not be run again)`
+          : `the first try on ${where} to see the unseen part, judged with ${triesOnOthers(away)}`
+        : r.older
+          ? 'judged on its own (earlier tries could not be run again)'
+          : `judged on its own, ${first}`
+  // It passed by the tries here and not with the others: said, so a changed verdict has its reason beside it.
+  const raised = l.own !== undefined ? ` By the tries on ${where} alone it would be ${chanceText(l.own)}; the other timeframes tried add the rest.` : ''
   const how = `Luck check (${family}, the market's own drift taken off, ${l.draws} reshuffles in blocks of ${l.block} candles)`
   return l.survives
-    ? `${how}: luck alone gives this ${chanceText(l.p)} of the time, so it beats luck${l.isLowPower ? ` (under ${LOW_POWER} trades, so a weak check)` : ''}. Still only history, so the next step is a new coin or a later stretch.`
-    : `${how}: luck alone gives this ${chanceText(l.p)} of the time, so it does not stand out from luck.${l.isLowPower ? ` With under ${LOW_POWER} trades a real effect can still be missed.` : ''}`
+    ? `${how}: luck alone gives this ${chanceText(l.p)} of the time, so it beats luck${l.isLowPower ? ` (under ${LOW_POWER} trades, so a weak check)` : ''}. Still only history, so the next step is a new coin or a later stretch.${tail}`
+    : `${how}: luck alone gives this ${chanceText(l.p)} of the time, so it does not stand out from luck.${raised}${l.isLowPower ? ` With under ${LOW_POWER} trades a real effect can still be missed.` : ''}${tail}`
 }
 
 /** Why a rule was not run, in a line: its averages need more candles than were read (see seenFits). */
@@ -793,7 +912,9 @@ export function acrossText(rows: readonly CoinRow[], interval: string): string {
       continue
     }
     const u = row.r.unseen
-    const tries = `${row.r.tries} ${row.r.tries === 1 ? 'try' : 'tries'}`
+    const all = row.r.coinTries ?? row.r.tries
+    // On more than one timeframe: the coin's tries on all of them, then those on this one.
+    const tries = all > row.r.tries ? `${all} tries, ${row.r.tries} on ${interval}` : `${row.r.tries} ${row.r.tries === 1 ? 'try' : 'tries'}`
     if (row.r.needs) {
       unrun++
       lines.push(`· ${row.coin}: not run, its averages take ${row.r.needs.warm} candles to settle, so it needs at least ${row.r.needs.candles} candles and ${row.r.needs.read} were read.`)
@@ -814,7 +935,7 @@ export function acrossText(rows: readonly CoinRow[], interval: string): string {
     else if (u.total <= 0 || u.avg <= 0 || !l) lines.push(`${head}; lost, so no luck check (${tries}).`)
     else {
       if (coinHeld(row.r)) passed++
-      lines.push(`${head}; luck alone gives this ${chanceText(l.p)} of the time, judged with ${l.family} ${l.family === 1 ? 'try' : 'tries'} there${l.survives ? ': beats luck' : ''} (${tries}).`)
+      lines.push(`${head}; luck alone gives this ${chanceText(l.p)} of the time, judged with ${l.family} ${l.family === 1 ? 'try' : 'tries'} there${l.away ? ` and ${onOthers(l.away)}` : ''}${l.left ? ` (${l.left.reduce((a, x) => a + x.n, 0)} more could not be run again)` : ''}${l.survives ? ': beats luck' : ''} (${tries}).`)
     }
   }
   // Coins actually run: one whose averages need more candles than it has was never tested, so it is no chance for luck.

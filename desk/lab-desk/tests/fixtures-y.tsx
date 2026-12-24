@@ -65,7 +65,8 @@ export async function desk($: Engine, on: On, opts: { wallet?: boolean; plan?: b
   const w = engine(on, {
     markets: true,
     position: (user, dex) => (user === WALLET || user === OTHER ? (dex === 'xyz' ? book.xyz : book.main) : stateOf([])),
-    orders: () => book.orders,
+    // Each dex answers with its own orders only, as Hyperliquid does (1.5.7: a row there says the markets are in use).
+    orders: (_, dex) => (Array.isArray(book.orders) ? book.orders.filter(o => /^(xyz:|GOLD$)/.test(String((o as { coin?: unknown }).coin)) === (dex === 'xyz')) : book.orders),
     fills: (_user, from, to, aggregate) => (aggregate ? book.joined : book.fills).filter(f => Number(f.time) >= from && Number(f.time) <= to),
     delay: body => book.hold?.(body),
     now: () => clock.now(),

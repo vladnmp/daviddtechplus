@@ -231,7 +231,7 @@ export const COMMANDS: readonly CommandWords[] = [
     name: 'lab-trades',
     group: 'Your trades',
     what: 'Show your own Hyperliquid trades on the chart, from a public address',
-    hint: '[0x address] | week | 3 days | review | check [size 0.25] | notice on|off | off',
+    hint: '[0x address] | week | 3 days | review | live | check [size 0.25] | notice on|off | off',
     next: 'Next: /lab-trades',
     words: [
       ['0x…', 'your trades from your public Hyperliquid address (kept on this PC)'],
@@ -239,8 +239,9 @@ export const COMMANDS: readonly CommandWords[] = [
       ['review', 'where your trades do worse than your usual'],
       ['check', 'does your position match your plan: a fresh read of your position and resting orders'],
       ['check size 0.25', "with your plan's size in coins (0.25 BTC)"],
-      ['notice off', 'stop the no-resting-stop notice; notice on turns it back on'],
+      ['notice off', 'stop only the message that a position has no stop on Hyperliquid; notice on brings it back'],
       ['off', 'forget the address'],
+      ['live', 'your own program on play money: its trades on the chart'],
     ],
   },
   {

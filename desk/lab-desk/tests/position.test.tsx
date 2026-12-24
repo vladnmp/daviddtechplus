@@ -269,10 +269,11 @@ test('the pane draws the position and says it in the header; practice hides both
   expect(asked).toEqual([])
   await $.command.run(typed('lab-trades', WALLET))
   await clock.advance(31_000)
-  // One pair per beat, to Hyperliquid only, with the type, the address and nothing else.
-  expect(asked.map(a => a.type)).toEqual(['clearinghouseState', 'frontendOpenOrders'])
+  // One pair at the first look, then the positions alone every 10 s; the markets' once each at first. To Hyperliquid only,
+  // with the type, the address and the dex, nothing else.
+  expect(asked.filter(a => !a.dex).map(a => a.type)).toEqual(['clearinghouseState', 'frontendOpenOrders', 'clearinghouseState', 'clearinghouseState'])
   const bodies = w.requests.filter(b => /clearinghouseState|frontendOpenOrders/.test(b)).map(b => JSON.parse(b) as Record<string, unknown>)
-  expect(bodies.every(b => Object.keys(b).join() === 'type,user' && b.user === WALLET)).toBe(true)
+  expect(bodies.every(b => ['type,user', 'type,user,dex'].includes(Object.keys(b).join()) && b.user === WALLET && (b.dex ?? 'xyz') === 'xyz')).toBe(true)
   expect(w.fetches.every(f => f.endsWith(INFO_URL) || !f.includes(WALLET))).toBe(true)
   // The store keeps the address (as before) and nothing of the position.
   expect(JSON.stringify([...store.entries()])).not.toMatch(/clearinghouse|assetPositions|entryPx/)
@@ -324,7 +325,7 @@ test('chart_trades position: the chart coin in words; none with the coins that a
   await $.command.run(typed('lab-trades', WALLET))
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const btc = String((await $.tool.call({ tool: TRADES_TOOL_NAME, position: true } as never)).result)
-  expect(btc).toMatch(/^Your BTC long: 0\.25 BTC from [\d,]+, now [\d,.]+ \([+−][\d.]+%, [+−]\$[\d,.]+\)\. Liquidation [\d,]+, [\d.]+% away\. Your stop [\d,]+ · your take profit [\d,]+\. Read from Hyperliquid for 0x12ab…9f3c; the address never goes to DaviddTech\. The desk never places or changes orders\.\nNext: \/lab-second-look long BTC here sets it against your own rules and the market now\.\n/)
+  expect(btc).toMatch(/^Your BTC long: 0\.25 BTC from [\d,]+, now [\d,.]+ \([+−][\d.]+%, [+−]\$[\d,.]+\)\. Liquidation [\d,]+, [\d.]+% away\. Your stop [\d,]+ · your take profit [\d,]+\. Read from Hyperliquid for 0x12ab…9f3c; the address never goes to DaviddTech\. The desk never places or changes orders\.\nResting orders: .*\nNext: \/lab-second-look long BTC here sets it against your own rules and the market now\.\n/)
   await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'SOL' } as never)
   const sol = String((await $.tool.call({ tool: TRADES_TOOL_NAME, position: true } as never)).result)
   expect(sol).toMatch(/^No open SOL position for 0x12ab…9f3c\. Open now: BTC long, ETH short\. Read from Hyperliquid/)
@@ -341,7 +342,7 @@ test('chart_trades position: the chart coin in words; none with the coins that a
   for (const t of [btc, sol, gold]) expect(t).not.toMatch(banned)
 })
 
-test('the open time is looked for again when the fills were read before the position opened, three looks at most', { timeoutMs: 30_000 }, async ($, on) => {
+test('the open time is looked for again when the fills were read before the position opened; one that is never found costs a few reads, not one a look', { timeoutMs: 30_000 }, async ($, on) => {
   let opened = false
   let size = '0.25'
   let fillReads = 0
@@ -373,35 +374,39 @@ test('the open time is looked for again when the fills were read before the posi
   await clock.advance(61_000)
   await clock.advance(1_000)
   expect(await dot()).toBe(true)
-  // Another position (turned short) whose open is never in the fills: three looks in all, then no more fills are read.
+  // Another position (turned short) whose open is never in the fills: five looks and the chart's own three, then only
+  // the slow ones, one of each kind in ten minutes.
   size = '-0.5'
   await clock.advance(240_000)
   expect(await dot()).toBe(false)
   const reads = fillReads
   await clock.advance(300_000)
-  expect(fillReads).toBe(reads)
+  expect(fillReads - reads).toBeLessThanOrEqual(2)
   pane.unmount()
 })
 
-test('the position is read once per 30 s beat at most, a failed read keeps the last one, and an old read is not drawn', { timeoutMs: 20000 }, async ($, on) => {
+test('the resting orders are read once per 30 s at most and the positions every 10 s, a failed read keeps the last one, and an old read is not drawn', { timeoutMs: 20000 }, async ($, on) => {
   let isDown = false
   const asked: string[] = []
   engine(on, {
     position: (user, dex) => {
       asked.push(`state ${dex ?? 'main'}`)
+      if (dex === 'xyz') return stateOf([])
       return isDown ? null : stateOf([posRow('BTC', '0.1', String(round(lastClose)), null)])
     },
-    orders: () => (isDown ? null : []),
+    orders: (_, dex) => {
+      asked.push(`orders ${dex ?? 'main'}`)
+      return isDown ? null : []
+    },
   })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(typed('lab-trades', WALLET))
   await $.command.run(typed('lab-chart', 'BTC 5m'))
-  // The 5m chart refreshes every 15 s: the position every other beat.
+  // The 5m chart refreshes every 15 s and reads nothing of its own while the reader's beat runs.
   await clock.advance(61_000)
-  expect(asked.length).toBeGreaterThanOrEqual(2)
-  expect(asked.length).toBeLessThanOrEqual(3)
+  expect(['state main', 'orders main', 'state xyz', 'orders xyz'].map(x => asked.filter(a => a === x).length)).toEqual([7, 3, 2, 1])
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const chip = async () => (await pane.find({ type: 'Text', text: /^Your BTC long/ }))?.text
   expect(await chip()).toMatch(/^Your BTC long/)

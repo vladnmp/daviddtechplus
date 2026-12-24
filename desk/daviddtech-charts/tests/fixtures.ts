@@ -207,3 +207,87 @@ ${HEAD}
 `
 
 export const ERROR_TEXT = '{"error": "unknown_symbol", "message": "No data for ZZZZ."}'
+
+// What the server answers when the assistant passes the member's live price (price_now): written by the server code
+// from test data, with the parts a chart does not read cut. Major levels carry "; 9 touches".
+export const BRIEF_NOW_MD = `**DEMO by Fri 9 Oct: 80% range ≈118.92 to ≈133.38 at your 123.45. 67% chance it ends above the Fri 2 Oct close.**
+
+## DaviddTech+ Alpha Brief: DEMO (equity), next 5 trading sessions
+**Upward lean, high conviction.** Central path +2.02% (≈125.94) by session 5, 80% range -3.67% to +8.04% (≈118.92 to 133.38 at your 123.45), P(up) 0.672.
+Data: end-of-day; reference = 2026-10-02 close.
+*Levels and ranges are measured from the 2026-10-02 close and shown as prices at the member's live price 123.45: price = 123.45 × (1 + %/100). ≈ marks these prices.*
+Last sessions (day change): 2026-09-28 -1.45%, 2026-09-29 +1.52%, 2026-09-30 +1.61%, 2026-10-01 +0.38%, 2026-10-02 +2.13%.
+
+### Forecast path — spreadsheet-ready CSV (% from the reference close)
+\`\`\`csv
+step,session,p10,p25,p50,p75,p90,prob_up
+1,2026-10-05,-2.14,-0.96,0.40,1.78,3.01,0.579
+2,2026-10-06,-2.79,-1.12,0.80,2.77,4.52,0.611
+3,2026-10-07,-3.19,-1.15,1.21,3.63,5.80,0.635
+4,2026-10-08,-3.47,-1.12,1.61,4.43,6.96,0.655
+5,2026-10-09,-3.67,-1.04,2.02,5.19,8.04,0.672
+\`\`\`
+Price at your 123.45 = 123.45 × (1 + %/100).
+
+### Levels (% from reference; ≈ at your 123.45)
+- Resistance: +0.39% (≈123.93, swing high 73 sessions ago) — touch 91%; +1.73% (≈125.59, swing high 24 sessions ago) — touch 67%; +3.46% major (≈127.72, swing high 79 sessions ago; 9 touches) — touch 44%
+- Support: -1.43% (≈121.68, swing low 101 sessions ago) — touch 60%; -2.74% major (≈120.07, swing low 105 sessions ago; 8 touches) — touch 38%; -6.18% major (≈115.82, 60-session low; 9 touches) — touch 7%
+- **Break level (upward lean) -2.74% (≈120.07) — touch 38%:** A daily close below -2.74% (major support: swing low 105 sessions ago; 8 touches) would contradict the upward lean.
+`
+
+/** The structured content beside BRIEF_NOW_MD: the fields its levels come from. */
+export const BRIEF_NOW_JSON = {
+  instrument: { symbol: 'DEMO', asset_class: 'equity' },
+  horizon: { steps: 5, unit: 'trading sessions' },
+  data: { last_session: '2026-10-02', reference_price: null },
+  headline: { expected_move_pct: 2.02, range_80_pct: [-3.67, 8.04], prob_up_at_horizon: 0.672 },
+  forecast_path: [],
+  levels: {
+    resistances: [
+      { kind: 'resistance', pct_from_reference: 0.39, price: null, price_at_yours: 123.93, strength: 'minor', basis: 'swing high 73 sessions ago', touch_probability: 0.911 },
+      { kind: 'resistance', pct_from_reference: 1.73, price: null, price_at_yours: 125.59, strength: 'minor', basis: 'swing high 24 sessions ago', touch_probability: 0.674 },
+      { kind: 'resistance', pct_from_reference: 3.46, price: null, price_at_yours: 127.72, strength: 'major', basis: 'swing high 79 sessions ago; 9 touches', touch_probability: 0.436 },
+    ],
+    supports: [
+      { kind: 'support', pct_from_reference: -1.43, price: null, price_at_yours: 121.68, strength: 'minor', basis: 'swing low 101 sessions ago', touch_probability: 0.599 },
+      { kind: 'support', pct_from_reference: -2.74, price: null, price_at_yours: 120.07, strength: 'major', basis: 'swing low 105 sessions ago; 8 touches', touch_probability: 0.377 },
+      { kind: 'support', pct_from_reference: -6.18, price: null, price_at_yours: 115.82, strength: 'major', basis: '60-session low; 9 touches', touch_probability: 0.073 },
+    ],
+    invalidation: { pct_from_reference: -2.74, price: null, price_at_yours: 120.07, applies_to: 'upward lean', touch_probability: 0.377 },
+  },
+}
+
+export const CARD_NOW_MD = `**DEMO by Fri 9 Oct: 80% range ≈1,189.19 to ≈1,333.75 at your 1,234.5. 67% chance it ends above the Fri 2 Oct close.**
+## DEMO: next 5 trading sessions (card)
+**Upward lean, high conviction.** 80% range -3.67% to +8.04% (≈1,189.19 to 1,333.75 at your 1,234.5), central path +2.02% (≈1,259.44), P(up) 0.672; reference = 2026-10-02 close.
+*Levels and ranges are measured from the 2026-10-02 close and shown as prices at the member's live price 1,234.5: price = 1,234.5 × (1 + %/100). ≈ marks these prices.*
+- Storm 2/5 (normal); volatility calm, typical daily move 1.57%.
+- Nearest resistance +0.39% (≈1,239.31) — touch 91%, support -1.43% (≈1,216.85) — touch 60%.
+- Break level (upward lean) -2.74% (≈1,200.67) — touch 38%.
+Builds on this: the full brief (the same request without the card view, free today) has the path by step, scenarios and every level.
+*Source: DaviddTech+ (skool.com/daviddtech/about)*
+`
+
+export const ODDS_NOW_MD = `**NVDA by Fri 9 Oct: 80% range ≈1,189.19 to ≈1,333.75 at your 1,234.5. 67% chance it ends above the Fri 2 Oct close.**
+
+## NVDA odds by 9 Oct (5 trading sessions from the 2 Oct close)
+
+*Levels are measured from the 2 Oct close and shown as prices (≈) at your 1,234.5.*
+
+| Level at your 1,234.5 | From close | Touch by 9 Oct | Finish beyond on 9 Oct |
+|---|---|---|---|
+| ≈1,271.54 | +3.00% | 48% | 42% (at or above) |
+| ≈1,300 | +5.31% | 24% | 24% (at or above) |
+
+On 9 Oct: 80% range -3.67% to +8.04% (≈1,189.19 to 1,333.75 at your 1,234.5), middle +2.02% (≈1,259.44), chance higher 67%.
+
+Touch chance by step (CSV):
+\`\`\`csv
+step,session,touch 1271.54,touch 1300
+1,2026-10-05,0.109,0.009
+2,2026-10-06,0.253,0.055
+3,2026-10-07,0.352,0.131
+4,2026-10-08,0.426,0.188
+5,2026-10-09,0.482,0.242
+\`\`\`
+`

@@ -8,7 +8,7 @@ import type { Palette } from './draw'
 import { PALETTES, fmtTick, niceTicks } from './draw'
 import { fmtPrice } from './data'
 import type { TestResult, TestSpec, Trade } from './honest'
-import { MIN_UNSEEN, chanceText, holdMade, stopSaid } from './honest'
+import { MIN_UNSEEN, chanceText, holdMade, stopSaid, triesSaid } from './honest'
 import { conditionSeries } from './history'
 import { dropShort, tradesDrop } from './drawdown_mc'
 import { BEST_LEFT_OUT, withoutBest } from './livefill'
@@ -584,8 +584,10 @@ export function testerSvg(o: TesterInput): string {
   // ---- Two grey lines: the earlier part, and what the check counted; the source and date at the right.
   const s = r.seen
   const first = s.n > 0 ? `The earlier 70%, seen while making the rule: ${resultPct(s.total)}, ${s.n} trade${s.n === 1 ? '' : 's'}, ${Math.round(s.winShare * 100)}% won.` : 'The earlier 70%, seen while making the rule: no trades.'
-  // The luck check's own count (luckLine): the tries that saw the unseen part, next to every try there.
-  const counted = !l
+  // The luck check's own count (luckLine): the tries that saw the unseen part, next to every try there. With tries on
+  // the coin's other timeframes the sum over all of them, as the luck line ends with it.
+  const all = triesSaid(r, where)
+  const counted = all !== '' ? all : !l
     ? `${r.tries} ${r.tries === 1 ? 'try' : 'tries'} on ${where} so far.`
     : l.family > 1
       ? r.tries > l.family

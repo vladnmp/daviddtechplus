@@ -102,7 +102,8 @@ test('rules that never trade sit out; the same rows give the same answer', () =>
   const rows = [new Float64Array(300), barReturns(tr, c, 700, 1000, 'long', 0.00045, true)]
   const a = spaTest(rows, { block: 24, draws: 199, seed: 4 })
   const b = spaTest(rows, { block: 24, draws: 199, seed: 4 })
-  expect(a).toEqual(b)
+  // chance is a function (1.5.7): two are never the same thing, what they answer is.
+  expect({ ...a, chance: a.chance(2) }).toEqual({ ...b, chance: b.chance(2) })
   expect(a.used).toBe(1)
   expect(a.adjusted[0]).toBe(1)
   expect(spaTest([], { block: 24 }).p).toBe(1)

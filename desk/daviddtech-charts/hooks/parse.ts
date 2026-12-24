@@ -287,8 +287,10 @@ export function fromText(tool: ToolName, text: string, at: number): Chart | null
 
 const BRIEF_HEAD = /^## DaviddTech\+ Alpha Brief: (.+?) \((equity|etf|fx|crypto)\), next (\d+) (.+?)\s*$/m
 const CARD_HEAD = /^## (.+?): next (\d+) (.+?) \(card\)\s*$/m
-const LEVEL_ITEM = new RegExp(`^${PCT}%( major)? \\((?:=([-\\d.,e+]+), )?(.*?)\\)(?: — touch ${CH})?$`)
-const BREAK = new RegExp(`^- (?:\\*\\*)?Break level \\(([^)]+)\\) ${PCT}%(?: \\(=([^)]+)\\))?(?: — touch ${CH})?`, 'm')
+// "=" is the data's own price; "≈" is the level at the member's live price, which a chart in % from the close leaves out
+const PRICE = '(?:=([-\\d.,e+]+)|≈[-\\d.,e+]+)'
+const LEVEL_ITEM = new RegExp(`^${PCT}%( major)? \\((?:${PRICE}, )?(.*?)\\)(?: — touch ${CH})?$`)
+const BREAK = new RegExp(`^- (?:\\*\\*)?Break level \\(([^)]+)\\) ${PCT}%(?: \\(${PRICE}\\))?(?: — touch ${CH})?`, 'm')
 
 function headline(body: string): Pick<Chart, 'range80' | 'middle' | 'chanceHigher' | 'asOf'> {
   const range = new RegExp(`80% range ${PCT}% to ${PCT}%`).exec(body)
@@ -331,7 +333,7 @@ function briefText(tool: ToolName, text: string, at: number): Chart | null {
   for (const kind of ['resistance', 'support'] as const) {
     const line = new RegExp(`^- ${kind === 'resistance' ? 'Resistance' : 'Support'}: (.+)$`, 'm').exec(body)
     if (!line || line[1] === 'none mapped nearby') continue
-    for (const item of (line[1] ?? '').split('; ')) {
+    for (const item of (line[1] ?? '').split(/; (?=[+-]\d)/)) {   // not at "...; 9 touches)" inside a level
       const m = LEVEL_ITEM.exec(item.trim())
       if (!m) continue
       levels.push({
@@ -361,7 +363,7 @@ function cardText(tool: ToolName, text: string, at: number): Chart | null {
   const levels: ChartLevel[] = []
   const near = /^- Nearest (.+)\.\s*$/m.exec(body)
   for (const item of (near?.[1] ?? '').split(/, (?=resistance|support)/)) {
-    const m = new RegExp(`^(resistance|support) ${PCT}%(?: \\(=([^)]+)\\))?(?: — touch ${CH})?$`).exec(item.trim())
+    const m = new RegExp(`^(resistance|support) ${PCT}%(?: \\(${PRICE}\\))?(?: — touch ${CH})?$`).exec(item.trim())
     if (!m) continue
     const kind = m[1] as 'resistance' | 'support'
     levels.push({ name: kind, pct: Number(m[2]), price: priceOf(m[3]), touch: m[4] ? readChance(m[4]) : null, kind, major: false })
@@ -401,7 +403,7 @@ function oddsText(tool: ToolName, text: string, at: number): Chart | null {
     odds.push({ name, values: [m[5] === 'higher' ? 1 : 0, ...(columns[j] ?? [])] })
   })
   if (!levels.length) return null
-  const end = new RegExp(`On .+?: 80% range ${PCT}% to ${PCT}%, middle ${PCT}%, chance higher ${CH}\\.`).exec(body)
+  const end = new RegExp(`On .+?: 80% range ${PCT}% to ${PCT}%(?: \\(≈[^)]+\\))?, middle ${PCT}%(?: \\(≈[^)]+\\))?, chance higher ${CH}\\.`).exec(body)
   const endDate = sessions.length ? sessions[sessions.length - 1]! : null
   return finish({
     ...base(tool, 'odds', 'text', at),

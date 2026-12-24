@@ -1,7 +1,8 @@
 // 1.5.6 B7: the no-stop notice. While a public address is kept, the desk reads its open positions and resting orders
-// every 30 s, with a chart open or not, and says once per position that no stop rests on it, or that one is not
-// reduce-only: a toast, a notification and the next chart_read. Silent in practice, off with /lab-trades notice off,
+// with a chart open or not, and says once per position that no stop rests on it, or that one is not reduce-only: a toast, a notification and the next chart_read. Silent in practice, off with /lab-trades notice off,
 // and never after a read that failed (that is "Position not read since", B4). Read-only: two public reads, nothing else.
+// 1.5.7: one reader for the list of open trades, the notice and the bell: the positions every 10 s, the pair every 30 s
+// (tests/open_reads.test.tsx has the rest of it).
 
 import { expect, mock, test } from 'claude-code/testing'
 
@@ -9,15 +10,17 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
 import { CHART_TOOL_NAME, READ_TOOL_NAME, TRADES_TOOL_NAME, noticeSet } from '../hooks/register'
-import { READS_IN_ROW, dueNotices, noticeSetText, noticeText, openNow, rowBroken, seenAfter, toldAfter, toldFrom, toldId, toldMerged, toldWith } from '../hooks/stopnotice'
+import { READS_IN_ROW, dueNotices, noticeSetText, noticeText, openNow, seenAfter, toldAfter, toldFrom, toldId, toldMerged, toldWith } from '../hooks/stopnotice'
 import type { OpenNow, Seen, Told } from '../hooks/stopnotice'
-import { NOW, engine, everyFake, typed } from './fixtures'
+import { NOW, PANE, engine, everyFake, typed } from './fixtures'
 import type { WorldOptions } from './fixtures'
 import { START, WALLET, banned, gate, memStore, posRow, said, stateOf, stopRow } from './fixtures-r2'
 
 const HALF = 30_000
 const MIN = 60_000
-const NO_STOP = 'Your BTC long has no resting stop.'
+const NO_STOP = 'Your BTC long has no stop on Hyperliquid.'
+/** What the notice says in chart_read. */
+const SAID = /(has|have) no stop on|resting stop/
 
 /** The wallet's rows on the main dex and the markets' dex, changed by the test as it goes; null: Hyperliquid answers 503. */
 type Book = { main: { pos: unknown[]; orders: unknown[] } | null; xyz: { pos: unknown[]; orders: unknown[] } }
@@ -28,14 +31,14 @@ const answers = (b: Book): Pick<WorldOptions, 'position' | 'orders'> => ({
   orders: (user, dex) => (user !== WALLET ? [] : dex === 'xyz' ? b.xyz.orders : b.main === null ? null : b.main.orders),
 })
 
-/** A desk with the address kept from an earlier session (no chart, no alert), its watch due every 30 s. */
+/** A desk with the address kept from an earlier session (no chart, no alert), its watch due every 10 s. `reads`: the positions and the orders asked for, on the main dex or the markets'. */
 async function deskOf($: Engine, on: On, b: Book, more: WorldOptions = {}, kept: Record<string, unknown> = {}) {
   const w = engine(on, { ...answers(b), now: () => clock.now(), ...more })
   const clock = mock.clock(on, { now: NOW })
   const store = memStore(on, { tvWallet: WALLET, ...kept })
   const s = said(on)
   await $.session.start(START)
-  const reads = () => [(w.tally.clearinghouseState ?? []).length, (w.tally.frontendOpenOrders ?? []).length]
+  const reads = (dex?: string) => ['clearinghouseState', 'frontendOpenOrders'].map(t => w.requests.filter(r => r.includes(`"${t}"`) && r.includes('"dex"') === (dex !== undefined)).length)
   const readTool = async () => String((await $.tool.call({ tool: READ_TOOL_NAME } as never)).result)
   return { w, clock, store, s, reads, readTool }
 }
@@ -62,19 +65,19 @@ test('pure: what rests on each open position: none, a stop, or one that is not r
 test('pure: the words, one text however many positions there are', () => {
   const p = (coin: string, side: 'long' | 'short', found: OpenNow['found'], stops: number[] = []): OpenNow => ({ key: `${WALLET}|${coin}|${side}`, coin, side, size: 1, entry: 100, found, stops })
   expect(noticeText([p('BTC', 'long', 'none')])).toBe(NO_STOP)
-  expect(noticeText([p('BTC', 'long', 'none'), p('ETH', 'short', 'none'), p('xyz:GOLD', 'long', 'none')])).toBe('Your BTC long and 2 more have no resting stop.')
-  expect(noticeText([p('xyz:GOLD', 'short', 'none')])).toBe('Your Gold short has no resting stop.')
+  expect(noticeText([p('BTC', 'long', 'none'), p('ETH', 'short', 'none'), p('xyz:GOLD', 'long', 'none')])).toBe('Your BTC long and 2 more have no stop on Hyperliquid.')
+  expect(noticeText([p('xyz:GOLD', 'short', 'none')])).toBe('Your Gold short has no stop on Hyperliquid.')
   expect(noticeText([p('BTC', 'long', 'loose', [45_235])])).toBe("Your BTC long's stop at 45,235 is not reduce-only: once the position closes it would open a short.")
   expect(noticeText([p('ETH', 'short', 'loose', [3300, 3400])])).toBe("Your ETH short's stops at 3,300.0 and 3,400.0 are not reduce-only: once the position closes they would open a long.")
-  expect(noticeText([p('SOL', 'long', 'none'), p('BTC', 'long', 'loose', [45_235]), p('ETH', 'long', 'loose', [3000])])).toBe("Your SOL long has no resting stop. Your BTC long's stop at 45,235 is not reduce-only: once the position closes it would open a short. 1 more of your positions has a stop like that.")
+  expect(noticeText([p('SOL', 'long', 'none'), p('BTC', 'long', 'loose', [45_235]), p('ETH', 'long', 'loose', [3000])])).toBe("Your SOL long has no stop on Hyperliquid. Your BTC long's stop at 45,235 is not reduce-only: once the position closes it would open a short. 1 more of your positions has a stop like that.")
   expect(noticeText([])).toBe('')
   expect(noticeSetText(false, true)).toBe('No-stop notice off. /lab-trades notice on turns it back on.\nNext: /lab-trades notice on')
-  expect(noticeSetText(true, true)).toBe('No-stop notice on: the desk tells you once when a position of yours has no resting stop. /lab-trades notice off stops it.\nNext: /lab-trades check')
+  expect(noticeSetText(true, true)).toBe('No-stop notice on: the desk tells you once when a position of yours has no stop on Hyperliquid. /lab-trades notice off stops it.\nNext: /lab-trades check')
   expect(noticeSetText(true, false)).toMatch(/No address set yet\.\nNext: ask Claude "set my Hyperliquid address for the Lab"$/)
   for (const t of [noticeText([p('BTC', 'long', 'loose', [1, 2, 3, 4, 5])]), noticeSetText(true, false), noticeSetText(false, true)]) expect(t).not.toMatch(banned)
 })
 
-test('pure: due only after 2 minutes and two reads in a row that found the same; a failed read starts the row again', () => {
+test('pure: due only after 2 minutes and two reads in a row that found the same; one the desk cannot follow for a moment starts the row again', () => {
   const row: OpenNow = { key: 'k', coin: 'BTC', side: 'long', size: 1, entry: 100, found: 'none', stops: [] }
   let seen: Seen[] = []
   const at = (ms: number, r: OpenNow[] = [row]) => (seen = seenAfter(seen, '', r, NOW + ms))
@@ -86,7 +89,8 @@ test('pure: due only after 2 minutes and two reads in a row that found the same;
   expect(dueNotices(seen, [])).toEqual([])
   at(2 * MIN)
   expect(dueNotices(seen, []).map(p => p.coin)).toEqual(['BTC'])
-  seen = rowBroken(seen, '')
+  // Its row could not be read, or it was gone from one read.
+  seen = seenAfter(seen, '', [], NOW + 2 * MIN, () => true)
   expect(dueNotices(seen, [])).toEqual([])
   at(3 * MIN)
   expect(dueNotices(seen, [])).toEqual([])
@@ -109,12 +113,15 @@ test('pure: a told position stays told through an add and a partial close; close
   const row = (size: number, entry: number): OpenNow => ({ key: 'k', coin: 'BTC', side: 'long', size, entry, found: 'none', stops: [] })
   const first = seenAfter([], '', [row(1, 100)], NOW)
   const told = toldWith([], first)
-  expect(told).toEqual([{ id: toldId({ key: 'k', entry: 100 }), dex: '', kinds: ['none'] }])
+  const id = toldId({ key: 'k', entry: 100 })
+  expect(told).toEqual([{ id, dex: '', kinds: ['none'], row: `nostop:${id}` }])
   const part = seenAfter(first, '', [row(0.5, 100)], NOW + HALF)
   expect(toldAfter(told, first, part, '')).toEqual(told)
   const added = seenAfter(part, '', [row(2, 110)], NOW + MIN)
   const moved = toldAfter(told, part, added, '')
   expect(moved.map(t => t.id)).toEqual([toldId({ key: 'k', entry: 110 })])
+  // The bell's row keeps the name of the first notice.
+  expect(moved.map(t => t.row)).toEqual([`nostop:${id}`])
   expect(added[0]?.firstAt).toBe(NOW)
   // Closed and opened again with less size and another entry, between two reads.
   const again = seenAfter(added, '', [row(1, 120)], NOW + 2 * MIN)
@@ -137,7 +144,7 @@ test('B7-1: with no chart open, nothing before 2 minutes, then one toast, one no
   await clock.advance(MIN)
   await clock.advance(MIN)
   expect(s.toasts).toEqual([])
-  expect(await readTool()).not.toContain('resting stop')
+  expect(await readTool()).not.toMatch(SAID)
   await clock.advance(MIN)
   expect(s.toasts).toEqual([NO_STOP])
   expect(s.stays).toEqual([15_000])
@@ -145,12 +152,12 @@ test('B7-1: with no chart open, nothing before 2 minutes, then one toast, one no
   const lines = (await readTool()).split('\n')
   expect(lines).toContain(NO_STOP)
   expect(lines.filter(l => l.startsWith('Next: '))).toEqual(['Next: /lab-trades check'])
-  expect(await readTool()).not.toContain('resting stop')
+  expect(await readTool()).not.toMatch(SAID)
   for (let k = 0; k < 20; k++) await clock.advance(HALF)
   expect([s.toasts.length, s.notes.length]).toEqual([1, 1])
   // Told, as a fingerprint only: no address, coin, size or price of the position.
   const kept = JSON.stringify(store.get('noStopTold'))
-  expect(kept).toMatch(/^\[\{"id":"[0-9a-z]+","dex":"","kinds":\["none"\]\}\]$/)
+  expect(kept).toMatch(/^\[\{"id":"([0-9a-z]+)","dex":"","kinds":\["none"\],"row":"nostop:\1"\}\]$/)
   expect([...store.entries()].filter(([k]) => k !== 'tvWallet').map(([, v]) => JSON.stringify(v)).join(' ')).not.toMatch(/0x12ab|95000|entryPx|assetPositions/)
 })
 
@@ -158,6 +165,7 @@ test('B7-1: the address set now starts the watch; its reply reads no position by
   const b = book([posRow('BTC', '0.25', '95000.0')])
   const w = engine(on, { ...answers(b), now: () => clock.now() })
   const clock = mock.clock(on, { now: NOW })
+  const main = (type: string) => w.requests.filter(r => r.includes(`"${type}"`) && !r.includes('"dex"')).length
   memStore(on)
   const s = said(on)
   await $.session.start(START)
@@ -168,7 +176,7 @@ test('B7-1: the address set now starts the watch; its reply reads no position by
   // The same address again keeps the same watch.
   await $.command.run(typed('lab-trades', WALLET))
   for (let k = 0; k < 5; k++) await clock.advance(HALF)
-  expect(w.tally.clearinghouseState).toHaveLength(5)
+  expect([main('clearinghouseState'), main('frontendOpenOrders')]).toEqual([15, 5])
   expect(s.toasts).toEqual([NO_STOP])
 })
 
@@ -183,7 +191,8 @@ test('B7-2: silent while a stop rests; the same position without it again is not
   await clock.advance(5 * MIN)
   expect(s.toasts).toHaveLength(1)
   b.main = { pos: [], orders: [] }
-  await clock.advance(MIN)
+  // Gone for five reads: no answer that left it out by mistake.
+  await clock.advance(3 * HALF)
   expect(store.get('noStopTold')).toEqual([])
   b.main = { pos: [posRow('BTC', '0.25', '95000.0')], orders: [] }
   await clock.advance(2 * MIN)
@@ -196,12 +205,12 @@ test('a new session does not tell the same position again', { timeoutMs: 60_000 
   const told = [{ id: toldId({ key: `${WALLET}|BTC|long`, entry: 95_000 }), dex: '', kinds: ['none'] }]
   const { clock, store, s, readTool } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0'), posRow('ETH', '1', '3000')]), {}, { noStopTold: told })
   await clock.advance(4 * MIN)
-  expect(s.toasts).toEqual(['Your ETH long has no resting stop.'])
-  expect(await readTool()).toContain('Your ETH long has no resting stop.')
+  expect(s.toasts).toEqual(['Your ETH long has no stop on Hyperliquid.'])
+  expect(await readTool()).toContain('Your ETH long has no stop on Hyperliquid.')
   expect(store.get('noStopTold')).toHaveLength(2)
 })
 
-test('B7-3: a read that failed says nothing of a stop and starts the two in a row again', { timeoutMs: 60_000 }, async ($, on) => {
+test('B7-3: a read that failed says nothing of a stop; the next good one is the second in the row', { timeoutMs: 60_000 }, async ($, on) => {
   const b = book([posRow('BTC', '0.25', '95000.0')])
   let isOrdersDown = false
   const { clock, s, w } = await deskOf($, on, b, { orders: () => (isOrdersDown ? null : []) })
@@ -209,9 +218,8 @@ test('B7-3: a read that failed says nothing of a stop and starts the two in a ro
   // The read at 2:30 would tell; its orders fail.
   isOrdersDown = true
   await clock.advance(HALF)
-  isOrdersDown = false
-  await clock.advance(HALF)
   expect(s.toasts).toEqual([])
+  isOrdersDown = false
   await clock.advance(HALF)
   expect(s.toasts).toEqual([NO_STOP])
   // One failed read is no health line.
@@ -254,14 +262,14 @@ test('B7-4: /lab-trades off ends the reads, the told list and the "not read" lin
   expect(store.get('noStopTold')).toHaveLength(1)
   b.main = null
   await clock.advance(2 * MIN)
-  expect(w.statuses.at(-1)).toMatch(/Position not read since 12:03 UTC$/)
+  expect(w.statuses.at(-1)).toMatch(/Position not read since 12:02 UTC$/)
   await $.command.run(typed('lab-trades', 'off'))
   expect(w.statuses.at(-1)).toBeUndefined()
   expect(store.has('noStopTold')).toBe(false)
   const n = w.requests.length
   await clock.advance(5 * MIN)
   expect(w.requests.length).toBe(n)
-  expect(await readTool()).not.toMatch(/resting stop|not read since/)
+  expect(await readTool()).not.toMatch(/resting stop|no stop on|not read since/)
   expect(s.toasts).toHaveLength(1)
 })
 
@@ -304,9 +312,8 @@ test('two beats that end on the same late read count it once, not as two in a ro
 test('the position asked for while the watch\'s read hangs: an answer in 8 s, no read of its own and no miss; asked again once that read came, it is there', { timeoutMs: 60_000 }, async ($, on) => {
   const g = gate()
   const { w, clock, reads } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')], [stopRow('BTC', 'A', '92000')]), { delay: body => (/clearinghouseState/.test(body) ? g.wait : undefined) })
-  await clock.advance(HALF)
+  await clock.advance(20_000)
   expect(reads()).toEqual([1, 1])
-  await clock.advance(2_000)
   let text = ''
   const ask = () =>
     $.tool.call({ tool: TRADES_TOOL_NAME, position: true } as never).then(r => {
@@ -336,29 +343,29 @@ test('B7-5: a stop that is not reduce-only is named so, not counted as missing',
   const line = "Your BTC long's stop at 92,000 is not reduce-only: once the position closes it would open a short."
   expect(s.toasts).toEqual([line])
   expect(await readTool()).toContain(line)
-  expect(s.toasts.join()).not.toContain('no resting stop')
+  expect(s.toasts.join()).not.toMatch(SAID)
 })
 
 test('several positions at once: one toast, one notification', { timeoutMs: 60_000 }, async ($, on) => {
   const { clock, s, readTool } = await deskOf($, on, book([posRow('ETH', '-2', '3100'), posRow('BTC', '0.25', '95000.0'), posRow('SOL', '10', '180')]))
   await clock.advance(5 * MIN)
-  expect(s.toasts).toEqual(['Your BTC long and 2 more have no resting stop.'])
+  expect(s.toasts).toEqual(['Your BTC long and 2 more have no stop on Hyperliquid.'])
   expect(s.notes).toHaveLength(1)
-  expect((await readTool()).split('\n')).toContain('Your BTC long and 2 more have no resting stop.')
+  expect((await readTool()).split('\n')).toContain('Your BTC long and 2 more have no stop on Hyperliquid.')
 })
 
-test('B7-6: one pair of reads every 30 s on crypto (44 a minute in weight), two with a market position (88), none for markets before one was seen', { timeoutMs: 60_000 }, async ($, on) => {
+test('B7-6: crypto: the positions every 10 s, the orders every 30 s (52 a minute in weight); twice that with a market position; before one was seen the markets take 4', { timeoutMs: 60_000 }, async ($, on) => {
   const b = book([posRow('BTC', '0.25', '95000.0')], [stopRow('BTC', 'A', '92000')])
-  b.xyz = { pos: [posRow('xyz:GOLD', '1', '3800')], orders: [] }
-  const { w, clock, s, reads } = await deskOf($, on, b, { markets: true })
+  const { clock, s, reads } = await deskOf($, on, b, { markets: true })
   await clock.advance(MIN)
   const [s0 = 0, o0 = 0] = reads()
   await clock.advance(MIN)
   const [s1 = 0, o1 = 0] = reads()
-  expect([s1 - s0, o1 - o0]).toEqual([2, 2])
-  // 2 for each state read, 20 for each read of the orders.
-  expect((s1 - s0) * 2 + (o1 - o0) * 20).toBe(44)
-  expect(w.requests.filter(r => /clearinghouseState|frontendOpenOrders/.test(r) && /"dex"/.test(r))).toEqual([])
+  // 2 for each read of the positions, 20 for each read of the orders.
+  expect([s1 - s0, o1 - o0, (s1 - s0) * 2 + (o1 - o0) * 20]).toEqual([6, 2, 52])
+  // The markets: one pair at the first look, so a position there is found; then their positions every 30 s.
+  expect(reads('xyz')).toEqual([4, 1])
+  b.xyz = { pos: [posRow('xyz:GOLD', '1', '3800')], orders: [] }
   // A plan on Gold: the markets' positions are read too, and the open one keeps them read once the plan is gone.
   await $.command.run(typed('lab-chart', 'Gold 1h'))
   await $.command.run(typed('lab-mark', 'plan 3800 stop 3700 take 4000'))
@@ -366,49 +373,61 @@ test('B7-6: one pair of reads every 30 s on crypto (44 a minute in weight), two 
   await clock.advance(MIN)
   await $.command.run(typed('lab-mark', 'clear'))
   await clock.advance(HALF)
-  const [s2 = 0, o2 = 0] = reads()
+  const both = () => reads().map((n, i) => n + (reads('xyz')[i] ?? 0))
+  const [s2 = 0, o2 = 0] = both()
   await clock.advance(MIN)
-  const [s3 = 0, o3 = 0] = reads()
-  expect((s3 - s2) * 2 + (o3 - o2) * 20).toBe(88)
+  const [s3 = 0, o3 = 0] = both()
+  expect((s3 - s2) * 2 + (o3 - o2) * 20).toBe(104)
   await clock.advance(MIN)
-  expect(s.toasts).toEqual(['Your Gold long has no resting stop.'])
-  // The market position closed: back to one pair.
+  expect(s.toasts).toEqual(['Your Gold long has no stop on Hyperliquid.'])
+  // The market position closed: once it is out of the list, back to the slow reads there.
   b.xyz = { pos: [], orders: [] }
+  await clock.advance(35 * MIN)
+  const [s4 = 0] = reads('xyz')
   await clock.advance(MIN)
-  const [s4 = 0] = reads()
-  await clock.advance(MIN)
-  expect((reads()[0] ?? 0) - s4).toBe(2)
+  expect((reads('xyz')[0] ?? 0) - s4).toBe(2)
 })
 
-test('with a chart open the chart reuses the watch\'s read: one pair per 30 s, and the position is on the chart', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
+test('with a chart open the chart reuses the watch\'s read: one pair per 30 s, the positions every 10 s, and the position is on the chart', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
   const { clock, reads, readTool } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')], [stopRow('BTC', 'A', '92000')]))
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await clock.advance(MIN)
   const [s0 = 0, o0 = 0] = reads()
   await clock.advance(5 * MIN)
   const [s1 = 0, o1 = 0] = reads()
-  expect([s1 - s0, o1 - o0]).toEqual([10, 10])
+  expect([s1 - s0, o1 - o0]).toEqual([30, 10])
   expect(await readTool()).toContain('Your BTC long: 0.25 BTC from 95,000')
 })
 
-test('the chart takes in what the watch read: a position closed between its refreshes is forgotten, so one opened later looks up its own start', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
+test('the chart takes in what the watch read: a position closed between its refreshes is forgotten, so one opened later has its own start', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
   const b = book([posRow('BTC', '0.25', '95000.0')], [stopRow('BTC', 'A', '92000')])
-  const fill = (time: number, sz: string, startPosition: string, tid: number) => ({ coin: 'BTC', px: '95000.0', sz, side: 'B', time, startPosition, dir: 'Open Long', closedPnl: '0', fee: '1', oid: tid, tid })
-  const { w, clock } = await deskOf($, on, b, { fills: () => [fill(NOW - 20 * 3_600_000, '0.25', '0', 1)] })
-  // The chart's refresh comes 10 s after the watch's beat, so it finds the watch's read each time.
+  const fills: Record<string, unknown>[] = []
+  const fill = (time: number, side: string, sz: string, startPosition: string, dir: string) => fills.push({ coin: 'BTC', px: '95000.0', sz, side, time, startPosition, dir, closedPnl: '0', fee: '1', oid: fills.length + 1, tid: fills.length + 1 })
+  fill(NOW - 20 * 3_600_000, 'B', '0.25', '0', 'Open Long')
+  const { w, clock } = await deskOf($, on, b, { fills: (_, from, to) => fills.filter(f => (f.time as number) >= from && (f.time as number) <= to) })
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  /** Where the open position's lines start on the chart: the dot of its entry. */
+  const start = async () => /<circle cx="([\d.]+)" cy="[\d.]+" r="3" fill="#16181c"/.exec(String((await pane.find({ type: 'Svg' }))?.props?.source ?? ''))?.[1]
   await clock.advance(HALF + 10_000)
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await clock.advance(3 * MIN)
+  const first = await start()
+  expect(first).toBeDefined()
   const looks = () => (w.tally.userFillsByTime ?? []).length
   const before = looks()
-  expect(before).toBeGreaterThan(0)
+  // Times inside the candles of the test's chart, which stand still.
+  fill(NOW - 10 * 3_600_000, 'A', '0.25', '0.25', 'Close Long')
   b.main = { pos: [], orders: [] }
   await clock.advance(MIN)
-  expect(looks()).toBe(before)
+  expect(await start()).toBeUndefined()
   // Opened again, bigger and elsewhere: a new position to the chart.
+  fill(NOW - 5 * 3_600_000, 'B', '0.5', '0', 'Open Long')
   b.main = { pos: [posRow('BTC', '0.5', '97000.0')], orders: [stopRow('BTC', 'A', '92000')] }
-  await clock.advance(MIN)
-  expect(looks()).toBe(before + 1)
+  await clock.advance(MIN + HALF)
+  expect(Number(await start())).toBeGreaterThan(Number(first))
+  // The fills were read when a trade changed, not at every look.
+  expect(looks() - before).toBeLessThanOrEqual(4)
+  await pane.unmount()
 })
 
 test('practice: no read, no toast, nothing in chart_read; told once the chart is live again', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
@@ -421,16 +440,19 @@ test('practice: no read, no toast, nothing in chart_read; told once the chart is
   await clock.advance(5 * MIN)
   expect(reads()).toEqual(before)
   expect(s.toasts).toEqual([])
-  expect(await readTool()).not.toContain('resting stop')
+  expect(await readTool()).not.toMatch(SAID)
   await $.command.run(typed('lab-chart', 'practice off'))
   await clock.advance(MIN)
   expect(s.toasts).toEqual([NO_STOP])
   // A notice told but not yet read out waits through practice, not used up.
   await $.command.run(typed('lab-chart', 'practice 10'))
-  expect(await readTool()).not.toContain('resting stop')
+  expect(await readTool()).not.toMatch(SAID)
   await $.command.run(typed('lab-chart', 'practice off'))
   await clock.advance(HALF)
-  expect(await readTool()).toContain(NO_STOP)
+  // With its position on the chart, chart_read says it in that line, not twice (1.5.7); the Next is the notice's.
+  const text = await readTool()
+  expect(text).toMatch(/^Your BTC long: .*No resting stop on it\./m)
+  expect(text).toContain('Next: /lab-trades check')
 })
 
 test('practice started while the read was on its way: nothing told until the chart is live again', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
@@ -452,19 +474,17 @@ test('practice started while the read was on its way: nothing told until the cha
   expect(s.toasts).toEqual([NO_STOP])
 })
 
-test('notice off: nothing told and nothing read with no chart; a chart still reads the position it draws; on again it watches anew', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
-  const { clock, store, s, reads, readTool } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]), {}, { stopNotice: false })
+test('notice and the bell\'s trades off: nothing told and nothing read with no chart; a chart still reads the position it draws; on again it tells at the next look, as the reads for the chart followed the position', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
+  const { clock, store, s, reads, readTool } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]), {}, { stopNotice: false, bellOff: ['trades'] })
   await clock.advance(5 * MIN)
-  expect(reads()).toEqual([0, 0])
+  expect([...reads(), ...reads('xyz')]).toEqual([0, 0, 0, 0])
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await clock.advance(5 * MIN)
   expect(reads()[0]).toBeGreaterThanOrEqual(9)
   expect(await readTool()).toContain('Your BTC long: 0.25 BTC from 95,000')
   expect(s.toasts).toEqual([])
   store.set('stopNotice', true)
-  await clock.advance(2 * MIN)
-  expect(s.toasts).toEqual([])
-  await clock.advance(MIN)
+  await clock.advance(HALF)
   expect(s.toasts).toEqual([NO_STOP])
   // Off again after it was told: chart_read no longer brings it up.
   store.set('stopNotice', false)
@@ -472,20 +492,31 @@ test('notice off: nothing told and nothing read with no chart; a chart still rea
   expect(await readTool()).not.toContain(NO_STOP)
 })
 
+test('no bell in this version: with the notice off and no chart open nobody reads the address, as before 1.5.7; a chart still does', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
+  const { clock, s, reads } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]), {}, { stopNotice: false })
+  await clock.advance(5 * MIN)
+  expect([...reads(), ...reads('xyz')]).toEqual([0, 0, 0, 0])
+  await $.command.run(typed('lab-chart', 'BTC 1h'))
+  await clock.advance(MIN)
+  expect(reads()[0]).toBeGreaterThanOrEqual(2)
+  expect(s.toasts).toEqual([])
+})
+
 test('noticeSet keeps the choice where the watch reads it: off ends the reads with no chart, on starts them again', { timeoutMs: 60_000 }, async ($, on) => {
-  const { clock, store, s, reads } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]))
+  // With the bell's trades off as well: each switch silences only its own voice.
+  const { clock, store, s, reads } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]), {}, { bellOff: ['trades'] })
   // The function alone, on the desk's own store; typed and through chart_trades it is tested where those are wired.
   const only = { store: { set: async (key: string, value: unknown) => void store.set(key, value) } } as never
   await clock.advance(2 * MIN)
-  expect(reads()).toEqual([4, 4])
+  expect(reads()).toEqual([12, 4])
   expect(await noticeSet(only, false)).toMatch(/^No-stop notice off\. /)
   expect(store.get('stopNotice')).toBe(false)
   await clock.advance(5 * MIN)
-  expect([...reads(), s.toasts.length]).toEqual([4, 4, 0])
+  expect([...reads(), s.toasts.length]).toEqual([12, 4, 0])
   expect(await noticeSet(only, true)).toMatch(/^No-stop notice on: /)
   expect(store.get('stopNotice')).toBe(true)
   await clock.advance(3 * MIN)
-  expect([...reads(), ...s.toasts]).toEqual([10, 10, NO_STOP])
+  expect([...reads(), ...s.toasts]).toEqual([30, 10, NO_STOP])
 })
 
 test('B4-4: three reads of the position missed: said in the status line and in chart_read, never in the chart tool; gone at the first good read', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
@@ -496,12 +527,12 @@ test('B4-4: three reads of the position missed: said in the status line and in c
   await clock.advance(MIN)
   expect(w.statuses.filter(t => t?.includes('not read'))).toEqual([])
   await clock.advance(HALF)
-  expect(w.statuses.at(-1)).toBe('Lab desk READ-ONLY · Position not read since 12:01 UTC')
-  expect((await readTool()).split('\n')).toContain('Position not read since 12:01 UTC: Hyperliquid did not answer.')
+  expect(w.statuses.at(-1)).toBe('Lab desk READ-ONLY · Position not read since 12:00 UTC')
+  expect((await readTool()).split('\n')).toContain('Position not read since 12:00 UTC: Hyperliquid did not answer.')
   // With a chart up: right after the head of its own status line, and not in the chart tool's reply.
   const chart = String((await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'BTC', interval: '1h' } as never)).result)
   expect(chart).not.toContain('not read since')
-  expect(w.statuses.at(-1)).toMatch(/^Lab desk READ-ONLY · Position not read since 12:01 UTC · as of /)
+  expect(w.statuses.at(-1)).toMatch(/^Lab desk READ-ONLY · Position not read since 12:00 UTC · as of /)
   // Practice reads no position on purpose: no line.
   await $.command.run(typed('lab-chart', 'practice 10'))
   expect(w.statuses.at(-1)).not.toContain('not read since')
@@ -528,7 +559,7 @@ test('B4: the watch and a 1m chart both try in one round: one miss a round, not 
 test('B4: a read that hangs is passed over 30 s later and counts one miss a round; closing the chart with the notice off takes the line off', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
   const g = gate()
   let isHung = false
-  const { w, clock } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]), { delay: body => (isHung && /clearinghouseState/.test(body) ? g.wait : undefined) }, { stopNotice: false })
+  const { w, clock } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]), { delay: body => (isHung && /clearinghouseState/.test(body) ? g.wait : undefined) }, { stopNotice: false, bellOff: ['trades'] })
   // Only the chart needs the position here (the notice is off).
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   await clock.advance(HALF)
@@ -560,28 +591,29 @@ test('B4: the line goes at the next beat when nobody needs the read any more: th
   await clock.advance(2 * MIN)
   expect(w.statuses.at(-1)).toMatch(/Position not read since/)
   store.set('stopNotice', false)
+  store.set('bellOff', ['trades'])
   await clock.advance(HALF)
   expect(w.statuses.at(-1)).toBeUndefined()
 })
 
 test('the desk near Hyperliquid\'s limit holds the watch back: a miss with its own reason, no notice and no error', { timeoutMs: 60_000, options: { forecast: 'off' } }, async ($, on) => {
-  const { w, clock, s, readTool } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')], [stopRow('BTC', 'A', '92000')]), { candles: () => Array.from({ length: 5_000 }, (_, i) => ({ t: NOW - (5_000 - i) * 3_600_000, o: '1', h: '1', l: '1', c: '1', v: '1' })) })
+  const { w, clock, s, reads, readTool } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')], [stopRow('BTC', 'A', '92000')]), { candles: () => Array.from({ length: 5_000 }, (_, i) => ({ t: NOW - (5_000 - i) * 3_600_000, o: '1', h: '1', l: '1', c: '1', v: '1' })) })
   await clock.advance(MIN)
-  const tick = (w.tally.clearinghouseState ?? []).length
+  const [tick] = reads()
   // Every look at another coin weighs over 100: well past 1,000 in each minute, all asked.
   const COINS = ['ETH', 'SOL', 'HYPE', 'kPEPE', 'BTC', 'ETH', 'SOL', 'HYPE', 'kPEPE', 'BTC', 'ETH', 'SOL']
   for (let round = 0; round < 3; round++) {
     for (const coin of COINS) await $.tool.call({ tool: CHART_TOOL_NAME, coin, interval: '1h' } as never)
     await clock.advance(HALF)
   }
-  expect((w.tally.clearinghouseState ?? []).length).toBe(tick)
-  expect(w.statuses.at(-1)).toContain('Position not read since 12:01 UTC')
-  expect(await readTool()).toContain('Position not read since 12:01 UTC: the desk held back its own reads.')
+  expect(reads()[0]).toBe(tick)
+  expect(w.statuses.at(-1)).toContain('Position not read since 12:00 UTC')
+  expect(await readTool()).toContain('Position not read since 12:00 UTC: the desk held back its own reads.')
   expect(s.toasts).toEqual([])
 })
 
 test('B5: the watch the engine ended starts again with the next command, once; a reset ends it', { timeoutMs: 60_000 }, async ($, on) => {
-  const beats = everyFake(on, HALF, 1)
+  const beats = everyFake(on, 10_000, 1)
   const { clock, reads } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')], [stopRow('BTC', 'A', '92000')]))
   await clock.advance(3 * MIN)
   expect([beats.asked(), beats.refused(), reads()[0]]).toEqual([2, 1, 1])
@@ -590,16 +622,16 @@ test('B5: the watch the engine ended starts again with the next command, once; a
   await $.command.run(typed('lab-alert', ''))
   expect(beats.asked()).toBe(3)
   await clock.advance(MIN)
-  expect(reads()[0]).toBe(3)
+  expect(reads()[0]).toBe(7)
   await $.command.run(typed('lab-chart', 'reset'))
   await $.command.run(typed('lab-chart', 'reset everything'))
   await clock.advance(5 * MIN)
-  expect(reads()[0]).toBe(3)
+  expect(reads()[0]).toBe(7)
 })
 
 test('another address: what was watched and told of the last one goes, and its own positions start anew', { timeoutMs: 60_000 }, async ($, on) => {
   const other = `0x${'cd'.repeat(20)}`
-  const { clock, s, store } = await deskOf($, on, book([]), { position: () => stateOf([posRow('BTC', '0.25', '95000.0')]), orders: () => [] })
+  const { clock, s, store } = await deskOf($, on, book([]), { position: (_, dex) => stateOf(dex === 'xyz' ? [] : [posRow('BTC', '0.25', '95000.0')]), orders: () => [] })
   await clock.advance(3 * MIN)
   expect(s.toasts).toHaveLength(1)
   await $.command.run(typed('lab-trades', other))

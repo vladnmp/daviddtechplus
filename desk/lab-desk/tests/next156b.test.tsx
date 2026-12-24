@@ -12,6 +12,8 @@ import { COMMANDS } from '../hooks/help'
 import { ALERTS_TOOL, ALERTS_TOOL_NAME, CHART_TOOL_NAME, LOOK_TOOL, LOOK_TOOL_NAME, READ_TOOL_NAME, TEST_TOOL_NAME, TRADES_TOOL, TRADES_TOOL_NAME } from '../hooks/register'
 import { nextSuggestion } from '../hooks/tour'
 import { NOW, candlesFixture, engine, typed } from './fixtures'
+import { UNKNOWN_LINK } from './fixtures-r1'
+import { MIN, liveWorld, opened, rawState } from './fixtures-live'
 import { HOOK, START, WALLET, banned, memStore, said } from './fixtures-r2'
 import { OTHER, desk, posRow, stateOf } from './fixtures-y'
 
@@ -21,8 +23,6 @@ const LONG = { timeoutMs: 120_000 }
 /** The verbs that end a command in a Next line (NEXT_VERB in hooks/tour.ts) and the words that take something away (UNDO_WORD). */
 const VERB = /^(opens|paints|lists|says|puts|picks|changes|removes|hides|jumps|goes|checks|stops|makes|draws|shows|adds|saves|loads|turns|sets|finds|runs|gives|scores|again)$/
 const UNDO = /(?:^|\s)(off|clear|remove|reset|stop|forget|none|undo)(?:\s|$)/i
-/** The one reply whose Next is not last: tests/position.test.tsx keeps it above "Resting orders" while no plan is drawn. */
-const NOT_LAST = 'chart_trades {position: true}, no plan drawn'
 /** What a reply says when it did not know the words it was given. */
 const UNKNOWN = /^Usage: |No perp named|No Hyperliquid perp|not a wallet address|needs a comparison|^No layout called/
 
@@ -39,7 +39,7 @@ function nextOf(reply: string, where: string): string | null {
   if (reply.split(/(?:^|\s)Next: /).length > 2) fail('more than one Next')
   const line = lines[at] as string
   if (!line.startsWith('Next: ')) fail('the Next is not a line of its own')
-  if (where !== NOT_LAST && lines.slice(at + 1).some(l => !/^(Market data: |Source: )/.test(l))) fail('the Next is not the last line above the data line')
+  if (lines.slice(at + 1).some(l => !/^(Market data: |Source: )/.test(l))) fail('the Next is not the last line above the data line')
   const rest = line.slice('Next: '.length)
   if (/^ask Claude "[^"]+"$/.test(rest)) {
     if (nextSuggestion(reply) !== rest.slice('ask Claude "'.length, -1)) fail('the prompt box offers other words')
@@ -111,13 +111,13 @@ test('the words of these commands and the fields of these tools all have a case 
     lab: ['', 'help', 'help all', 'tour', 'tour next', 'tour off', 'new'],
     'lab-watch': ['', 'BTC ETH gold', 'off'],
     'lab-tv': ['', 'on', 'link https://…', 'score', 'off', 'clear'],
-    'lab-trades': ['0x…', 'week', 'review', 'check', 'check size 0.25', 'notice off', 'off'],
+    'lab-trades': ['0x…', 'week', 'review', 'check', 'check size 0.25', 'notice off', 'off', 'live'],
     'lab-second-look': ['long SOL here'],
     'lab-rules': ['', 'add no new trade within an hour of a loss'],
   }
   for (const [name, words] of Object.entries(cases)) expect({ name, words: COMMANDS.find(c => c.name === name)?.words.map(([w]) => w) }).toEqual({ name, words: [...words] })
   expect(Object.keys(ALERTS_TOOL.inputSchema.properties).sort()).toEqual(['action', 'count', 'link', 'name'])
-  expect(Object.keys(TRADES_TOOL.inputSchema.properties).sort()).toEqual(['check', 'days', 'keep', 'notice', 'position', 'review', 'size', 'wallet'])
+  expect(Object.keys(TRADES_TOOL.inputSchema.properties).sort()).toEqual(['check', 'days', 'keep', 'live', 'notice', 'position', 'review', 'size', 'wallet'])
   expect(Object.keys(LOOK_TOOL.inputSchema.properties).sort()).toEqual(['coin', 'idea', 'side'])
 })
 
@@ -249,8 +249,8 @@ test('your trades: every word and field, with no address, with one, with a leak,
   const { run, tool, back } = hand($)
   const trades = (input: Record<string, unknown>) => tool(TRADES_TOOL_NAME, input)
   const every = async () => {
-    for (const args of ['', 'week', 'month', '3 days', 'review', 'check', 'check size 0.25', 'check size big', 'check now', 'notice', 'notice off', 'notice', 'notice on', 'yesterday', '0x12']) await run('lab-trades', args)
-    for (const input of [{}, { days: 7 }, { review: true }, { check: true }, { size: 0.25 }, { notice: 'show' }, { notice: 'off' }, { notice: 'on', check: true }, { wallet: 'nope' }]) await trades(input)
+    for (const args of ['', 'week', 'month', '3 days', 'review', 'check', 'check size 0.25', 'check size big', 'check now', 'notice', 'notice off', 'notice', 'notice on', 'live', 'yesterday', '0x12']) await run('lab-trades', args)
+    for (const input of [{}, { days: 7 }, { review: true }, { check: true }, { size: 0.25 }, { notice: 'show' }, { notice: 'off' }, { notice: 'on', check: true }, { live: 'show' }, { wallet: 'nope' }]) await trades(input)
   }
   await every()
   await run('lab-trades', WALLET)
@@ -275,12 +275,30 @@ test('your trades: every word and field, with no address, with one, with a leak,
   await run('lab-trades', 'off')
 })
 
-test('your open position: its Next runs as typed; only the reply with resting orders and no plan keeps it higher up', LONG, async ($, on) => {
+test('the member\'s own program: waiting, in a trade, with trades behind it, and in practice, the Next runs as typed', LONG, async ($, on) => {
+  const { clock, put } = liveWorld(on)
+  const { run, tool, back } = hand($)
+  const both = async () => [await run('lab-trades', 'live'), await tool(TRADES_TOOL_NAME, { live: 'show' })]
+  put('not a state')
+  await both()
+  put(rawState(clock.now()))
+  await both()
+  const a = opened(1, Math.floor(clock.now() / MIN) * MIN - 5 * MIN)
+  put(rawState(clock.now(), { position: a.position, trades: [a.row], status: 'in_trade' }))
+  await clock.advance(60_000)
+  await both()
+  await run('lab-chart', 'practice 50')
+  for (const reply of await both()) expect(reply).toMatch(/\nNext: \/lab-chart practice off$/)
+  await back()
+})
+
+test('your open position: its Next runs as typed and stands last, under the resting orders too', LONG, async ($, on) => {
   const d = await desk($, on, { plan: false })
   const reply = await d.trades({ position: true })
-  expect(nextOf(reply, NOT_LAST)).toBe('/lab-second-look long BTC here')
-  expect(() => nextOf(reply, 'any other reply')).toThrow(/not the last line/)
-  // Every other state of it keeps the Next last: another coin's position, none at all, a plan drawn.
+  // Since 1.5.7 the resting orders stand before it.
+  expect(reply).toContain('Resting orders: ')
+  expect(nextOf(reply, 'with resting orders')).toBe('/lab-second-look long BTC here')
+  // So does every other state of it: another coin's position, none at all, a plan drawn.
   d.book.main = stateOf([posRow('ETH', '2', '3100.0', null)])
   await d.clock.advance(60_000)
   expect(nextOf(await d.trades({ position: true }), 'position on another coin')).toBe('/lab-chart ETH')
@@ -296,7 +314,7 @@ test('your open position: its Next runs as typed; only the reply with resting or
 test('TradingView alerts: off, on with none, on with some, a dead link, and a score by a name that runs whole', LONG, async ($, on) => {
   let list: Record<string, unknown>[] = []
   let isGone = false
-  engine(on, { candles: () => candlesFixture(400), feed: () => (isGone ? { status: 404, body: { ok: false } } : { status: 200, body: { ok: true, alerts: list } }) })
+  engine(on, { candles: () => candlesFixture(400), feed: () => (isGone ? UNKNOWN_LINK : { status: 200, body: { ok: true, alerts: list } }) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on, { tourStep: 0 })
   said(on)

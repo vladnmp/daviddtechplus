@@ -9,8 +9,10 @@ import type { Mark, TradeFocus } from '../types'
 import type { Study } from './indicators'
 import { compareStudy, fmtStudy, tail } from './indicators'
 import { fibPrices, fmtMark, noteAt, planOutcome, planSide, planTags, trendAt } from './marks'
-import { INKS, INK_SLOTS } from './svg'
-import type { PositionLook } from './position'
+import { TRADE_INK } from './fills'
+import { LIVE_INK, fillPrice } from './livefeed'
+import type { DrawnPosition, NamedMarks, OrderLine } from './svg'
+import { INKS, INK_SLOTS, isFillDot, onCandle, orderWords, ordersShown } from './svg'
 
 type Cell = [number, number, number]
 
@@ -37,11 +39,15 @@ export type DeskCellsInput = ChartInput &
   TradeFocus & {
     studies?: readonly Study[]
     marks?: readonly Mark[]
-    position?: PositionLook | null
+    position?: DrawnPosition | null
+    /** Whose open position it is, before "stop" and "take profit", when the look does not say (DrawnPosition.owner): "Your" when absent. */
+    owner?: string
+    /** The member's resting orders that would open a trade or add to one, as on the desktop chart (DeskInput.orders). */
+    orders?: readonly OrderLine[]
     /** Set by pastInput: the chart ends before the newest candle. */
     past?: boolean
     /** The Lab's layers with the candle length each was made on (`step`) and their marks: arrows of one made on shorter candles than the chart's merge, one a candle ("x3"). */
-    named?: readonly { step?: number; marks?: readonly Mark[] }[]
+    named?: readonly Pick<NamedMarks, 'step' | 'marks' | 'also' | 'note'>[]
   }
 
 /** The terminal legend's glyphs: a line for an indicator drawn as a line, a square for one that fills (a band). */
@@ -51,8 +57,8 @@ export const LEGEND_FILL = 0x25aa
 export const EXIT_CELL = 0x25c6
 
 /** How the rows split: legend, candles, lower panes. */
-export function rowPlan(rows: number, studies: readonly Study[], hasCompare = false): { legend: number; price: number; lowers: Study[] } {
-  const hasPrice = hasCompare || studies.some(s => s.pane === 'price')
+export function rowPlan(rows: number, studies: readonly Study[], hasCompare = false, hasNote = false): { legend: number; price: number; lowers: Study[] } {
+  const hasPrice = hasCompare || hasNote || studies.some(s => s.pane === 'price')
   let lowers = studies.filter(s => s.pane === 'lower').slice(0, 2)
   const legend = hasPrice && rows >= MIN_PRICE_ROWS + 1 ? 1 : 0
   while (lowers.length > 0 && rows - legend - PANE_ROWS * lowers.length < MIN_PRICE_ROWS) lowers = lowers.slice(0, -1)
@@ -63,13 +69,18 @@ export function rowPlan(rows: number, studies: readonly Study[], hasCompare = fa
 export function deskCells(input: DeskCellsInput, columns: number, rows: number): Cell[] {
   const studies = input.studies ?? []
   const marks = input.marks ?? []
-  if (studies.length === 0 && marks.length === 0 && !input.compare && !input.position) return chartCells(input, columns, rows)
+  const orders = ordersShown(input.orders ?? [], input.candles.at(-1)?.c ?? 0)
+  if (studies.length === 0 && marks.length === 0 && !input.compare && !input.position && orders.length === 0) return chartCells(input, columns, rows)
   const pal = input.palette ?? PALETTES.classic
   const inks = (pal === PALETTES.colorblind ? INKS.colorblind : INKS.classic).map(inkNum)
-  // The Compare line needs the legend row like a price indicator.
-  const plan = rowPlan(rows, studies, !!input.compare)
-  const main = chartCells(input, columns, plan.price)
   const L = layoutFor(input, columns)
+  // The program's trades of another exchange say so in the legend row while one of them is in view.
+  const [firstT, lastT] = [L.shown[0]?.t ?? Infinity, (L.shown.at(-1)?.t ?? -Infinity) + Math.max(1, candleStep(input.candles))]
+  const isSeen = (m: Mark) => m.t !== undefined && m.t < lastT && (m.t2 ?? m.t) >= firstT
+  const note = (input.named ?? []).find(e => e.note && [...(e.marks ?? []), ...(e.also ?? [])].some(isSeen))?.note
+  // The Compare line needs the legend row like a price indicator.
+  const plan = rowPlan(rows, studies, !!input.compare, note !== undefined)
+  const main = chartCells(input, columns, plan.price)
   const shown = L.shown.length
   const start = L.plot - shown
   const cmp = input.compare ? compareStudy(input.compare.coin, input.candles, input.compare.candles, input.compare.from) : null
@@ -162,13 +173,16 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
   // on a daily chart): one arrow with how many beside it ("x3"), as the desktop chart merges them (`named` says which
   // layers those are). Merged in the drawing only: each is still one trade everywhere else.
   const shorter = new Set((input.named ?? []).filter(e => e.step !== undefined && stepMs > 0 && e.step < stepMs).flatMap(e => (e.marks ?? []).filter(p => p.kind === 'pin').map(p => `${p.t} ${p.ink ?? ''}`)))
+  // The program's own arrows merge on any timeframe, as on the desktop chart, and take their cells before the others'.
+  for (const m of marks) if (m.info?.play) shorter.add(`${m.t} ${LIVE_INK}`)
+  const isPlayPin = (m: Mark) => m.kind === 'pin' && m.ink === LIVE_INK
   const merges = (m: Mark) => (m.dir === 'up' || m.dir === 'down') && shorter.has(`${m.t} ${m.ink ?? ''}`)
   const arrowKey = (m: Mark) => `${m.ink ?? ''} ${shownAt(m.drawT ?? m.t)} ${m.dir}`
   const arrows = new Map<string, number>()
   for (const m of marks) if (m.kind === 'pin' && merges(m) && shownAt(m.drawT ?? m.t) >= 0) arrows.set(arrowKey(m), (arrows.get(arrowKey(m)) ?? 0) + 1)
   const counted = new Set<string>()
   const counts: { x: number; y: number; text: string; color: number }[] = []
-  for (const m of marks) {
+  for (const m of marks.some(isPlayPin) ? [...marks.filter(isPlayPin), ...marks.filter(m => !isPlayPin(m))] : marks) {
     if (m.kind === 'span' || m.kind === 'plan') continue
     if (m.kind === 'pin') {
       // A layer pin: ▲ under its candle, ▼ over it, • at its price, in the layer's color. With no row left under the
@@ -181,7 +195,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       if (merges(m) && counted.has(arrowKey(m))) continue
       const under = rowOf(c.l) + 1
       const over = rowOf(c.h) - 1
-      let y = m.dir === 'up' ? (under < plan.price ? under : over) : m.dir === 'down' ? (over >= 0 ? over : under) : rowOf(m.price)
+      let y = m.dir === 'up' ? (under < plan.price ? under : over) : m.dir === 'down' ? (over >= 0 ? over : under) : rowOf(isFillDot(m) ? onCandle(m.price, c) : m.price)
       const x = start + i
       const cp = m.dir === 'up' ? 0x25b2 : m.dir === 'down' ? 0x25bc : 0x2022
       let isPut = put(x, y, cp)
@@ -227,7 +241,8 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       })
       continue
     }
-    if (m.kind === 'level') rowLine(rowOf(m.price), 0x254c, ` ${m.label ? m.label + ' ' : ''}${fmtMark(m.price)} `)
+    // A line of the program's open trade is a fill or a resting order: its true price, to the cent.
+    if (m.kind === 'level') rowLine(rowOf(m.price), 0x254c, ` ${m.label ? m.label + ' ' : ''}${m.ink === LIVE_INK ? fillPrice(m.price) : fmtMark(m.price)} `)
     else if (m.kind === 'zone') {
       rowLine(rowOf(m.price2 ?? m.price), 0x2504, m.label ? ` ${m.label} ` : '')
       rowLine(rowOf(m.price), 0x2504, '')
@@ -271,7 +286,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
   // only) the same way from the candle it starts on, in its own words: "Take profit 49,005 · +4.0%", "Entry 47,120",
   // "Stop 45,235 · −4.0%"; its rows end on the candle that reached its stop or take profit, and one just drawn (too near
   // the right for a row) runs across the chart.
-  const drawLook = (p: PositionLook, words?: { entry: string; stop: string; take: string }, endT?: number) => {
+  const drawLook = (p: DrawnPosition | null, words?: { entry: string; stop: string; take: string }, endT?: number, resting: readonly OrderLine[] = []) => {
     // A plan that ended before the first candle shown is off the chart.
     const first = L.shown[0]
     if (endT !== undefined && first && endT < first.t) return
@@ -287,11 +302,17 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
         row.isLine ||= !isOff
       } else rowsOf.set(y, { parts: [{ s: text, color }], cp, color, isLine: !isOff })
     }
-    add(p.entry, words ? words.entry : `Entry ${fmtPrice(p.entry)}`, DEFAULT, 0x2500)
-    for (const s of p.stops) add(s, words ? words.stop : `Your stop ${fmtPrice(s)}`, pal.down, 0x2500)
-    for (const t of p.takes) add(t, words ? words.take : `Your take profit ${fmtPrice(t)}`, pal.up, 0x2500)
-    if (p.liquidation !== null) add(p.liquidation, `Liquidation ${fmtPrice(p.liquidation)}`, pal.down, 0x254c)
-    const openAt = p.from === null ? -1 : shownAt(p.from)
+    if (p) {
+      const who = p.owner ?? input.owner ?? 'Your'
+      const say = p.owner ? fillPrice : fmtPrice
+      add(p.entry, words ? words.entry : `${p.owner ? `${p.owner} entry` : 'Entry'} ${say(p.entry)}`, DEFAULT, 0x2500)
+      for (const s of p.stops) add(s, words ? words.stop : `${who} stop ${say(s)}`, pal.down, 0x2500)
+      for (const t of p.takes) add(t, words ? words.take : `${who} take profit ${say(t)}`, pal.up, 0x2500)
+      if (p.liquidation !== null) add(p.liquidation, `Liquidation ${fmtPrice(p.liquidation)}`, pal.down, 0x254c)
+    }
+    // Resting orders: a dashed row each in the colour of the member's own trades, those on the scale alone.
+    for (const o of resting) if (rowOf(o.price) >= 0 && rowOf(o.price) < plan.price) add(o.price, orderWords(o), inkNum(TRADE_INK), 0x254c)
+    const openAt = !p || p.from === null ? -1 : shownAt(p.from)
     const endAt = endT === undefined ? -1 : shownAt(endT)
     const xEnd = endAt < 0 ? L.plot : Math.min(L.plot, start + endAt + 1)
     const x0 = openAt < 0 || (words && endAt < 0 && L.plot - (start + openAt) < 3) ? 0 : start + openAt
@@ -350,6 +371,11 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
     if (x0 >= 0) [...c.text].forEach((ch, k) => (main[c.y * columns + x0 + k] = [ch.charCodeAt(0), c.color, DEFAULT]))
   }
 
+  /** A trade's way out as its cell is placed: inside the candle it closed on, whatever exchange its price is from. */
+  const exitOn = (m: Mark, i: number): number => {
+    const [exit, c] = [m.info?.exit ?? 0, L.shown[i]]
+    return c ? onCandle(exit, c) : exit
+  }
   // The trade stepped to (Prev trade, Next trade): a diamond at its exit price on the candle it closed on, in the
   // colour of its result, and a bracket under its candles from the way in to the way out. A side that is off the chart
   // leaves its corner out, so the bracket runs to that edge.
@@ -364,7 +390,7 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
     if (isOn) {
       const tone = stepped.info.ret > 0 ? pal.up : stepped.info.ret < 0 ? pal.down : MARK
       if (i2 >= 0) {
-        const y = Math.max(0, Math.min(plan.price - 1, rowOf(stepped.info.exit)))
+        const y = Math.max(0, Math.min(plan.price - 1, rowOf(exitOn(stepped, i2))))
         const cur = main[y * columns + start + i2]
         if (cur) main[y * columns + start + i2] = [EXIT_CELL, tone, cur[2]]
       }
@@ -400,14 +426,14 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       if (m.kind !== 'span' || !m.info || m.t === undefined || m.t2 === undefined || m === stepped || (m.drawT ?? m.t) >= firstShown.t) continue
       const i = shownAt(m.drawT2 ?? m.t2)
       if (i < 0) continue
-      const y = Math.max(0, Math.min(plan.price - 1, rowOf(m.info.exit)))
+      const y = Math.max(0, Math.min(plan.price - 1, rowOf(exitOn(m, i))))
       const cur = main[y * columns + start + i]
       if (cur) main[y * columns + start + i] = [EXIT_CELL, m.info.ret > 0 ? pal.up : m.info.ret < 0 ? pal.down : MARK, cur[2]]
     }
   }
 
   // The open position first: a plan's words take the room it leaves.
-  if (input.position) drawLook(input.position)
+  if (input.position || orders.length > 0) drawLook(input.position ?? null, undefined, undefined, orders)
   for (const m of marks) {
     if (m.kind !== 'plan') continue
     // With the open position on the chart too, the plan's entry says "Plan entry", so the two entries never read alike.
@@ -442,6 +468,10 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
       row[x] = [s.fill ? LEGEND_FILL : LEGEND_LINE, color, DEFAULT]
       for (let k = 0; k < text.length; k++) row[x + 1 + k] = [text.charCodeAt(k), k < s.label.length ? LABEL : color, DEFAULT]
       x += text.length + 3
+    }
+    if (note !== undefined && x + note.length + 1 <= columns) {
+      row[x] = [LEGEND_FILL, inkNum(LIVE_INK), DEFAULT]
+      for (let k = 0; k < note.length; k++) row[x + 1 + k] = [note.charCodeAt(k), LABEL, DEFAULT]
     }
     out.push(...row)
   }

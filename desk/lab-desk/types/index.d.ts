@@ -111,8 +111,10 @@ export type Mark = {
   /** A plan given a time inside a candle: that moment (ms). How it went counts from it, not from its candle's open (`t`). */
   given?: number
   label: string
-  /** Pins and spans (from layers only, never stored as marks): their layer's color. */
+  /** Pins and spans (from layers only, never stored as marks): their layer's color. A level of the member's own program: its colour. */
   ink?: string
+  /** 1.5.7, a pin of the member's own program: its label in fewer words, for when the whole one has no free place. */
+  short?: string
   /** A pin: an arrow under the candle pointing up, over it pointing down, or a dot at its price. */
   dir?: 'up' | 'down' | 'dot'
   /** A span that is one Lab trade, whole on the chart: drawn as a line from its entry close to its exit close. */
@@ -148,6 +150,12 @@ export type TradeInfo = {
   take?: number
   /** Closed inside its exit candle at the stop or the take profit (the test's own Trade.why); absent, at a candle's close. */
   why?: 'stop' | 'take'
+  /**
+   * 1.5.7, a trade of the member's own program, play money: its words start with "Play" and give its fills to the cent,
+   * and its times are the moments of the fills, so they hold on every timeframe. `on`: the exchange it was filled on
+   * when that is not the chart's own ("Binance test"); null on the practice account.
+   */
+  play?: { on: string | null }
 }
 
 /** A pin on a candle in a layer: `t` is any time inside the candle (ms). */
@@ -208,6 +216,15 @@ export type PriceAlert = {
 /** The chart scrolled back: which chart, and the open time (ms) of the last candle in view. */
 export type PastView = { coin: string; interval: string; end: number }
 
+/**
+ * What the hand set beside the place (1.5.7): `gap`, candles from the last one's right side to the price scale (0 to -1: a
+ * part of it cut off; over 0 only with the newest one in view; null: as the chart draws it by itself); `lo` and `hi`, its
+ * own price scale; both on the chart `of` ("BTC|1h") alone. `pitch`: px a candle, on every chart; 0 is automatic.
+ * `turn` goes up with every word of the hand, so the pane is drawn once more.
+ * `n`: the last word of the hand (its settle's number) that is in all of this, so a picture says no more than it shows.
+ */
+export type HandView = { of: string; gap: number | null; lo: number | null; hi: number | null; pitch: number; turn: number; n: number }
+
 /** A trade picked on a chart: its key (entry time, exit time and number, as tradeKey makes it), and the layer whose list it is from ("test", "swarm") when picked from a test list (1.5.5). */
 export type PickedTrade = { coin: string; interval: string; key: string; layer?: string }
 
@@ -244,6 +261,226 @@ export type PracticeScore = {
   /** This guess made the best run kept on the PC (3 or more in a row). */
   isBest?: boolean
 }
+
+// ---- live trades: the state file of the member's own program (hooks/livefeed.ts reads it, the desk only draws it) ----
+/** How a trade of the program closed. */
+export type LiveClose = { t: number; at: number; px: number; fee: number; why: 'stop' | 'take' | 'rule' | 'hold' | 'hand'; net: number; pct: number }
+
+/** One trade of the program: `t` its entry candle's open, `at` when it filled; `close` once it is closed. */
+export type LiveTrade = {
+  n: number
+  side: 'long' | 'short'
+  size: number
+  t: number
+  at: number
+  px: number
+  fee: number
+  isByHand: boolean
+  /** From the candle's close to the order leaving, and from there to the venue's answer (ms). */
+  sentMs?: number
+  answerMs?: number
+  close?: LiveClose
+}
+
+/** The program's open trade with its stop and take profit, and whether each rests at the venue. */
+export type LiveOpen = {
+  side: 'long' | 'short'
+  size: number
+  entry: number
+  t: number
+  at: number
+  stop: number | null
+  take: number | null
+  isStopResting: boolean
+  isTakeResting: boolean
+}
+
+/** The state file as the desk keeps it: practice account or Binance's test exchange, never a real account. */
+export type LiveState = {
+  venue: 'practice' | 'testnet'
+  /** The program's own tests: an exchange made up on this PC stands in for the test exchange. */
+  isFake: boolean
+  /** The venue's prices are the chart's, so marks and lines are drawn at their prices. */
+  isOnChart: boolean
+  started: number
+  beat: number
+  status: 'watching' | 'in_trade' | 'stopped' | 'error'
+  note: string
+  rule: { words: string; coin: string; interval: string; side: 'long' | 'short'; stopPct: number | null; takePct: number | null; hold: number | null }
+  usd: number | null
+  last: { t: number; isHit: boolean; isJustClosed: boolean; numbers: string } | null
+  open: LiveOpen | null
+  trades: LiveTrade[]
+  events: { t: number; text: string }[]
+  /** 1.5.7: what a newer program says of its own state; absent from today's (then `open.isStopResting`, `status` and `beat` decide). */
+  health?: LiveHealth
+}
+
+/** What the pane draws from: the last state read, and whether the program is running now. */
+export type LiveView = { state: LiveState; isRunning: boolean }
+// ---- end of live trades ----
+
+// ---- 1.5.7 contract (Z) --------------------------------------------------------------------------------------------
+// The values the 1.5.7 streams share in $.state. This file takes no import, so they are declared here; the modules
+// import them from hooks/opentypes.ts, hooks/kinds.ts and hooks/bellstore.ts, which carry the rest of the contract.
+// Later streams append inside these fences only, through the integrator.
+
+/** The fifteen kinds of trouble (hooks/kinds.ts says what each means, whose side it is, and its words). */
+export type TroubleKind = 'internet' | 'clock' | 'files' | 'claude' | 'away' | 'key' | 'words' | 'down' | 'busy' | 'place' | 'gone' | 'changed' | 'order' | 'update' | 'lab'
+
+/**
+ * The `health` part of the program's state file, as the desk keeps it (K reads it, the live program writes it as
+ * `health: { v: 1, version, stop, day: { limit_usd, used_usd }, troubles: [{ kind, source, t }] }`). `stop` is null with
+ * nothing open; 'asked': an order went out and no answer came. Stopped on purpose is the file's own `status: "stopped"`.
+ */
+export type LiveHealth = {
+  version: string
+  stop: 'resting' | 'watched here' | 'not placed' | 'not known' | 'asked' | null
+  /** The daily loss limit and what of it is used, in $; null when none is set. */
+  dayLimit: number | null
+  dayUsed: number | null
+  troubles: { kind: TroubleKind; source: string; t: number }[]
+}
+
+/** What the chart pane shows in the chart's place: the chart, the full list of open trades, past trades (1.5.8), or the bell. */
+export type ViewName = 'chart' | 'open' | 'history' | 'bell'
+
+/** The pane's view. `tab` is History's (kept for 1.5.8). `page`: 0 is the newest; the bell's page is this one too. */
+export type DeskView = { name: ViewName; tab: 'mine' | 'play'; page: number }
+
+/**
+ * What the desk knows of one trade's stop, and no more. A price that could not be read is never 'none'.
+ * - stop: rests, only closes, covers the whole trade; `count` of them, `px` the nearest to the entry
+ * - part: the same, but together they cover only `size` coins of the trade
+ * - check: one rests at `px` that could open a new trade ('opens': not reduce-only), or that sits past the liquidation price ('late')
+ * - none: two good reads in a row, both after the trade was first seen, found no stop (a program's trade: its rule has none)
+ * - new: read once only, too early to say (shown as "-")
+ * - unread: could not be read (shown as "-"); `px` the last one known
+ * - watched: the program watches the price itself (practice account), and runs
+ * - unset: the program's stop does not rest at the exchange (yet)
+ * - kept: the program is not running, its stop still rests at the exchange
+ * - unwatched: the program is not running and was the one to watch it (practice account)
+ * - asked: the program sent an order and no answer came: a trade may be open
+ */
+export type StopState =
+  | { is: 'stop'; px: number; count: number }
+  | { is: 'part'; px: number; count: number; size: number }
+  | { is: 'check'; px: number; count: number; why: 'opens' | 'late' }
+  | { is: 'none' }
+  | { is: 'new' }
+  | { is: 'unread'; px?: number }
+  | { is: 'watched'; px: number }
+  | { is: 'unset'; px: number }
+  | { is: 'kept'; px: number }
+  | { is: 'unwatched'; px: number }
+  | { is: 'asked' }
+
+/** How a trade closed, as far as it is proven. 'hand': by the member's own market order (off until proven, bell plan 2.2); 'rule' and 'time' are a program's. */
+export type CloseCause = 'stop' | 'take' | 'limit' | 'liquidated' | 'hand' | 'rule' | 'time' | 'unknown'
+
+/** How a trade ended, from its closing fill. `money` is after fees, without funding; null while the opening is not known. */
+export type TradeEnd = { at: number; px: number; money: number | null; pct: number | null; cause: CloseCause }
+
+/**
+ * One trade of the member's own account in the list. No price of now and no result of now: those are worked out when it
+ * is drawn. `coin` as Hyperliquid names it ("BTC", "xyz:GOLD"). 'checking': not in the last read and its closing fill
+ * not read yet, so it is not called closed; 'closed' stays in its place for 10 minutes, with `end`.
+ */
+export type OpenTrade = {
+  coin: string
+  side: 'long' | 'short'
+  size: number
+  entry: number
+  liquidation: number | null
+  stop: StopState
+  /** When it was opened (its first fill, ms); null until that was read. */
+  since: number | null
+  state: 'open' | 'checking' | 'closed'
+  end?: TradeEnd
+  /** Its own read failed or was held back (crypto and markets are two reads), so the row is of an older one: drawn dim. */
+  isOld?: true
+}
+
+/** One resting order in the list: plancheck.ts' OrderRow without the orders that wait on it (an OrderRow fits here as it is). */
+export type OpenOrder = {
+  oid: number | null
+  coin: string
+  side: 'A' | 'B' | null
+  kind: 'stop' | 'take' | 'entry' | 'other'
+  trigger: number | null
+  limit: number | null
+  size: number | null
+  isWhole: boolean
+  isReduceOnly: boolean
+  isStopLimit: boolean
+  isTrigger: boolean
+}
+
+/**
+ * How the read behind the list stands. 'off': no address kept; 'reading': none came yet; 'held': the desk held its own
+ * read back; 'failed': Hyperliquid's answer did not come or could not be read (`kind`). `okAt`, the last good read, is
+ * set only for 'held' and 'failed' (0 otherwise), so that a good read changes nothing here.
+ */
+export type OpenRead = { state: 'off' | 'reading' | 'ok' | 'held' | 'failed'; okAt: number; kind: TroubleKind | null }
+
+/**
+ * The structure of the Open trades list (R2 writes it, the panes read it): written only when it differs, never for a
+ * price, since an equal write draws the pane again too. The program's trade is not in it (`liveFeed` holds that).
+ */
+export type OpenList = {
+  /** The address as the desk shows it, "0x12ab…9f3c"; null without one. */
+  of: string | null
+  /**
+   * The positions and the orders are two answers: the rows stay when the orders fail, and their stops are then 'unread'.
+   * With markets read too, each is the worse of the two reads; which rows it touches, `isOld` and `stop` say row by row.
+   */
+  positions: OpenRead
+  orders: OpenRead
+  trades: OpenTrade[]
+  /** Every resting order of the account, on coins the desk has a chart for. */
+  resting: OpenOrder[]
+  /** Resting orders on markets the desk has no chart for (spot): counted, not named. */
+  others: number
+}
+
+/** What a row of the bell is about. The own trades, the alerts, the program (play money), the Lab. */
+export type BellKind =
+  | 'closed' | 'liquidated' | 'part' | 'filled' | 'opened' | 'nostop' | 'loose' | 'nearliq' | 'many'
+  | 'alert' | 'tv' | 'link' | 'dead' | 'unchecked'
+  | 'playday' | 'playdown' | 'playtrouble' | 'playstopped'
+  | 'problem' | 'version'
+
+/** One row of the bell as kept on this PC, one note per row (`bell:<name>`), for 7 days. Its words speak of then, never of now. */
+export type BellRow = {
+  v: 1
+  kind: BellKind
+  /** The source's own time (a fill's, a candle's close), never this PC's clock. */
+  at: number
+  /** Something that lasted: when it was over, and in which words ("stop set 14:10"). */
+  end?: number
+  endWords?: string
+  /** The random word of the window that wrote it. */
+  by: string
+  dot: boolean
+  /** About the kept address: it goes when the address goes. */
+  isMine?: true
+  /** Holds text from outside (a TradingView alert): never rides along to the AI. */
+  isOutside?: true
+  play?: true
+  coin?: string
+  /** Line 1, the result, the dim line. */
+  words: [string, string, string]
+  tone?: 'ok' | 'err'
+  /** What a press on it shows: the timeframe, and the time from and to. */
+  go?: { tf?: string; from?: number; to?: number }
+}
+
+/** The rows as last read from the notes, by name; written only when the text differs. */
+export type BellKept = { name: string; row: BellRow }
+
+/** The list that stands still while it is open: its rows by name in their order, those new at that moment, those pressed since. Null: no list kept. */
+export type BellLook = { names: string[]; newOnes: string[]; pressed: string[] }
+// ---- end of the 1.5.7 contract -------------------------------------------------------------------------------------
 
 declare module 'claude-code' {
   interface PluginState {
@@ -297,6 +534,21 @@ declare module 'claude-code' {
        * test ran, or the return line ("Since last time: ..."); '' is none. */
       tourNote: string
       // ---- end of the 1.5.4 contract ----
+      /** The member's own program that trades a rule (its state file): null until one was seen running, or asked for. */
+      liveFeed: Shaped<LiveView | null>
+      // ---- 1.5.7 contract (Z): later streams append inside this block only, through the integrator ----
+      /** What stands in the chart's place in the pane; every change of the chart leads back to the chart (toChartView). */
+      view: Shaped<DeskView>
+      /** The open trades and resting orders of the kept address; null before any read. */
+      openList: Shaped<OpenList | null>
+      /** The Open trades block is hidden (/lab-trades hide); a mirror of the saved note `openHide`. */
+      openHide: boolean
+      /** The bell's list as it was opened, and its rows as last read; null before any. */
+      bellLook: Shaped<BellLook | null>
+      bellRows: Shaped<BellKept[] | null>
+      /** The chart moved by hand: the room at its right, its own price scale, its own width a candle; null before any. */
+      hand: Shaped<HandView | null>
+      // ---- end of the 1.5.7 contract ----
     }
   }
 }

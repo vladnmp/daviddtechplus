@@ -2,8 +2,8 @@
 // new once per release (the release constants are in register.tsx, not plugin.json). Pure: no `$`; register.tsx reads
 // the store and calls these.
 
-/** A release: one line on what changed for the member, and one thing to try, runnable as typed. */
-export type Release = { v: string; line: string; tryIt: string }
+/** A release: one line on what changed for the member, one thing to try, runnable as typed, and what else /lab new says while it is the newest (`more`, four lines at most). */
+export type Release = { v: string; line: string; tryIt: string; more?: readonly string[] }
 
 /** Where the member left the desk: written when the pane closes and on each test. Under 500 bytes as JSON. */
 export type LastVisit = {
@@ -86,7 +86,8 @@ export function newInLine(r: Release | undefined): string {
   return r ? `New in ${r.v}: ${r.line} (${r.tryIt}). More: /lab new` : ''
 }
 
-/** /lab new: the last three releases (newest first), one line and one try-it command each. */
+/** /lab new: the last three releases (newest first), one line and one try-it command each; under the newest, what else it brings. */
 export function newText(releases: readonly Release[]): string {
-  return ["What's new on the Lab desk:", ...releases.slice(0, 3).map(r => `· ${r.v}: ${r.line}. Try: ${r.tryIt}`), `Next: ${releases[0]?.tryIt ?? '/lab help'}`].join('\n')
+  const rows = releases.slice(0, 3).flatMap((r, i) => [`· ${r.v}: ${r.line}. Try: ${r.tryIt}`, ...(i === 0 ? (r.more ?? []).map(x => `  · ${x}`) : [])])
+  return ["What's new on the Lab desk:", ...rows, `Next: ${releases[0]?.tryIt ?? '/lab help'}`].join('\n')
 }

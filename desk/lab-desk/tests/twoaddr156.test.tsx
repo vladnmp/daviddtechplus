@@ -53,11 +53,12 @@ async function world($: Engine, on: On, books: Fills, opts: WorldOptions & { kep
   await $.session.start(START)
   const call = async (tool: string, input: Record<string, unknown>) => String((await $.tool.call({ tool, ...input } as never)).result ?? '')
   /** The addresses whose fills were asked for since `from` requests, in order. */
+  // The trips' reads, which go back over a month; the reader of the open trades asks for the last 7 days (1.5.7).
   const askedOf = (from = 0) =>
     w.requests
       .slice(from)
-      .map(b => JSON.parse(b) as { type: string; user?: string })
-      .filter(b => b.type === 'userFillsByTime')
+      .map(b => JSON.parse(b) as { type: string; user?: string; startTime?: number })
+      .filter(b => b.type === 'userFillsByTime' && (b.startTime ?? 0) < NOW - 30 * 24 * H)
       .map(b => b.user)
   return {
     w,

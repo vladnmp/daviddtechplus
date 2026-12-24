@@ -29,7 +29,7 @@ export function pct(v: number, d = 1): string {
 /** Whole percent, "<1%" / ">99%" near the ends, as the DaviddTech+ text writes it. */
 export function chance(p: number): string {
   const v = p * 100
-  if (v > 0 && v < 0.5) return '<1%'
+  if (v > 0 && v <= 0.5) return '<1%'
   if (v >= 99.5 && v < 100) return '>99%'
   return `${Math.round(v)}%`
 }
@@ -60,21 +60,14 @@ export function stepNoun(unit: string, count = 2): string {
 }
 
 /**
- * The 80% range in words, in the first form that fits `columns`: one line
- * (F1, F2) or two (F3a or F4a, then F3b, F3c or F4b). The same ladder as
- * lab-desk; here `lo` and `hi` are percents.
+ * The 80% range in words, one line, in the first form that fits `columns`. It
+ * says no chance beyond either end. The same words as lab-desk; here `lo` and
+ * `hi` are percents.
  */
 export function rangeCaption(lo: string, hi: string, steps: number, unit: string, columns: number): string[] {
   const u = stepNoun(unit, steps)
-  const isDays = u.startsWith('day')
-  const f1 = `80% range ${lo} to ${hi} · 1 in 10 ends above ${hi}, 1 in 10 below ${lo} (${steps} ${u})`
-  if (f1.length <= columns) return [f1]
-  const f2 = `80% range ${lo} to ${hi} · 1 in 10 ends above, 1 in 10 below (${steps} ${u})`
-  if (f2.length <= columns) return [f2]
-  const f3a = `80% range ${lo} to ${hi} (${steps} ${u})`
-  const first = f3a.length <= columns || !isDays ? f3a : `80% ${lo} to ${hi} (${steps}d)`
-  const seconds = [`1 in 10 ends above ${hi}, 1 in 10 below ${lo}`, '1 in 10 ends above, 1 in 10 below', '1 in 10 above, 1 in 10 below']
-  return [first, seconds.find(t => t.length <= columns) ?? '1 in 10 above, 1 in 10 below']
+  const whole = `80% range ${lo} to ${hi} (${steps} ${u})`
+  return [whole.length <= columns || !u.startsWith('day') ? whole : `80% ${lo} to ${hi} (${steps}d)`]
 }
 
 /** The caption under a fan chart, from the brief's 80% range; none without a path or a range. */

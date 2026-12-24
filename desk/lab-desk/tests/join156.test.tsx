@@ -43,7 +43,8 @@ test('the position reply has one wait of 8 s: a market read that hangs leaves th
     const [late, said] = await timed(d, () => d.trades({ position: true, ...(wallet ? { wallet } : {}) }))
     expect(late).toBeGreaterThan(0)
     expect(late).toBeLessThanOrEqual(8_000)
-    expect(said).toMatch(/^Could not read the position from Hyperliquid just now/)
+    // Their own: the last good read for two minutes, with its time (1.5.7); another address has none.
+    expect(said).toMatch(wallet ? /^Could not read the position from Hyperliquid just now/ : /^Hyperliquid could not be read just now: this is from 14:\d\d:\d\d UTC\.\nYour BTC long: /)
     pair.open()
     await d.clock.advance(1_000)
   }
@@ -128,7 +129,7 @@ test('a check about Gold with the chart on BTC reads the price of now, never one
   expect(text).toContain((was * 1.1).toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 }))
 })
 
-test('a stop with no order type, moved past the entry: with the market not read it is still a stop, sorted by the price the desk holds', LONG_RUN, async ($, on) => {
+test('a stop with no order type: the check says it could not read it, it never guesses (until 1.5.6 it sorted such a row by the price)', LONG_RUN, async ($, on) => {
   const d = await desk($, on, { plan: false })
   await d.chart({ coin: 'ETH', marks: [{ kind: 'plan', price: 3000, stop: 2900, take: 3300 }] })
   d.w.setPrice('ETH', 3200)
@@ -138,8 +139,8 @@ test('a stop with no order type, moved past the entry: with the market not read 
   await d.clock.advance(11_000)
   d.book.hold = b => (b.includes('metaAndAssetCtxs') ? Promise.reject(new Error('net')) : undefined)
   const text = await d.trades({ check: true })
-  expect(text).toContain('Your stop rests at 3,050')
-  expect(text).not.toMatch(/No resting stop|Another take profit/)
+  expect(text).toMatch(/^Could not read your position from Hyperliquid just now\./)
+  expect(text).not.toMatch(/No resting stop|Another take profit|3,050/)
 })
 
 test('a plan whose trade ran and closed: the check says what is there now, never that the plan has not started', LONG_RUN, async ($, on) => {
@@ -171,7 +172,8 @@ test('the alerts link taken away in another window is not written back when an a
   d.store.set('tvFeed', '')
   alerts = [{ id: '2', at: T0 + 90_000, name: 'dip', coin: 'BTC', interval: '1h', side: 'long', price: 47000 }]
   await d.clock.advance(120_000)
-  expect(d.store.get('tvAlerts')).toHaveLength(1)
+  // Switched off there, this window reads the old link no more and keeps nothing of it (1.5.7).
+  expect(d.store.get('tvAlerts') ?? []).toEqual([])
   expect(d.store.get('tvFeed')).toBe('')
 })
 

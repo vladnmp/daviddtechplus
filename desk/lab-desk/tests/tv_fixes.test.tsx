@@ -8,6 +8,7 @@ import type { On } from 'claude-code'
 
 import { ALERTS_TOOL_NAME } from '../hooks/register'
 import { NOW, candlesFixture, engine, typed } from './fixtures'
+import { UNKNOWN_LINK } from './fixtures-r1'
 
 const H = 3_600_000
 const HOOK = `https://vlad-64070--daviddtech-plus-tv.modal.run/tv/${'0123456789abcdef0123'}${'AbCdEfGhIjKlMnOpQrStUv_-'}`
@@ -110,7 +111,7 @@ test('a clear while the feed is off holds when it goes on again, and reset every
 
 test('a link the server does not know: the reply says nothing is being read, and so does the status', { timeoutMs: 60_000 }, async ($, on) => {
   let isGone = true
-  const w = engine(on, { feed: () => (isGone ? undefined : { status: 200, body: { ok: true, alerts: [] } }) })
+  const w = engine(on, { feed: () => (isGone ? UNKNOWN_LINK : { status: 200, body: { ok: true, alerts: [] } }) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
   heard(on)
@@ -137,14 +138,15 @@ test('a link the server does not know: the reply says nothing is being read, and
 
 test('a link renewed later: the status says stopped, not on', { timeoutMs: 60_000 }, async ($, on) => {
   let isGone = false
-  engine(on, { feed: () => (isGone ? undefined : { status: 200, body: { ok: true, alerts: [] } }) })
+  engine(on, { feed: () => (isGone ? UNKNOWN_LINK : { status: 200, body: { ok: true, alerts: [] } }) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
   heard(on)
   await start($)
   expect(await tv($, `link ${HOOK}`)).toMatch(/^TradingView alerts on: /)
   isGone = true
-  await clock.advance(61_000)
+  // Two reads in a row say so (1.5.7).
+  await clock.advance(2 * 61_000)
   expect(await tv($, '')).toMatch(/^TradingView alerts: stopped\./)
   // The member's AI, which never sees the toast, reads it in the list.
   expect(await alertsTool($, { action: 'list' })).toMatch(/^TradingView alerts \(0 kept\)\. The link was renewed, so nothing new is being read: \/lab-tv on picks up the new one\.$/m)
@@ -227,7 +229,7 @@ test('/lab-tv score: names that only sent closes take no place, are named once, 
 
 test('with no alert kept the next step is one that leads somewhere: a TradingView alert, or the new link', { timeoutMs: 60_000 }, async ($, on) => {
   let isGone = false
-  engine(on, { feed: () => (isGone ? { status: 404, body: { ok: false } } : { status: 200, body: { ok: true, alerts: [] } }) })
+  engine(on, { feed: () => (isGone ? UNKNOWN_LINK : { status: 200, body: { ok: true, alerts: [] } }) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
   heard(on)
@@ -237,7 +239,8 @@ test('with no alert kept the next step is one that leads somewhere: a TradingVie
   expect((await tv($, '')).split('\n').at(-1)).toBe(paste)
   expect((await alertsTool($, { action: 'list' })).split('\n').at(-1)).toBe(paste)
   isGone = true
-  await clock.advance(61_000)
+  // Two reads in a row say so (1.5.7).
+  await clock.advance(2 * 61_000)
   expect((await tv($, '')).split('\n').at(-1)).toBe('Next: /lab-tv on')
   expect((await alertsTool($, { action: 'list' })).split('\n').at(-1)).toBe('Next: /lab-tv on')
 })

@@ -2,7 +2,9 @@ import { expect, test } from 'claude-code/testing'
 
 import { chartFrom, fromStructured, fromText, matchTool } from '../hooks/parse'
 import { chance, headerOf, levelLine, readChance } from '../hooks/model'
-import { BRIEF_JSON, BRIEF_MD, CARD_MD, ERROR_TEXT, ODDS_JSON, ODDS_MD, PATH, PLAN_MD, SCAN_MD } from './fixtures'
+import {
+  BRIEF_JSON, BRIEF_MD, BRIEF_NOW_JSON, BRIEF_NOW_MD, CARD_MD, CARD_NOW_MD, ERROR_TEXT, ODDS_JSON, ODDS_MD, ODDS_NOW_MD, PATH, PLAN_MD, SCAN_MD,
+} from './fixtures'
 
 test('the full brief text reads into a fan chart', () => {
   const c = fromText('analyze_asset', BRIEF_MD, 1)
@@ -49,6 +51,46 @@ test('structured and text routes give the same brief chart', () => {
   const a = fromStructured('analyze_asset', BRIEF_JSON, 1)
   const b = fromText('analyze_asset', BRIEF_MD, 1)
   expect(a).toEqual({ ...b, from: 'structured' })
+})
+
+test('the brief keeps its major levels ("; 9 touches") and the break level with a live price', () => {
+  const c = fromText('analyze_asset', BRIEF_NOW_MD, 1)
+  expect(c?.levels.map(l => [l.kind, l.pct, l.touch, l.major])).toEqual([
+    ['resistance', 0.39, 0.91, false],
+    ['resistance', 1.73, 0.67, false],
+    ['resistance', 3.46, 0.44, true],
+    ['support', -1.43, 0.6, false],
+    ['support', -2.74, 0.38, true],
+    ['support', -6.18, 0.07, true],
+    ['break', -2.74, 0.38, false],
+  ])
+  expect(c?.levels[2]?.name).toBe('swing high 79 sessions ago; 9 touches')
+  expect(c?.levels.every(l => l.price === null)).toBe(true)
+  expect([c?.range80, c?.middle, c?.chanceHigher]).toEqual([[-3.67, 8.04], 2.02, 0.672])
+  const s = fromStructured('analyze_asset', BRIEF_NOW_JSON, 1)
+  expect(s?.levels.map(l => [l.name, l.pct, l.price, l.major])).toEqual(c?.levels.map(l => [l.name, l.pct, l.price, l.major]))
+})
+
+test('major levels with the price shown keep the price and the touches', () => {
+  const c = fromText('analyze_asset', BRIEF_MD.replace('swing high 12 sessions ago)', 'swing high 12 sessions ago; 9 touches)'), 1)
+  expect(c?.levels[0]).toEqual({ kind: 'resistance', name: 'swing high 12 sessions ago; 9 touches', pct: 5, price: 643.02, touch: 0.41, major: true })
+  expect(c?.levels).toHaveLength(5)
+})
+
+test('the card view with a live price keeps its levels and touch chances', () => {
+  const c = fromText('analyze_asset', CARD_NOW_MD, 1)
+  expect(c?.levels.map(l => [l.kind, l.pct, l.price, l.touch])).toEqual([
+    ['resistance', 0.39, null, 0.91],
+    ['support', -1.43, null, 0.6],
+    ['break', -2.74, null, 0.38],
+  ])
+  expect([c?.range80, c?.middle]).toEqual([[-3.67, 8.04], 2.02])
+})
+
+test('level_odds with a live price keeps the range, the middle and the chance higher', () => {
+  const c = fromText('level_odds', ODDS_NOW_MD, 1)
+  expect(c?.levels.map(l => [l.name, l.pct, l.touch])).toEqual([['≈1,271.54', 3, 0.48], ['≈1,300', 5.31, 0.24]])
+  expect([c?.range80, c?.middle, c?.chanceHigher]).toEqual([[-3.67, 8.04], 2.02, 0.67])
 })
 
 test('level_odds text: levels, touch by step, end-date numbers', () => {

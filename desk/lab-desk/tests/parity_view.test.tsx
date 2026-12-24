@@ -118,7 +118,7 @@ test('view in a terminal: earlier and later page as b and f do; zoom says the de
   // Practice: the later candles stay hidden, so the chart bar is off; the place is kept as it was.
   await $.command.run(typed('lab-chart', 'practice 40'))
   const off = await chart($, { view: 'earlier' })
-  expect(off).toMatch(/^Practice \(Replay\) is on: the later candles stay hidden, so the chart bar and the Trades picker are off\.\n/)
+  expect(off).toMatch(/^Practice \(Replay\) is on: the later candles stay hidden, so the chart stands still and the Trades picker is off\.\n/)
   expect(off).not.toMatch(/Looking back/)
   await term.unmount()
 })

@@ -16,7 +16,7 @@ import {
   lineReadout,
   timeAxis,
 } from '../hooks/draw'
-import { fanCaption, fanFrom, legendLine, rangeCaption } from '../hooks/forecast'
+import { captionRows, fanCaption, fanFrom, legendLine, rangeCaption } from '../hooks/forecast'
 import { BAND, BRIEF_FIXTURE, NOW, PANE, candlesFixture, engine, typed } from './fixtures'
 import type { WorldOptions } from './fixtures'
 
@@ -37,19 +37,12 @@ function contrast(a: number, b: number): number {
   return (x + 0.05) / (y + 0.05)
 }
 
-test('caption ladder: the first form that fits, at 40, 56, 72, 90 and 110 columns', async () => {
+test('the range caption is one line at every width, shorter in a narrow pane, with no chance beyond either end', async () => {
   const at = (columns: number) => rangeCaption('58,959', '70,177', 5, 'days', columns)
-  const f1 = '80% range 58,959 to 70,177 · 1 in 10 ends above 70,177, 1 in 10 below 58,959 (5 days)'
-  const f2 = '80% range 58,959 to 70,177 · 1 in 10 ends above, 1 in 10 below (5 days)'
-  const f3a = '80% range 58,959 to 70,177 (5 days)'
-  expect(f1).toHaveLength(85)
-  expect(f2).toHaveLength(71)
-  expect(at(110)).toEqual([f1])
-  expect(at(90)).toEqual([f1])
-  expect(at(72)).toEqual([f2])
-  expect(at(56)).toEqual([f3a, '1 in 10 ends above 70,177, 1 in 10 below 58,959'])
-  expect(at(40)).toEqual([f3a, '1 in 10 ends above, 1 in 10 below'])
-  expect(at(30)).toEqual(['80% 58,959 to 70,177 (5d)', '1 in 10 above, 1 in 10 below'])
+  const whole = '80% range 58,959 to 70,177 (5 days)'
+  expect(whole).toHaveLength(35)
+  for (const columns of [110, 90, 72, 56, 40, 35]) expect(at(columns)).toEqual([whole])
+  for (const columns of [34, 30, 28]) expect(at(columns)).toEqual(['80% 58,959 to 70,177 (5d)'])
   // Sessions have no short "d" form; one step is singular.
   expect(rangeCaption('-9.3%', '+13.0%', 5, 'trading sessions', 30)[0]).toBe('80% range -9.3% to +13.0% (5 sessions)')
   expect(rangeCaption('1', '2', 1, 'days', 200)[0]).toContain('(1 day)')
@@ -57,6 +50,7 @@ test('caption ladder: the first form that fits, at 40, 56, 72, 90 and 110 column
     for (const line of at(columns)) expect(BANNED.test(line)).toBe(false)
     const c = fanCaption(fan!, 97_000, p => p.toFixed(0), columns)
     expect(BANNED.test(`${c.lineA} ${c.lineB}`)).toBe(false)
+    expect(`${c.lineA} ${c.lineB}`).not.toMatch(/\bin 10\b|10%|above|below/)
   }
 })
 
@@ -67,9 +61,12 @@ test('the legend names the darker shade and the start, as much as fits', async (
   expect(legendLine(fan!, 97_000, fmt, 40)).toMatch(/^50% range \d+ to \d+ · middle \d+$/)
   expect(legendLine(fan!, 97_000, fmt, 20)).toMatch(/^50% range \d+ to \d+$/)
   expect(legendLine({ ...fan!, referencePrice: null }, 97_000, fmt, 200)).toContain('· from the latest price')
-  // A one-line caption gets the legend under it; a two-line caption does not.
-  expect(fanCaption(fan!, 97_000, fmt, 110).isLegend).toBe(true)
-  expect(fanCaption(fan!, 97_000, fmt, 50).isLegend).toBe(false)
+  // A wide pane gets the legend under the range line, from 36 columns of room beside it; a narrower one has one row.
+  const whole = fanCaption(fan!, 97_000, fmt, 200).lineA.length
+  expect(fanCaption(fan!, 97_000, fmt, 110).lineB).toMatch(/^Darker shade: /)
+  expect(fanCaption(fan!, 97_000, fmt, whole + 36).lineB).toMatch(/^Darker shade: /)
+  for (const columns of [whole + 35, 50, 28]) expect(fanCaption(fan!, 97_000, fmt, columns).lineB).toBe('')
+  expect([null, fanCaption(fan!, 97_000, fmt, 50), fanCaption(fan!, 97_000, fmt, 110)].map(captionRows)).toEqual([0, 1, 2])
 })
 
 test('every palette color reads at least 2.95:1 on white and on #1e1e1e; the axis label too', async () => {
@@ -161,7 +158,7 @@ test('under 40 columns the pane draws the line view; captions still show, in the
     expect((await ui.find({ type: 'Raster' }))?.props.columns).toBe(bodyColumns)
     expect(await ui.find({ type: 'Text', text: /^[\d,]+ [+-]\d+\.\d\d% · / })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /^80% / }))?.text).toMatch(/^80% (range )?[\d,]+ to [\d,]+ \(5( days|d)\)$/)
-    expect((await ui.find({ type: 'Text', text: /^1 in 10 / }))?.text).toMatch(/^1 in 10 /)
+    expect(await ui.find({ type: 'Text', text: /1 in 10|^Darker shade|^50% range/ })).toBeUndefined()
     await ui.unmount()
   }
   const wide = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 40 } })
@@ -172,6 +169,35 @@ test('under 40 columns the pane draws the line view; captions still show, in the
   expect(await roomy.find({ type: 'Text', text: /^last · / })).toBeDefined()
   await roomy.unmount()
 })
+
+// The chart's size in the pane with the range drawn, against the same pane with the forecast turned off.
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`the ${surface} pane keeps only the rows the range words take: one in a narrow pane, two with the legend, none without a range`, { timeoutMs: 60000 }, async ($, on) => {
+    engine(on, { tools: ['mcp__daviddtechplus__analyze_asset'], mcp: () => ({ content: [{ type: 'text', text: 'b' }], isError: false, structuredContent: BRIEF_FIXTURE }) })
+    mock.clock(on, { now: NOW })
+    mock.store(on)
+    on('config.set', (_, e) => ({ value: e.value }))
+    await $.command.run(typed('lab-chart', 'BTC'))
+    const measure = async (bodyColumns: number) => {
+      const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows: 44 } } })
+      const chart = surface === 'terminal' ? (await ui.find({ type: 'Raster' }))?.props.rows : (await ui.find({ type: 'Svg' }))?.props.height
+      const words = (await ui.findAll({ type: 'Text', text: /^80% |^Darker shade/ })).length
+      await ui.unmount()
+      return { chart: Number(chart), words }
+    }
+    const widths = [40, 56, 90, 110]
+    const drawn: { chart: number; words: number }[] = []
+    for (const w of widths) drawn.push(await measure(w))
+    await $.tool.call({ tool: 'mcp__lab-desk__chart', settings: { forecast: 'off' } } as never)
+    const bare: { chart: number; words: number }[] = []
+    for (const w of widths) bare.push(await measure(w))
+    expect(drawn.map(x => x.words)).toEqual([1, 1, 2, 2])
+    expect(bare.map(x => x.words)).toEqual([0, 0, 0, 0])
+    // A terminal row each; on the desktop a line of 20 px each, and 20 px round them.
+    const [one, two] = surface === 'terminal' ? [1, 2] : [40, 60]
+    expect(bare.map((x, i) => x.chart - (drawn[i]?.chart ?? 0))).toEqual([one, one, two, two])
+  })
+}
 
 test('palette colorblind reaches the pane', { timeoutMs: 20000, options: { palette: 'colorblind' } }, async ($, on) => {
   engine(on)

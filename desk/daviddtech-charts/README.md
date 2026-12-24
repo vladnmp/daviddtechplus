@@ -4,7 +4,7 @@ A Claude Code mod that draws your last DaviddTech+ forecast as a chart, in a pan
 
 Ask for a forecast as usual ("Analyze NVDA with DaviddTech+"). When the answer comes back, the mod reads it and draws:
 
-- **analyze_asset**: the forecast fan (80% range, a thin middle line) with the levels and their touch odds. Under the chart, in the same box, the 80% range in words: "80% range -6.1% to +8.0% · 1 in 10 ends above +8.0%, 1 in 10 below -6.1% (10 sessions)". A narrow pane gets a shorter form or two lines, never a wrapped one. The card view shows the numbers and levels; ask for the full brief to see the fan.
+- **analyze_asset**: the forecast fan (80% range, a thin middle line) with the levels and their touch odds. Under the chart, in the same box, the 80% range in words: "80% range -6.1% to +8.0% (10 sessions)". A narrow pane gets a shorter form, never a wrapped one. The card view shows the numbers and levels; ask for the full brief to see the fan.
 - **level_odds**: touch odds by day, one line per level, up to the end date.
 - **plan_check**: each plan's exits, with bars for "profit exit 1 first" and "loss exit first" (if opened).
 - **scan_assets**: each symbol's 80% range and middle, side by side.

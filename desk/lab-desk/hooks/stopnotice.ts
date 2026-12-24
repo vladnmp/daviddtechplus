@@ -8,6 +8,7 @@
 import { fmtPrice } from './data'
 import { seedOf } from './honest'
 import { nameOf } from './markets'
+import { coinIsRead } from './openbook'
 import { looseRows, rowsOf, wouldOpen } from './plancheck'
 import { isSamePosition, openPositions, parsePosition, positionKey } from './position'
 
@@ -24,12 +25,15 @@ export type OpenNow = { key: string; coin: string; side: 'long' | 'short'; size:
 
 /**
  * A position as the reads followed it: its dex ('' for crypto), when it was first and last read, how many reads in a row
- * found the same (0 after a read that failed), and the notices told that chart_read has not said yet.
+ * found the same (a read that failed is none: it neither counts nor starts the row again), and the notices told that chart_read has not said yet.
  */
 export type Seen = OpenNow & { dex: string; firstAt: number; at: number; inRow: number; unsaid: NoticeKind[] }
 
-/** A position the notice was said for, as kept on this PC: its fingerprint, its dex, and which of the two was said. */
-export type Told = { id: string; dex: string; kinds: NoticeKind[] }
+/**
+ * A position the notice was said for, as kept on this PC: its fingerprint, its dex, and which of the two was said.
+ * `row` (1.5.7): the bell's name of the first notice ("nostop:1x2y3z"); the fingerprint moves with an add, this does not.
+ */
+export type Told = { id: string; dex: string; kinds: NoticeKind[]; row?: string }
 
 /** Whether Hyperliquid's two answers can be read at all; one that cannot is a failed read, never "no stop". */
 export function isReadable(state: unknown, orders: unknown): boolean {
@@ -38,8 +42,8 @@ export function isReadable(state: unknown, orders: unknown): boolean {
 
 /**
  * Every open position in a wallet's read of one dex ('' the main one), with what rests on it. `priceOf` (the price now)
- * sorts a trigger that carries no order type; without a price the entry does, as the chart reads it. Null when the
- * answers cannot be read.
+ * sorts a trigger that carries no order type; without a price the entry does, as the chart reads it. A coin whose row,
+ * or one of whose orders, cannot be read is left out (coinIsRead says which). Null when the answers cannot be read.
  */
 export function openNow(wallet: string, dex: string, state: unknown, orders: unknown, priceOf: (coin: string) => number | null): OpenNow[] | null {
   if (!isReadable(state, orders)) return null
@@ -47,7 +51,8 @@ export function openNow(wallet: string, dex: string, state: unknown, orders: unk
     // A row read from the markets' dex may come without its prefix.
     const coin = dex !== '' && !o.coin.includes(':') ? `${dex}:${o.coin}` : o.coin
     const p = parsePosition(state, [], coin)
-    if (!p) return []
+    const is = coinIsRead(state, orders, coin)
+    if (!p || !is.position || !is.orders) return []
     const rows = rowsOf(orders, coin, p.side, priceOf(coin), p.entry).filter(r => r.kind === 'stop')
     const near = (a: number, b: number) => Math.abs(a - p.entry) - Math.abs(b - p.entry)
     const stops = [...new Set(looseRows(rows).flatMap(r => (r.trigger === null ? [] : [r.trigger])))].sort(near)
@@ -58,19 +63,16 @@ export function openNow(wallet: string, dex: string, state: unknown, orders: unk
 /**
  * The positions followed after a read of one dex at `at`: those of the other dex as they were, this dex's as read now. The
  * same position (isSamePosition: an add or a partial close) keeps its first read and its count in a row; one gone from
- * the read is dropped, so opened again it is a new one.
+ * the read is dropped, so opened again it is a new one. `isKept` (1.5.7): one that is not in this read but not known to
+ * be closed either (gone for one read, or its row could not be read) is followed on, its count begun again.
  */
-export function seenAfter(was: readonly Seen[], dex: string, now: readonly OpenNow[], at: number): Seen[] {
+export function seenAfter(was: readonly Seen[], dex: string, now: readonly OpenNow[], at: number, isKept: (p: Seen) => boolean = () => false): Seen[] {
   const mine = now.map((p): Seen => {
     const prev = was.find(x => x.dex === dex && x.key === p.key && isSamePosition(x, p))
     return { ...p, dex, firstAt: prev?.firstAt ?? at, at, inRow: prev && prev.found === p.found ? prev.inRow + 1 : 1, unsaid: prev?.unsaid ?? [] }
   })
-  return [...was.filter(x => x.dex !== dex), ...mine]
-}
-
-/** After a read of one dex that failed: nothing was found "in a row" there any more. */
-export function rowBroken(was: readonly Seen[], dex: string): Seen[] {
-  return was.map(x => (x.dex === dex ? { ...x, inRow: 0 } : x))
+  const kept = was.filter(x => x.dex === dex && !mine.some(p => p.key === x.key) && isKept(x)).map(x => ({ ...x, inRow: 0 }))
+  return [...was.filter(x => x.dex !== dex), ...mine, ...kept]
 }
 
 /** A position's fingerprint: the address, coin, side and entry as one short number, not to be read back. */
@@ -110,9 +112,15 @@ export function toldWith(told: readonly Told[], due: readonly Seen[]): Told[] {
     if (p.found === 'ok') continue
     const had = out.find(t => t.dex === p.dex && t.id === toldId(p))
     if (had) had.kinds.push(p.found)
-    else out.push({ id: toldId(p), dex: p.dex, kinds: [p.found] })
+    else out.push({ id: toldId(p), dex: p.dex, kinds: [p.found], row: `nostop:${toldId(p)}` })
   }
   return out
+}
+
+/** The bell's short number of a told position: of the first notice for it, whatever was added since. */
+export function toldRow(told: readonly Told[], p: OpenNow & { dex: string }): string {
+  const t = told.find(x => x.dex === p.dex && x.id === toldId(p))
+  return t?.row?.replace(/^\w+:/, '') ?? toldId(p)
 }
 
 /** The told list as the store gives it, junk dropped. */
@@ -121,7 +129,7 @@ export function toldFrom(saved: unknown): Told[] {
   return (saved as unknown[]).flatMap(x => {
     const o = (x ?? {}) as Partial<Told>
     const kinds = Array.isArray(o.kinds) ? o.kinds.filter((k): k is NoticeKind => k === 'none' || k === 'loose') : []
-    return typeof o.id === 'string' && typeof o.dex === 'string' && kinds.length > 0 ? [{ id: o.id, dex: o.dex, kinds }] : []
+    return typeof o.id === 'string' && typeof o.dex === 'string' && kinds.length > 0 ? [{ id: o.id, dex: o.dex, kinds, ...(typeof o.row === 'string' ? { row: o.row } : {}) }] : []
   })
 }
 
@@ -130,7 +138,7 @@ export function toldMerged(a: readonly Told[], b: readonly Told[]): Told[] {
   const out: Told[] = []
   for (const t of [...a, ...b]) {
     const had = out.find(x => x.dex === t.dex && x.id === t.id)
-    if (had) had.kinds = [...new Set([...had.kinds, ...t.kinds])]
+    if (had) Object.assign(had, { kinds: [...new Set([...had.kinds, ...t.kinds])], ...(had.row === undefined && t.row !== undefined ? { row: t.row } : {}) })
     else out.push({ ...t, kinds: [...t.kinds] })
   }
   return out
@@ -159,8 +167,8 @@ function prices(list: readonly number[]): string {
 }
 
 /**
- * The notice for these positions, one text however many: "Your BTC long has no resting stop.", "Your BTC long and 2 more
- * have no resting stop.", "Your BTC long's stop at 45,235 is not reduce-only: once the position closes it would open a
+ * The notice for these positions, one text however many: "Your BTC long has no stop on Hyperliquid.", "Your BTC long and
+ * 2 more have no stop on Hyperliquid.", "Your BTC long's stop at 45,235 is not reduce-only: once the position closes it would open a
  * short." ('' for none.)
  */
 export function noticeText(list: readonly OpenNow[]): string {
@@ -169,7 +177,7 @@ export function noticeText(list: readonly OpenNow[]): string {
   const who = (p: OpenNow) => `Your ${nameOf(p.coin)} ${p.side}`
   const out: string[] = []
   const a = none[0]
-  if (a) out.push(none.length === 1 ? `${who(a)} has no resting stop.` : `${who(a)} and ${none.length - 1} more have no resting stop.`)
+  if (a) out.push(none.length === 1 ? `${who(a)} has no stop on Hyperliquid.` : `${who(a)} and ${none.length - 1} more have no stop on Hyperliquid.`)
   const b = loose[0]
   if (b) {
     const isOne = b.stops.length === 1
@@ -182,7 +190,7 @@ export function noticeText(list: readonly OpenNow[]): string {
 /** The reply after the notice was turned on or off (/lab-trades notice on|off, chart_trades notice); `hasWallet`: an address is kept. */
 export function noticeSetText(isOn: boolean, hasWallet: boolean): string {
   if (!isOn) return 'No-stop notice off. /lab-trades notice on turns it back on.\nNext: /lab-trades notice on'
-  const on = 'No-stop notice on: the desk tells you once when a position of yours has no resting stop.'
+  const on = 'No-stop notice on: the desk tells you once when a position of yours has no stop on Hyperliquid.'
   // The plan check's own words and Next while no address is kept (hooks/plancheck.ts).
   return hasWallet ? `${on} /lab-trades notice off stops it.\nNext: /lab-trades check` : `${on} No address set yet.\nNext: ask Claude "set my Hyperliquid address for the Lab"`
 }

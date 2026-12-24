@@ -63,14 +63,27 @@ export function capOf(tier: Tier): number {
   return tier === 'wait' ? SOFT_CAP : tier === 'set' ? SET_CAP : Infinity
 }
 
-/** A read the desk held back itself (`post` threw it before any request went out): skip this round, never a failure. */
+/**
+ * A read the desk held back itself (`post` threw it before any request went out): skip this round, never a failure.
+ * `isBusy`: not for the desk's own cap but because Hyperliquid has just refused a read of the member's open trades as
+ * too many (GIVE_WAY_MS). Its message is then Hyperliquid's own, and whoever shows how old its data is says so.
+ */
 export class HeldBack extends Error {
   readonly tier: Tier
-  constructor(tier: Tier) {
-    super(`held back (${tier}): the desk's own reads are near Hyperliquid's limit`)
+  readonly isBusy: boolean
+  constructor(tier: Tier, isBusy = false) {
+    super(isBusy ? 'Hyperliquid answered 429' : `held back (${tier}): the desk's own reads are near Hyperliquid's limit`)
     this.tier = tier
+    this.isBusy = isBusy
   }
 }
+
+/** The reads of the member's own trades: positions, resting orders, fills. */
+const TRADE_READS = new Set(['clearinghouseState', 'frontendOpenOrders', 'userFillsByTime', 'orderStatus'])
+export const isTradeRead = (type: string): boolean => TRADE_READS.has(type)
+
+/** After Hyperliquid refused one of those as too many, the background reads of anything else wait this long: its minute, so the next one gets through. */
+export const GIVE_WAY_MS = WINDOW_MS
 
 /** The weight sent, as a sliding one-minute sum, and the busiest minute of the last ten. */
 export class Meter {

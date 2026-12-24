@@ -8,6 +8,8 @@ import { INTERVALS } from './data'
 import { day, pct, spread, wilson, MIN_CASES } from './history'
 import type { TvAlert } from './live'
 import { alertInterval, isBefore } from './live'
+import { readRows } from './shape'
+import type { Answer } from './shape'
 
 /** Purple that reads on the dark and the light panel alike (about 3.5:1 or more on both). */
 export const TRADE_INK = '#ab47bc'
@@ -21,8 +23,9 @@ export const TAKEN_WITHIN = 3
  * One fill. The last six are kept when Hyperliquid sends them (1.5.6, for the 1:1 read): `oid` the order, `tid` the
  * trade (one per fill in a 1:1 read; an aggregated row carries the tid of one of the fills it joins), `hash` the
  * transaction, `builderFee` (absent when 0; `fee` already holds it), `crossed` (true: it took from the book), `feeToken`.
+ * `liquidation` (1.5.7) comes with a fill of a liquidation, also to the other side of it: `liquidatedUser` says whose.
  */
-export type Fill = { coin: string; px: number; sz: number; side: 'B' | 'A'; time: number; start: number; dir: string; closedPnl: number; fee: number; oid?: number; tid?: number; hash?: string; builderFee?: number; crossed?: boolean; feeToken?: string }
+export type Fill = { coin: string; px: number; sz: number; side: 'B' | 'A'; time: number; start: number; dir: string; closedPnl: number; fee: number; oid?: number; tid?: number; hash?: string; builderFee?: number; crossed?: boolean; feeToken?: string; liquidation?: { liquidatedUser: string; markPx: number | null; method: string } }
 
 /** `size` is all that was ever added to the trip; `left`, on a trip still open, is what is still open of it. */
 export type Trip = { coin: string; side: 'long' | 'short'; open: number; close: number | null; entry: number; exit: number | null; size: number; net: number; fees: number; fills: number; left?: number }
@@ -49,6 +52,43 @@ export function fillsRequest(user: string, startTime: number, endTime: number, a
 
 const num = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN)
 
+/** Whose liquidation a fill was, when it says so; undefined for any other fill. */
+function liquidationOf(v: unknown): Fill['liquidation'] {
+  if (typeof v !== 'object' || v === null) return undefined
+  const o = v as Record<string, unknown>
+  const px = num(o.markPx)
+  return { liquidatedUser: typeof o.liquidatedUser === 'string' ? o.liquidatedUser.toLowerCase() : '', markPx: Number.isFinite(px) ? px : null, method: typeof o.method === 'string' ? o.method : '' }
+}
+
+const FILL_FIELDS = ['coin', 'px', 'sz', 'side', 'time', 'startPosition', 'closedPnl', 'fee', 'oid']
+
+const fillRow = (x: unknown): Fill | null | 'skip' => {
+  const o = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>
+  if (typeof o.coin !== 'string' || o.coin === '') return null
+  if (o.coin.startsWith('@') || o.coin.includes('/')) return 'skip'
+  return o.side === 'A' || o.side === 'B' ? (parseFills([o])[0] ?? null) : null
+}
+
+/**
+ * The fills of a short window, where one odd row of two would make the whole answer unreadable and hold back the good
+ * one beside it: those that can be read, and how many cannot. Null when none can.
+ */
+export function someFillsIn(raw: unknown): { fills: Fill[]; dropped: number } | null {
+  if (!Array.isArray(raw)) return null
+  const rows = raw.map(fillRow)
+  const fills = rows.filter((r): r is Fill => r !== null && r !== 'skip').sort((a, b) => a.time - b.time)
+  return fills.length > 0 ? { fills, dropped: rows.filter(r => r === null).length } : null
+}
+
+/**
+ * The same answer read as one that may say "could not be read" (hooks/shape.ts): a spot fill is not asked for, a row
+ * without its side, price, size, time or the position before it cannot be read. Oldest first.
+ */
+export function fillsIn(raw: unknown): Answer<Fill> {
+  const got = readRows<Fill>('hyperliquid.fills', raw, fillRow, FILL_FIELDS)
+  return got.is === 'rows' ? { ...got, rows: got.rows.sort((a, b) => a.time - b.time) } : got
+}
+
 /** Perp fills from Hyperliquid's answer (spot fills, "@107" or "PURR/USDC", are left out), oldest first. */
 export function parseFills(raw: unknown): Fill[] {
   if (!Array.isArray(raw)) return []
@@ -71,6 +111,8 @@ export function parseFills(raw: unknown): Fill[] {
     if (o.builderFee !== undefined && o.builderFee !== null && Number.isFinite(builderFee)) f.builderFee = builderFee
     if (typeof o.crossed === 'boolean') f.crossed = o.crossed
     if (typeof o.feeToken === 'string' && o.feeToken !== '') f.feeToken = o.feeToken
+    const liquidation = liquidationOf(o.liquidation)
+    if (liquidation) f.liquidation = liquidation
     out.push(f)
   }
   return out.sort((a, b) => a.time - b.time)

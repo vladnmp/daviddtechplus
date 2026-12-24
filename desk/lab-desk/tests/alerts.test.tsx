@@ -367,7 +367,7 @@ test('chart_read tells the alerts said lately even before a chart is open', { ti
     'Alerts said lately: SOL got to 200 while the desk was not checking (16 Nov, about 09:00 UTC). Now 182.35. (16 Nov 11:00 UTC)',
     // The return line /lab says, read from the store only, once a session (1.5.5).
     'Since last time: 1 alert came true.',
-    expect.stringMatching(/^New in 1\.5\.6: /),
+    expect.stringMatching(/^New in 1\.5\.7: /),
   ])
 })
 

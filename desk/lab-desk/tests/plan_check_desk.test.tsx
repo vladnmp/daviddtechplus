@@ -220,13 +220,16 @@ test('chart_read when the no-stop notice and the check both speak: the notice fi
   const d = await desk($, on)
   d.book.orders = [TAKE]
   await d.clock.advance(150_000)
-  const notice = 'Your BTC long has no resting stop.'
+  const notice = 'Your BTC long has no stop on Hyperliquid.'
   expect(d.toasts).toEqual([notice])
   const both = await d.read()
-  expect(both).toContain(`\n${notice}\nNo resting stop on your BTC long. Your plan's stop is 45,235.\n`)
+  // The position's own line says it, so the notice does not say it a second time (1.5.7); its Next stands.
+  expect(both).toMatch(/^Your BTC long: .*No resting stop on it\./m)
+  expect(both).not.toContain(notice)
+  expect(both).toContain("\nNo resting stop on your BTC long. Your plan's stop is 45,235.\n")
   expect(both).toContain(`\n${B2}\n${AGAIN}\n`)
   expect(both.match(/^Next: .*$/gm)).toEqual([AGAIN])
-  // The notice is said once; from then on the check's own Next stands, the alert at the plan's stop.
+  // It counts as said; from then on the check's own Next stands, the alert at the plan's stop.
   const later = await d.read()
   expect(later).not.toContain(notice)
   expect(later.match(/^Next: .*$/gm)).toEqual(['Next: /lab-alert BTC 45235'])
@@ -245,9 +248,12 @@ test('the position reply with a plan drawn: its resting orders, then the check o
   const none = await d.trades({ position: true })
   expect(none.match(/^Next: .*$/gm)).toEqual(['Next: /lab-alert BTC 45235'])
   expect(none).toContain(`\n${B2}\nNext: `)
-  // An answer that cannot be read is said so, never "No open BTC position …, no entry order waiting".
+  // An answer that cannot be read: the last good read for two minutes, with its time; then said so, never "No open BTC
+  // position …, no entry order waiting".
   d.book.main = { error: 'busy' }
   await d.clock.advance(31_000)
+  expect(await d.trades({ position: true })).toMatch(/^Hyperliquid could not be read just now: this is from 14:02:\d\d UTC\.\nYour BTC long: 0\.25 BTC /)
+  await d.clock.advance(120_000)
   expect(await d.trades({ position: true })).toBe('Could not read the position from Hyperliquid just now; try again in a minute.\nMarket data: Hyperliquid public API')
 })
 
@@ -260,8 +266,8 @@ test('resting orders with no plan drawn (L2): every stop and take profit with it
   }
   const text = await at([sized('BTC', 'A', '45235', 'Stop Market', '0.25'), TAKE, limit('BTC', 'A', '50000', '0.1'), trigger('ETH', 'A', '3000', 'Stop Market')])
   const line = 'Resting orders: stop 45,235 for 0.25 BTC · take profit 49,005 for the whole position.'
-  // The words, their Next (as before 1.5.6), then the new line: tests/position.test.tsx keeps the first two together.
-  expect(text.split('\n').slice(1)).toEqual(['Next: /lab-second-look long BTC here sets it against your own rules and the market now.', line, 'Market data: Hyperliquid public API'])
+  // The words, the resting orders, then the Next (1.5.7: the Next last, as everywhere).
+  expect(text.split('\n').slice(1)).toEqual([line, 'Next: /lab-second-look long BTC here sets it against your own rules and the market now.', 'Market data: Hyperliquid public API'])
   expect(nextSuggestion(text)).toBe('/lab-second-look long BTC here')
   // chart_read and chart say it right after the position's words.
   for (const reply of [await d.read(), await d.chart({ coin: 'BTC' })]) expect(reply).toMatch(/^Your BTC long: .* orders\.\nResting orders: stop 45,235 for 0\.25 BTC · take profit 49,005 for the whole position\.$/m)
@@ -411,10 +417,10 @@ test('with no plan drawn the check says the position as it is: the no-stop notic
   expect(await check(d)).not.toContain(CLOSES)
   // No position on the chart's coin: the ones that are open, and which of them has no stop.
   Object.assign(d.book, { main: stateOf([posRow('ETH', '2', '3100.0', null)]), orders: [] })
-  expect(await check(d)).toMatch(/\nNo open BTC position for 0x12ab…9f3c\. Open now: ETH long\. .*\nYour ETH long has no resting stop\.\nRead 14:02:10 UTC\.\n/)
+  expect(await check(d)).toMatch(/\nNo open BTC position for 0x12ab…9f3c\. Open now: ETH long\. .*\nYour ETH long has no stop on Hyperliquid\.\nRead 14:02:10 UTC\.\n/)
   // Told by the notice, that one is the position checked.
   await d.clock.advance(150_000)
-  expect(d.toasts).toContain('Your ETH long has no resting stop.')
+  expect(d.toasts).toContain('Your ETH long has no stop on Hyperliquid.')
   const eth = await d.type('check')
   expect(eth).toMatch(/^No plan drawn on ETH yet, so there is nothing to compare\.\nYour ETH long: 2 ETH from 3,100\.0, .*No resting stop on it\./)
   expect(eth).toMatch(/Next: ask Claude "help me draw my plan for ETH: entry, stop and take profit"$/)
@@ -427,7 +433,7 @@ test('which plan is checked: the one on the chart\'s coin, else the newest, with
   // chart_read is about the chart's coin alone: nothing of BTC's plan there.
   expect(await d.read()).not.toMatch(/\bplan\b.*position|no entry order waiting|matches/)
   d.book.main = stateOf([posRow('BTC', '0.25', '47120.0', '41200.0'), posRow('ETH', '2', '3100.0', null)])
-  expect(await check(d)).toBe(reply('Your plan is on BTC; the chart shows SOL.', MATCH, SCREEN, 'Your ETH long has no resting stop.', READ, AGAIN))
+  expect(await check(d)).toBe(reply('Your plan is on BTC; the chart shows SOL.', MATCH, SCREEN, 'Your ETH long has no stop on Hyperliquid.', READ, AGAIN))
   // The notice turned off: the check stays with the plan.
   await d.type('notice off')
   expect(await check(d)).not.toMatch(/ETH/)
@@ -450,13 +456,13 @@ async function goldDesk(...args: Parameters<typeof desk>): Promise<Desk> {
   d.book.xyz = stateOf([GOLD])
   await d.trades({ position: true })
   await d.clock.advance(200_000)
-  expect(d.toasts).toEqual(['Your Gold long has no resting stop.'])
+  expect(d.toasts).toEqual(['Your Gold long has no stop on Hyperliquid.'])
   return d
 }
 
 test('the notice about Gold with the plan on BTC: the check it sends to reads Gold too, and says what rests there now', LONG_RUN, async ($, on) => {
   const d = await goldDesk($, on)
-  expect(await check(d, { far: 'xyz' })).toBe(reply(ON_GOLD, MATCH, SCREEN, 'Your Gold long has no resting stop.', LATER, AGAIN))
+  expect(await check(d, { far: 'xyz' })).toBe(reply(ON_GOLD, MATCH, SCREEN, 'Your Gold long has no stop on Hyperliquid.', LATER, AGAIN))
   // One that is not reduce-only, in the notice's words.
   d.book.orders = [STOP, TAKE, sized('xyz:GOLD', 'A', '3700', 'Stop Market', '1.5', { reduceOnly: false })]
   expect(await check(d, { far: 'xyz' })).toBe(reply(ON_GOLD, MATCH, SCREEN, "Your Gold long's stop at 3,700.0 is not reduce-only: once the position closes it would open a short.", LATER, AGAIN))
@@ -469,10 +475,11 @@ test('the notice about Gold with the plan on BTC: the check it sends to reads Go
   // The stop gone, as the watch sees; then the position closed a moment ago: read, and nothing to say of it.
   d.book.orders = [STOP, TAKE]
   await d.clock.advance(31_000)
-  expect(await check(d, { far: 'xyz' })).toContain('\nYour Gold long has no resting stop.\n')
+  expect(await check(d, { far: 'xyz' })).toContain('\nYour Gold long has no stop on Hyperliquid.\n')
   d.book.xyz = flat
   expect(await check(d, { far: 'xyz' })).not.toMatch(/Gold long/)
-  await d.clock.advance(31_000)
+  // Out of five reads in a row, the watch follows it no more: a check does not read the markets.
+  await d.clock.advance(91_000)
   expect(await check(d)).not.toMatch(/Gold long/)
 })
 
@@ -482,15 +489,15 @@ test('the other way round: the plan on Gold, a BTC long with no stop; and with n
   await d.chart({ coin: 'Gold' })
   await d.chart({ marks: [{ kind: 'plan', price: 3790, stop: 3700, take: 3900 }] })
   await d.clock.advance(150_000)
-  expect(d.toasts).toEqual(['Your BTC long has no resting stop.'])
-  expect(await check(d, { dex: 'xyz', far: '' })).toBe(reply('No open Gold position now, and no entry order waiting for your plan from 3,790.0.', 'Your BTC long has no resting stop.', 'Read 14:04:40 UTC.', AGAIN))
+  expect(d.toasts).toEqual(['Your BTC long has no stop on Hyperliquid.'])
+  expect(await check(d, { dex: 'xyz', far: '' })).toBe(reply('No open Gold position now, and no entry order waiting for your plan from 3,790.0.', 'Your BTC long has no stop on Hyperliquid.', 'Read 14:04:40 UTC.', AGAIN))
   // No plan, both with no stop: the one on the chart's coin is said as it is, the other is named, with what closes a trade.
   d.book.xyz = stateOf([GOLD])
   await d.clock.advance(31_000)
   await d.chart({ clear_marks: true })
   const none = await check(d, { dex: 'xyz', far: '' })
   expect(none).toMatch(/^No plan drawn on Gold yet, so there is nothing to compare\.\nYour Gold long: 1\.5 Gold from 3,790\.0, .*No resting stop on it\./)
-  expect(none).toContain(`\nYour BTC long has no resting stop.\nRead 14:05:11 UTC.\n${CLOSES}\nNext: ask Claude `)
+  expect(none).toContain(`\nYour BTC long has no stop on Hyperliquid.\nRead 14:05:11 UTC.\n${CLOSES}\nNext: ask Claude `)
 })
 
 test('the other dex late, failed or not readable: said so, never taken from what the watch read; the typed check still answers in 6 s, the tool in 8 s', LONG_RUN, async ($, on) => {
@@ -534,13 +541,13 @@ test('the other dex late, failed or not readable: said so, never taken from what
 test('several positions with no stop, here and on the markets: each named, the chart\'s coin first, then the biggest; more than three as one line', LONG_RUN, async ($, on) => {
   const d = await goldDesk($, on)
   const [btc, eth, sol, hype] = [posRow('BTC', '0.25', '47120.0', '41200.0'), posRow('ETH', '2', '3100.0', null), posRow('SOL', '10', '180.0', null), posRow('HYPE', '1', '30.0', null)]
-  const bare = (name: string) => `Your ${name} long has no resting stop.`
+  const bare = (name: string) => `Your ${name} long has no stop on Hyperliquid.`
   d.book.main = stateOf([sol, btc, eth])
   expect(await check(d, { far: 'xyz' })).toContain(`\n${bare('Gold')} ${bare('ETH')} ${bare('SOL')}\nRead `)
   await d.chart({ coin: 'BTC' })
   expect(await check(d, { far: 'xyz' })).toContain(`\n${bare('ETH')} ${bare('Gold')} ${bare('SOL')}\nRead `)
   d.book.main = stateOf([hype, sol, btc, eth])
-  expect(await check(d, { far: 'xyz' })).toContain('\nYour ETH long and 3 more have no resting stop.\nRead ')
+  expect(await check(d, { far: 'xyz' })).toContain('\nYour ETH long and 3 more have no stop on Hyperliquid.\nRead ')
   // Not read again: three are named, the rest counted.
   d.book.main = LONG
   d.book.xyz = stateOf([posRow('xyz:TSLA', '1', '300.0', null), posRow('xyz:NVDA', '1', '180.0', null), GOLD, posRow('xyz:SILVER', '1', '50.0', null)])
@@ -564,6 +571,9 @@ test('orders that cannot be read: chart_read and chart say nothing of a stop, as
   expect(await d.read()).toMatch(/^Your BTC long: /m)
   d.book.orders = { error: 'busy' } as never
   await d.clock.advance(31_000)
+  // Two minutes on the last good read, with its time (1.5.7); then nothing of a stop.
+  for (const text of [await d.read(), await d.chart({ coin: 'BTC' })]) expect(text).toMatch(/^Hyperliquid could not be read just now: this is from 14:0\d:\d\d UTC\.\nYour BTC long: /m)
+  await d.clock.advance(120_000)
   for (const text of [await d.read(), await d.chart({ coin: 'BTC' })]) expect(text).not.toMatch(/No resting stop|Your BTC long/)
   expect(await d.trades({ position: true })).toMatch(/^Could not read the position from Hyperliquid just now/)
 })
@@ -653,13 +663,15 @@ test('the address forgotten, or another one set, while the check reads: nothing 
 test('the no-stop notice turned off and on, by the tool and typed: the choice is kept and the reads stop and start', LONG_RUN, async ($, on) => {
   const d = await desk($, on, { chart: false, plan: false })
   const off = 'No-stop notice off. /lab-trades notice on turns it back on.\nNext: /lab-trades notice on'
-  const back = 'No-stop notice on: the desk tells you once when a position of yours has no resting stop. /lab-trades notice off stops it.\nNext: /lab-trades check'
+  const back = 'No-stop notice on: the desk tells you once when a position of yours has no stop on Hyperliquid. /lab-trades notice off stops it.\nNext: /lab-trades check'
+  // With the bell's trades off too: each switch silences only its own voice, the reads go on for the others (1.5.7).
+  d.store.set('bellOff', ['trades'])
   const reads = async () => {
     d.asked()
     await d.clock.advance(61_000)
-    return d.asked('clearinghouseState').length
+    return d.asked('clearinghouseState').filter(b => b.dex === undefined).length
   }
-  expect(await reads()).toBe(2)
+  expect(await reads()).toBe(6)
   for (const set of [(x: 'on' | 'off') => d.trades({ notice: x }), (x: 'on' | 'off') => d.type(`notice ${x}`)]) {
     expect(await set('off')).toBe(off)
     expect(d.store.get('stopNotice')).toBe(false)
@@ -668,7 +680,7 @@ test('the no-stop notice turned off and on, by the tool and typed: the choice is
     expect(d.store.get('stopNotice')).toBe(false)
     expect(await set('on')).toBe(back)
     expect(d.store.get('stopNotice')).toBe(true)
-    expect(await reads()).toBe(2)
+    expect(await reads()).toBe(6)
     for (const shown of [await d.type('notice'), await d.trades({ notice: 'show' })]) expect(shown).toBe('The no-stop notice is on. /lab-trades notice off stops it.\nNext: /lab-trades check')
   }
   // With no address it is kept all the same, and says how to set one.
@@ -679,13 +691,13 @@ test('the no-stop notice turned off and on, by the tool and typed: the choice is
 
 test('the notice asked together with something else: its own line first, then the rest, with one Next; a size alone is a check', LONG_RUN, async ($, on) => {
   const d = await desk($, on)
-  const [isOff, isOn] = ['No-stop notice off. /lab-trades notice on turns it back on.', 'No-stop notice on: the desk tells you once when a position of yours has no resting stop. /lab-trades notice off stops it.']
+  const [isOff, isOn] = ['No-stop notice off. /lab-trades notice on turns it back on.', 'No-stop notice on: the desk tells you once when a position of yours has no stop on Hyperliquid. /lab-trades notice off stops it.']
   d.book.main = stateOf([posRow('BTC', '0.25', '47120.0', '41200.0'), posRow('ETH', '2', '3100.0', null)])
   const off = await d.trades({ notice: 'off', check: true })
   expect(off).toBe(reply(isOff, MATCH, SCREEN, READ, AGAIN))
   expect(d.store.get('stopNotice')).toBe(false)
   const back = await d.trades({ notice: 'on', check: true, size: 0.25 })
-  expect(back).toBe(reply(isOn, MATCH.replace('47,120, stop', '47,120, 0.25 BTC, stop'), SCREEN, 'Your ETH long has no resting stop.', READ, AGAIN))
+  expect(back).toBe(reply(isOn, MATCH.replace('47,120, stop', '47,120, 0.25 BTC, stop'), SCREEN, 'Your ETH long has no stop on Hyperliquid.', READ, AGAIN))
   expect(d.store.get('stopNotice')).toBe(true)
   for (const text of [off, back]) isGood(text)
   // The position, the review and the last days too.

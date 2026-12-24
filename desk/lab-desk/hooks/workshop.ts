@@ -299,7 +299,7 @@ export function verdictLine(r: Run): string {
   const list = read.map(o => `${o.coin} ${o.note}`).join(', ')
   switch (v.kind) {
     case 'passed':
-      return `Passed the history checks: ${who} beat luck on ${r.coin} across every counted try, held on the unseen part, and held on ${v.held} of ${v.others.length} other coins at ${FEE_TIMES}x the fee (${list}). Still only history.`
+      return `Passed the history checks: ${who} beat luck on ${r.coin} ${r.interval} across every try there, held on the unseen part, and held on ${v.held} of ${v.others.length} other coins at ${FEE_TIMES}x the fee (${list}). Still only history.`
     case 'home-only':
       if (read.length === 0) return `Not judged yet: ${who} beat luck on ${r.coin} and held on the unseen part, but the other coins could not be checked just now.`
       if (unread.length > 0) return `Not judged yet: ${who} beat luck on ${r.coin} and held on the unseen part. It held on ${v.held} of ${read.length} other coins at ${FEE_TIMES}x the fee (${list}); ${unread.join(', ').replace(/, ([^,]+)$/, ' and $1')} could not be checked just now.`
@@ -382,7 +382,7 @@ export function ideaFile(o: { name: string; idea: string; source: string; rule: 
     '',
     '## How it is judged (in code)',
     '',
-    `- Every version counts as a try on ${o.coin}; the luck check judges them together with every earlier try there.`,
+    `- Every version counts as a try on ${o.coin}; the luck check judges them together with every earlier try on ${o.coin} ${o.interval}.`,
     `- The last 30% of history (the unseen part) opens only for versions that beat luck on the first 70%.`,
     `- Passed the history checks: the strongest holds on the unseen part (${MIN_UNSEEN}+ trades) and on ${OTHER_PASS} of ${o.others.join(', ')} at ${FEE_TIMES}x the fee.`,
     `- Past cases are found only after the verdict.`,

@@ -52,7 +52,7 @@ test('chart_read says the DaviddTech+ range in the very words under the chart, a
   const shownA = (await term.find({ type: 'Text', text: /^80% range/ }))?.text ?? ''
   const shownB = (await term.find({ type: 'Text', text: /^Darker shade/ }))?.text ?? ''
   await term.unmount()
-  expect(shownA).toMatch(/^80% range [\d,]+ to [\d,]+ · 1 in 10 ends above/)
+  expect(shownA).toMatch(/^80% range [\d,]+ to [\d,]+ \(5 days\)$/)
   expect(shownB).toMatch(/^Darker shade: 50% range /)
   const lines = rangeOf(await readText($))
   expect(lines).toHaveLength(1)
@@ -81,7 +81,7 @@ test('a brief with no reference price starts the band at the last close, as the 
   const shownA = (await term.find({ type: 'Text', text: /^80% range/ }))?.text ?? ''
   const shownB = (await term.find({ type: 'Text', text: /^Darker shade/ }))?.text ?? ''
   await term.unmount()
-  expect(shownA).toMatch(/^80% range [\d,]+ to [\d,]+ /)
+  expect(shownA).toMatch(/^80% range [\d,]+ to [\d,]+ \(5 days\)$/)
   expect(shownB).toMatch(/from the latest price$/)
   const line = rangeOf(await readText($))[0] ?? ''
   expect(line).toContain(` ${shownA} ${shownB}. These are the words under the chart`)

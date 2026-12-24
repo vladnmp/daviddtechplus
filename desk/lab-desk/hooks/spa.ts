@@ -87,6 +87,8 @@ export type Spa = {
   used: number
   draws: number
   block: number
+  /** The chance luck alone gives the best of these rules a strength (`t`) of `x` or more: what a rule from elsewhere is measured by. */
+  chance: (x: number) => number
 }
 
 /**
@@ -100,7 +102,7 @@ export function spaTest(rows: readonly Float64Array[], opts: { draws?: number; b
   const alpha = opts.alpha ?? SPA_ALPHA
   const T = rows[0]?.length ?? 0
   const M = rows.length
-  const none: Spa = { p: 1, adjusted: rows.map(() => 1), t: rows.map(() => 0), survivors: [], used: 0, draws: B, block: opts.block }
+  const none: Spa = { p: 1, adjusted: rows.map(() => 1), t: rows.map(() => 0), survivors: [], used: 0, draws: B, block: opts.block, chance: x => (x > 0 ? 0 : 1) }
   if (T < 8 || M === 0) return none
   const blk = Math.max(1, Math.min(opts.block, T))
   const ids: number[] = []
@@ -237,5 +239,5 @@ export function spaTest(rows: readonly Float64Array[], opts: { draws?: number; b
     survivors.push(...over.map(k => ids[k] as number))
     rest = rest.filter(k => !over.includes(k))
   }
-  return { p: chance(best), adjusted, t, survivors: survivors.sort((a, b) => (t[b] as number) - (t[a] as number)), used: live.length, draws: B, block: blk }
+  return { p: chance(best), adjusted, t, survivors: survivors.sort((a, b) => (t[b] as number) - (t[a] as number)), used: live.length, draws: B, block: blk, chance }
 }

@@ -137,7 +137,7 @@ test('help: /lab names tour next; /lab-test and /lab-trades name the 1.5.6 words
   expect(all).toContain('· /lab-test ... fill live size 1000: the dollars a trade for live fills ($10,000 by default)')
   expect(all).toContain('· /lab-trades check: does your position match your plan: a fresh read of your position and resting orders')
   expect(all).toContain("· /lab-trades check size 0.25: with your plan's size in coins (0.25 BTC)")
-  expect(all).toContain('· /lab-trades notice off: stop the no-resting-stop notice; notice on turns it back on')
+  expect(all).toContain('· /lab-trades notice off: stop only the message that a position has no stop on Hyperliquid; notice on brings it back')
   expect(all).not.toMatch(BANNED)
   // Each command's own help keeps the Next it had.
   expect(commandHelp('lab-test')?.split('\n').at(-1)).toBe('Next: /lab-test rsi < 30 exit rsi > 50')

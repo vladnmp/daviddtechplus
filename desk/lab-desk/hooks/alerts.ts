@@ -273,10 +273,15 @@ export function hitAlerts(alerts: readonly PriceAlert[], market: Market): { hit:
   return { hit, left }
 }
 
-/** "BTC above 65,000" plus its note. */
+/** A waiting alert that can never come, its coin no longer traded: when the member was told so. It stays on the list until they take it off. */
+export type DeadAlert = PriceAlert & { deadAt?: number }
+export const isDeadAlert = (a: PriceAlert): boolean => typeof (a as DeadAlert).deadAt === 'number'
+
+/** "BTC above 65,000" plus its note, and why it can never come when its coin is gone. */
 export function alertText(a: PriceAlert): string {
-  if (a.when) return `${nameOf(a.coin)} when ${a.when} on ${a.interval ?? '1h'}${a.forming ? FORMING_LABEL : ''}`
-  return `${nameOf(a.coin)} ${a.dir} ${fmtMark(a.price)}${a.note ? ` (${a.note})` : ''}`
+  const dead = isDeadAlert(a) ? ' · can never come, no longer traded' : ''
+  if (a.when) return `${nameOf(a.coin)} when ${a.when} on ${a.interval ?? '1h'}${a.forming ? FORMING_LABEL : ''}${dead}`
+  return `${nameOf(a.coin)} ${a.dir} ${fmtMark(a.price)}${a.note ? ` (${a.note})` : ''}${dead}`
 }
 
 /** What the person sees when one is reached. */

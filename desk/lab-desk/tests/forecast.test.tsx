@@ -73,7 +73,7 @@ test('DaviddTech+ found by its tool: one call, the fan drawn and its source name
   expect(w.mcpCalls).toEqual([{ server: 'claude_ai_DaviddTech_', tool: 'analyze_asset', args: { symbol: 'BTC/USD', horizon: 5, price_now: 97_123 } }])
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect((await term.find({ type: 'Text', text: /^80% range/ }))?.text).toBe(
-    '80% range 91,753 to 101,679 · 1 in 10 ends above 101,679, 1 in 10 below 91,753 (5 days)',
+    '80% range 91,753 to 101,679 (5 days)',
   )
   const legend = await term.find({ type: 'Text', text: /^Darker shade/ })
   expect(legend?.text).toBe('Darker shade: 50% range 94,342 to 98,874 · middle 96,982 · from the 15 Nov close')
@@ -177,7 +177,7 @@ test('live price: the server echoes price_now and its own range and middle are t
   expect(fan.livePrice).toBe(97_123)
   expect(fanAnchor(fan, 50_000)).toBe(97_123)          // the price sent, whatever the chart shows now
   const fmt = (p: number) => p.toFixed(0)
-  expect(fanCaption(fan, 97_500, fmt, 200).lineA).toBe('80% range 92345 to 102345 · 1 in 10 ends above 102345, 1 in 10 below 92345 (5 days)')
+  expect(fanCaption(fan, 97_500, fmt, 200).lineA).toBe('80% range 92345 to 102345 (5 days)')
   expect(legendLine(fan, 97_500, fmt, 200)).toMatch(/· middle 97609 · at the live price 97123$/)
   // k-coins: the price sent is the chart's own (1000 units), so nothing is scaled.
   const pepe = fanFrom({ ...LIVE, at_your_price: { ...LIVE.at_your_price, price_now: 10.6, range_80_at_horizon: [10.1, 11.2], central_path_at_horizon: 10.62 } })!

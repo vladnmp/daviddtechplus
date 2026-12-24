@@ -57,26 +57,24 @@ function boxWith(root: unknown, picture: string, caption: string): boolean {
   return children.some(c => boxWith(c, picture, caption))
 }
 
-test('caption ladder in percents: the first form that fits at 40, 56, 72, 90 and 110 columns', () => {
+test('the caption in percents: one line, whole or short, and no chance beyond either end', () => {
   const at = (columns: number) => rangeCaption('-6.1%', '+8.0%', 10, 'trading sessions', columns)
-  const f1 = '80% range -6.1% to +8.0% · 1 in 10 ends above +8.0%, 1 in 10 below -6.1% (10 sessions)'
-  const f3a = '80% range -6.1% to +8.0% (10 sessions)'
-  const f3b = '1 in 10 ends above +8.0%, 1 in 10 below -6.1%'
-  expect(at(110)).toEqual([f1])
-  expect(at(90)).toEqual([f1])
-  expect(at(80)).toEqual(['80% range -6.1% to +8.0% · 1 in 10 ends above, 1 in 10 below (10 sessions)'])
-  expect(at(72)).toEqual([f3a, f3b])
-  expect(at(56)).toEqual([f3a, f3b])
-  expect(at(40)).toEqual([f3a, '1 in 10 ends above, 1 in 10 below'])
+  for (const columns of [40, 56, 72, 90, 110]) expect(at(columns)).toEqual(['80% range -6.1% to +8.0% (10 sessions)'])
   // Days get the short form; sessions keep theirs.
-  expect(rangeCaption('-9.3%', '+13.0%', 5, 'days', 28)).toEqual(['80% -9.3% to +13.0% (5d)', '1 in 10 above, 1 in 10 below'])
-  expect(rangeCaption('-9.3%', '+13.0%', 5, 'trading sessions', 28)[0]).toBe('80% range -9.3% to +13.0% (5 sessions)')
-  for (const columns of [20, 28, 40, 56, 72, 90, 110]) for (const line of at(columns)) expect(FORBIDDEN.test(line)).toBe(false)
+  expect(rangeCaption('-9.3%', '+13.0%', 5, 'days', 60)).toEqual(['80% range -9.3% to +13.0% (5 days)'])
+  expect(rangeCaption('-9.3%', '+13.0%', 5, 'days', 28)).toEqual(['80% -9.3% to +13.0% (5d)'])
+  expect(rangeCaption('-9.3%', '+13.0%', 5, 'trading sessions', 28)).toEqual(['80% range -9.3% to +13.0% (5 sessions)'])
+  for (const columns of [20, 28, 40, 56, 72, 90, 110]) {
+    for (const line of at(columns)) {
+      expect(FORBIDDEN.test(line)).toBe(false)
+      expect(line).not.toContain('1 in 10')
+    }
+  }
 })
 
 test('the caption comes from a brief with a path; a card or odds chart has none', () => {
   const brief = fromText('analyze_asset', BRIEF_MD, 1)!
-  expect(captionOf(brief, 120)).toEqual(['80% range -6.1% to +8.0% · 1 in 10 ends above +8.0%, 1 in 10 below -6.1% (10 sessions)'])
+  expect(captionOf(brief, 120)).toEqual(['80% range -6.1% to +8.0% (10 sessions)'])
   expect(captionOf(fromText('analyze_asset', CARD_MD, 1)!, 120)).toEqual([])
   expect(captionOf(fromText('level_odds', ODDS_MD, 1)!, 120)).toEqual([])
   // The summary puts the range before the middle, as the server's own text does.
@@ -95,7 +93,7 @@ test('the pane shows the caption directly under the date axis or the chart, in t
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.surfaces', () => ({ value: ['terminal'] }))
   await $.tool.call({ tool: 'mcp__daviddtechplus__analyze_asset', symbol: 'NVDA' })
-  const f2 = '80% range -6.1% to +8.0% · 1 in 10 ends above, 1 in 10 below (10 sessions)'
+  const f2 = '80% range -6.1% to +8.0% (10 sessions)'
   for (const [surface, picture] of [
     ['terminal', 'Raster'],
     ['desktop', 'Svg'],
@@ -108,7 +106,7 @@ test('the pane shows the caption directly under the date axis or the chart, in t
   }
   const narrow = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 50 } })
   expect(await narrow.find({ type: 'Text', text: '80% range -6.1% to +8.0% (10 sessions)' })).toBeDefined()
-  expect(await narrow.find({ type: 'Text', text: '1 in 10 ends above +8.0%, 1 in 10 below -6.1%' })).toBeDefined()
+  expect(await narrow.find({ type: 'Text', text: /1 in 10/ })).toBeUndefined()
   await narrow.unmount()
 })
 

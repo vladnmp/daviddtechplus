@@ -8,6 +8,7 @@ import type { On } from 'claude-code'
 
 import { ALERTS_TOOL_NAME, TRADES_TOOL_NAME } from '../hooks/register'
 import { NOW, candlesFixture, engine, typed } from './fixtures'
+import { UNKNOWN_LINK } from './fixtures-r1'
 
 const H = 3_600_000
 const TOKEN = '0123456789abcdef0123' + 'AbCdEfGhIjKlMnOpQrStUv_-'
@@ -107,7 +108,7 @@ test('/lab-tv on without DaviddTech+ says how to get the link; a wrong link is r
 test('a new alert is said once and pinned in orange when the chart shows its coin; a renewed link stops the reading', { timeoutMs: 20000 }, async ($, on) => {
   let list: Record<string, unknown>[] = []
   let isGone = false
-  engine(on, { feed: () => (isGone ? undefined : { status: 200, body: { ok: true, alerts: list } }), candles: () => candlesFixture(400) })
+  engine(on, { feed: () => (isGone ? UNKNOWN_LINK : { status: 200, body: { ok: true, alerts: list } }), candles: () => candlesFixture(400) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
   const toasts = quiet(on)
@@ -116,12 +117,17 @@ test('a new alert is said once and pinned in orange when the chart shows its coi
   await $.command.run(typed('lab-tv', `link ${HOOK}`))
   list = [{ id: '1', at: NOW - 2 * H, name: 'Breakout', interval: '1h', side: 'short', coin: 'BTC', ticker: 'BTCUSDT.P', dplus: { symbol: 'BTC/USD', days: 5, as_of: '2026-11-15', lean: 'slightly downward', chance_up: 0.44, range80: [-7, 5], middle: -0.5 } }]
   await clock.advance(61_000)
+  // The bell is asked first whether another window said it (1.5.7).
+  await clock.advance(2_000)
   expect(toasts.filter(t => t.startsWith('TradingView:'))).toEqual(['TradingView: Breakout · BTC 1h · short · DaviddTech+ 5 days: slightly downward, 44% up, 80% range -7.0% to +5.0% · came 10:00 UTC, 2 h ago'])
   const layers = String((await $.tool.call({ tool: 'mcp__lab-desk__chart_read' })).result ?? '')
   expect(layers).toMatch(/tv alerts/)
   await clock.advance(61_000)
   expect(toasts.filter(t => t.startsWith('TradingView:'))).toHaveLength(1)
   isGone = true
+  // Once may be the server's own trouble: the second read in a row says it too (1.5.7).
+  await clock.advance(61_000)
+  expect(toasts.filter(t => t.startsWith('Your TradingView link was renewed'))).toHaveLength(0)
   await clock.advance(61_000)
   expect(toasts.filter(t => t.startsWith('Your TradingView link was renewed'))).toHaveLength(1)
   await clock.advance(61_000)

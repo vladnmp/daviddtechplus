@@ -3,6 +3,8 @@
 
 import type { Candle, CoinCtx, Market } from '../types'
 import { ALIASES, bareWord, feeTimesOf, findMarket, isMarket, marketWords, nameOf, norm, usClosed } from './markets'
+import { readRows } from './shape'
+import type { Answer } from './shape'
 
 export const INFO_URL = 'https://api.hyperliquid.xyz/info'
 export const DATA_LINE = 'Market data: Hyperliquid public API'
@@ -71,22 +73,42 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** One row of candleSnapshot as a candle, or null when it cannot be read. */
+function candleOf(row: unknown): Candle | null {
+  const x = row as Record<string, unknown> | null | undefined
+  const [t, o, h, l, c] = [num(x?.t), num(x?.o), num(x?.h), num(x?.l), num(x?.c)]
+  if (t === null || o === null || h === null || l === null || c === null) return null
+  return { t, o, h: Math.max(h, o, c), l: Math.min(l, o, c), c, v: num(x?.v) ?? 0 }
+}
+
 /** candleSnapshot's answer as candles, oldest first; rows that do not parse are dropped. */
 export function parseCandles(raw: unknown): Candle[] {
-  if (!Array.isArray(raw)) return []
-  const out: Candle[] = []
-  for (const row of raw as Record<string, unknown>[]) {
-    const t = num(row?.t)
-    const o = num(row?.o)
-    const h = num(row?.h)
-    const l = num(row?.l)
-    const c = num(row?.c)
-    const v = num(row?.v) ?? 0
-    if (t === null || o === null || h === null || l === null || c === null) continue
-    out.push({ t, o, h: Math.max(h, o, c), l: Math.min(l, o, c), c, v })
-  }
-  out.sort((a, b) => a.t - b.t)
-  return out
+  const rows = Array.isArray(raw) ? raw.map(candleOf).filter((c): c is Candle => c !== null) : []
+  return rows.sort((a, b) => a.t - b.t)
+}
+
+/** The same with its three ways told apart: candles, none (a coin that did not trade), or an answer that cannot be read. */
+export function candleRows(raw: unknown): Answer<Candle> {
+  const got = readRows('hyperliquid.candles', raw, candleOf, ['t', 'o', 'h', 'l', 'c', 'v'])
+  return got.is === 'rows' ? { ...got, rows: got.rows.sort((a, b) => a.t - b.t) } : got
+}
+
+/** One list of coins as Hyperliquid sent it: every name on it, those it marks as no longer traded, and whether it is the whole list. */
+export type CoinList = { at: number; names: ReadonlySet<string>; gone: ReadonlySet<string>; isWhole: boolean }
+
+/** Fewer rows than this and a list of coins was cut short: then a coin missing from it says nothing (Hyperliquid lists over 200 coins, its markets dex over 150). */
+export const WHOLE_LIST = 100
+const WHOLE_XYZ = 50
+
+/** The names on a metaAndAssetCtxs answer, or null when it holds none. A whole one is long and has a name that is always there. */
+export function coinListOf(raw: unknown, at: number, isXyz = false): CoinList | null {
+  const universe = Array.isArray(raw) ? (raw[0] as { universe?: unknown } | null)?.universe : undefined
+  if (!Array.isArray(universe)) return null
+  const rows = (universe as ({ name?: unknown; isDelisted?: unknown } | null)[]).filter((u): u is { name: string; isDelisted?: unknown } => typeof u?.name === 'string')
+  if (rows.length === 0) return null
+  const names = new Set(rows.map(u => u.name))
+  const gone = new Set(rows.filter(u => u.isDelisted === true).map(u => u.name))
+  return { at, names, gone, isWhole: isXyz ? rows.length > WHOLE_XYZ && (names.has('xyz:GOLD') || names.has('xyz:SP500')) : rows.length > WHOLE_LIST && names.has('BTC') }
 }
 
 /** metaAndAssetCtxs' answer: each perp by name, its contexts in the universe's order. */

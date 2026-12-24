@@ -244,9 +244,11 @@ test('4. the picture\'s grey line counts the tries as the reply does', () => {
   expect(say({ luck: { ...luck, family: 2 }, tries: 42 })).toContain('>Judged with the 2 tries on BTC 4h that saw this part, 42 in all. Fees ')
   expect(say({ luck: { ...luck, family: 3 }, tries: 3 })).toContain('>Judged with all 3 tries on BTC 4h. Fees ')
   expect(say({ luck, tries: 1 })).toContain('>The first rule tried on BTC 4h. Fees ')
+  // Tries on the coin's other timeframes too (1.5.7): the sum the luck line ends with.
+  expect(say({ luck: { ...luck, family: 3, away: 6 }, tries: 3, coinTries: 9 })).toContain('>Try 9 on BTC (3 on 4h, 6 on other timeframes). Fees ')
   // The longest of them stay inside the picture (24 px each side of 720).
-  for (const o of [{ luck: { ...luck, family: 120 }, tries: 1200, fundingFrom: NOW }, { luck, tries: 1200, older: 120, fundingFrom: NOW }] as Partial<TestResult>[]) {
-    const line = />(Judged [^<]*)</.exec(say(o, 'S&P 500', '15m'))?.[1]?.replace(/&amp;/g, '&') ?? ''
+  for (const o of [{ luck: { ...luck, family: 120 }, tries: 1200, fundingFrom: NOW }, { luck, tries: 1200, older: 120, fundingFrom: NOW }, { luck, tries: 1200, coinTries: 12_000, fundingFrom: NOW }] as Partial<TestResult>[]) {
+    const line = />((?:Judged|Try) [^<]*)</.exec(say(o, 'S&P 500', '15m'))?.[1]?.replace(/&amp;/g, '&') ?? ''
     expect(line).toMatch(/funding counted\.$/)
     expect(textWidth(line, 12)).toBeLessThanOrEqual(672)
   }

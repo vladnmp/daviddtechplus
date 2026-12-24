@@ -1,4 +1,4 @@
-// The try counter: each different test on a coin counts once; running the same one again does not add a try.
+// The try counter: each different test on a coin and timeframe counts once, summed over the coin's timeframes; running the same one again does not add a try.
 
 import { expect, mock, test } from 'claude-code/testing'
 
@@ -13,7 +13,9 @@ test('the same test twice is one try; a different one is the next; another coin 
   expect(await run('rsi < 50 exit rsi > 55')).toMatch(/1 try on BTC 1h so far/)
   expect(await run('rsi < 50 exit rsi > 55')).toMatch(/1 try on BTC 1h so far/)
   expect(await run('rsi < 45 exit rsi > 55')).toMatch(/2 tries on BTC 1h so far/)
-  expect(await run('rsi < 50 exit rsi > 55 on 4h')).toMatch(/1 try on BTC 4h so far/)
+  // The same rule on another timeframe of the coin is one more go at looking good (1.5.7): it no longer starts over.
+  expect(await run('rsi < 50 exit rsi > 55 on 4h')).toMatch(/ Try 3 on BTC \(1 on 4h, 2 on other timeframes\)\.$/m)
+  expect(await run('eth rsi < 50 exit rsi > 55 on 4h')).toMatch(/1 try on ETH 4h so far/)
 })
 
 test('a first test on a fresh desk names no earlier tries', { timeoutMs: 20000 }, async ($, on) => {

@@ -105,7 +105,7 @@ test('the Workshop on Gold: 4 other markets (its kind first) each at twice its o
   const text = await call({ action: 'run', name: 'push' })
   expect(text).toMatch(/^Workshop: push, built and tested \(Gold 1h, long\)\.$/m)
   expect(text).toMatch(/^Tested: \d+ versions of your idea \(only its own numbers and hold moved\), .* on Hyperliquid.*, fee 0\.09% a side \(Hyperliquid's fee for Gold\) and funding\./m)
-  expect(text).toMatch(/^Passed the history checks: (your rule|the version "[^"]+") beat luck on Gold across every counted try, held on the unseen part, and held on [34] of 4 other markets, each at 2x its own fee \(Silver [^,]+, Copper [^,]+, NVDA [^,]+, S&P 500 [^)]+\)\. Still only history\.$/m)
+  expect(text).toMatch(/^Passed the history checks: (your rule|the version "[^"]+") beat luck on Gold (1h|4h|1d) across every try there, held on the unseen part, and held on [34] of 4 other markets, each at 2x its own fee \(Silver [^,]+, Copper [^,]+, NVDA [^,]+, S&P 500 [^)]+\)\. Still only history\.$/m)
   expect(text).toMatch(/^Tries on Gold, all intervals: \d+ \(kept for good\)\./m)
   expect(text.match(/^Next: /gm)?.length).toBe(1)
   expect(text).not.toMatch(/xyz:|other coins|\bdeep\b/)

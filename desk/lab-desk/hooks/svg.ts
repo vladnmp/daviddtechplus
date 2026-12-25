@@ -2466,12 +2466,12 @@ export function deskSvgAt(input: DeskInput, interval: string, coin: string, fanL
 }
 
 /** What the chart says, for a reader that cannot see it. */
-export function deskAlt(coin: string, interval: string, candles: readonly Candle[], hasFan: boolean, studies: readonly Study[]): string {
+export function deskAlt(coin: string, interval: string, candles: readonly Candle[], hasFan: boolean, studies: readonly Study[], live?: number | null): string {
   const last = candles[candles.length - 1]
   const first = candles[0]
   if (!last || !first) return `${nameOf(coin)} ${interval} chart, no candles yet`
-  // Over the last 24 hours (the chart holds more candles than it shows); left out where it cannot be told.
-  const change = dayChange(candles)
+  // Over the last 24 hours, as the chart's header says it (`live`), else from the candles; left out where it cannot be told.
+  const change = live ?? dayChange(candles)
   const ind = studies.length > 0 ? `, with ${studies.map(s => s.label).join(', ')}` : ''
   return `${nameOf(coin)} ${interval} candle chart, last ${fmtPrice(last.c)}${change === null ? '' : `, ${fmtPct(change)} over 24 hours`}${ind}${hasFan ? ', and the DaviddTech+ forecast range' : ''}`
 }
@@ -2500,11 +2500,12 @@ export const CARD_H = 675
  * A card to post: the chart as drawn (`chart`, from deskSvg) under a header with the coin, interval, last price and
  * the change over 24 hours, and a footer with where it was made. Same theme as the chart.
  */
-export function shareCard(chart: string, candles: readonly Candle[], coin: string, interval: string, at: string, theme: Theme = 'dark', palette: Palette = PALETTES.classic): string {
+export function shareCard(chart: string, candles: readonly Candle[], coin: string, interval: string, at: string, theme: Theme = 'dark', palette: Palette = PALETTES.classic, live?: number | null): string {
   const t = THEMES[theme]
   const last = candles[candles.length - 1]
-  // The change over the last 24 hours (the chart holds more candles than it shows); none on a weekly chart.
-  const change = dayChange(candles)
+  // The change over the last 24 hours, the number the chart's header says (`live`). Without it (a chart that looks back) from the
+  // candles, which can only tell it to a candle's length; none on a weekly chart.
+  const change = live ?? dayChange(candles)
   const ink = change === null ? t.text : hex(change >= 0 ? palette.up : palette.down)
   const sans = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
   // The chart keeps its own drawing; only its outer tag changes, so it sits in the card's middle box at any height.

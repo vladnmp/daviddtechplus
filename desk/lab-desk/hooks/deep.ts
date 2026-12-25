@@ -4,6 +4,7 @@
 // nothing is sent anywhere else. Pure parsing and merging here; the reads go through the `get` handed in.
 import type { Candle } from '../types'
 import type { Funding } from './honest'
+import { homeCoin } from './venues'
 
 /** Most candles kept per coin and interval: 1h, 4h and 1d reach back to 2019. */
 export const DEEP_MAX = 65_000
@@ -22,7 +23,8 @@ const BINANCE_ODD: Record<string, { symbol: string; per: number }> = { kNEIRO: {
 const BYBIT_ODD: Record<string, string> = { kSHIB: 'SHIB1000USDT', kNEIRO: '1000NEIROCTOUSDT' }
 
 /** Hyperliquid's name as Binance's USDT perp: BTC → BTCUSDT, kPEPE → 1000PEPEUSDT, kNEIRO → NEIROUSDT. */
-export function binanceSymbol(coin: string): string {
+export function binanceSymbol(named: string): string {
+  const coin = homeCoin(named)
   const odd = BINANCE_ODD[coin]
   if (odd) return odd.symbol
   const k = /^k([A-Z0-9]+)$/.exec(coin)
@@ -36,7 +38,8 @@ export function toCoinUnits(coin: string, rows: Candle[]): Candle[] {
 }
 
 /** Hyperliquid's name as Bybit's USDT perp (open interest). */
-export function bybitSymbol(coin: string): string {
+export function bybitSymbol(named: string): string {
+  const coin = homeCoin(named)
   const k = /^k([A-Z0-9]+)$/.exec(coin)
   return BYBIT_ODD[coin] ?? (k ? `1000${k[1]}USDT` : `${coin.toUpperCase()}USDT`)
 }
@@ -370,8 +373,8 @@ export function dvolCurrency(coin: string): 'BTC' | 'ETH' {
 }
 
 /** Words for where the data came from, for the line under an answer. */
-export function sourcesLine(deep: boolean, x: { oi: boolean; dvol: boolean; vix: boolean }): string {
-  const parts = [deep ? 'Binance public API (candles, funding)' : 'Hyperliquid public API']
+export function sourcesLine(deep: boolean, x: { oi: boolean; dvol: boolean; vix: boolean }, hasFunding = true): string {
+  const parts = [deep ? `Binance public API (candles${hasFunding ? ', funding' : ''})` : 'Hyperliquid public API']
   if (x.oi) parts.push('Bybit (open interest)')
   if (x.dvol) parts.push('Deribit (DVOL)')
   if (x.vix) parts.push('FRED (VIX)')

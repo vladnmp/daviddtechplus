@@ -22,6 +22,7 @@ import {
   candleBody,
   chartDataAt,
   changePct,
+  coinFacts,
   coinLine,
   fmtPct,
   fmtClock,
@@ -95,7 +96,10 @@ import type { DropRange } from './drawdown_mc'
 import { BINANCE_FEE, DEEP_BYTES, DEEP_MAX, DEEP_STEP, VIX_URL, binanceSymbol, klinesUrl, parseKlines, dvolCurrency, extrasOf, hourlyFunding, mergeByTime, packCapped, packHlFunding, packPoints, parseVix, readDvol, readFunding, readKlines, readOi, settledFunding, sourcesLine, bybitSymbol, toCoinUnits, unpackCandles, unpackHlFunding, unpackPoints, withExtras, withSettledFunding } from './deep'
 import type { Get, Point } from './deep'
 import { SWARM_MAX, SWARM_MIN, runSwarm, splitRules, swarmText } from './swarm'
-import { HL_FEE_PCT, MARKETS_AWAITED, MARKET_CHOICES, awaitedNames, bareWord, cmdOf, everydayWord, feeRound, feeWords, findMarket, fundOf, isMarket, kindOf, marketAwaited, marketFeePct, marketKeyOf, marketWord, marketWords, nameOf, otherMarkets, plain, plainOutsideCode, usClosed } from './markets'
+import { brokerAnswer, brokerCoin, brokerText, clearBrokers, priceMissed, readPrices, seamOf, withBrokers } from './brokerdoor'
+import type { BrokerId } from './venues'
+import { BROKERS, BROKER_IDS, HOME, brokerParts, brokerWords, dollarBase, homeCoin, isBrokerCoin, namesBroker, venueOf } from './venues'
+import { HL_FEE_PCT, MARKETS_AWAITED, MARKET_CHOICES, awaitedNames, bareWord, cmdOf, everydayWord, feeRound, feeWords, fileWord, findMarket, fundOf, isMarket, hasExact, kindOf, marketAwaited, marketFeePct, marketKeyOf, marketWord, marketWords, nameOf, otherMarkets, plain, plainOutsideCode, usClosed } from './markets'
 // 1.5.6 imports: Y
 import { SIZE_SAME, hasStop, planCheck, restingLine, rowsOf } from './plancheck'
 import type { CheckIn, PlanIn } from './plancheck'
@@ -103,10 +107,10 @@ import type { OpenNow } from './stopnotice'
 import { planSide } from './marks'
 import type { SwarmResult } from './swarm'
 import { MIN_SCORED } from './spa'
-import { FEE_TIMES, JUDGING_FILES, OTHER_COUNT, OTHER_PASS, WORKSHOP_VERSIONS, benchAdd, benchOf, cardSvg, cardText, caseTimes, fingerprint, forwardLine, homeHeld, ideaFile, lastingNext, lastingOf, otherCoins, slugOf, verdictLine, verdictOf, versionsOf } from './workshop'
+import { FEE_TIMES, JUDGING_FILES, OTHER_COINS, OTHER_COUNT, OTHER_PASS, WORKSHOP_VERSIONS, benchAdd, benchOf, cardSvg, cardText, caseTimes, fingerprint, forwardLine, homeHeld, ideaFile, lastingNext, lastingOf, otherCoins, slugOf, verdictLine, verdictOf, versionsOf } from './workshop'
 import type { BenchRow, Run } from './workshop'
 import { JUDGING_HASH } from './judging'
-import { ALERT_INK, ALERT_LAYER, FEED_MS, alertCoin, alertInterval, alertPins, backtestOf, feedQuery, feedUrlOf, groupAlerts, keepAlerts, lastId, listText as tvListText, parseFeed, scoreGroup, scoreRow, scoreText, toastText, ungradedLine } from './live'
+import { ALERT_INK, ALERT_LAYER, FEED_DUE_MS, FEED_MS, REST_MS, alertCoin, alertInterval, alertPins, backtestOf, feedQuery, feedUrlOf, groupAlerts, keepAlerts, lastId, listText as tvListText, parseFeed, scoreGroup, scoreRow, scoreText, toastText, ungradedLine } from './live'
 import type { Score, TvAlert } from './live'
 // 1.5.6 imports: D
 import { FILLS_DAYS, TRADE_INK, TRADE_LAYER, alertHabits, clampDays, daysOf, fillsRequest, habitsText, keepFills, moveAfter, olderFills, olderText, parseFills, roundTrips, shortWallet, tripList, tripPins, tripsIn, tripsText, walletOf, windowText } from './fills'
@@ -154,7 +158,7 @@ import type { DeadAlert } from './alerts'
 import { bellNote } from './bellstore'
 import type { BellEvent, BellSaid } from './bellstore'
 import { dataOf, serversFromTools } from './forecast'
-import { troubleText } from './kinds'
+import { SOURCES, troubleText } from './kinds'
 import { openTroubles, trouble } from './troubles'
 import type { TroubleKind } from '../types'
 // (end of R1's slot)
@@ -550,32 +554,34 @@ async function setAlerts($: EngineInterface, fn: (all: PriceAlert[]) => PriceAle
 const alertKeyOf = (a: PriceAlert): string => `${a.coin}|${a.dir}|${a.price}|${a.at}|${a.when ?? ''}|${a.interval ?? ''}|${a.forming ? 'forming' : ''}|${a.note}`
 
 /** Why an alert could not be checked: a kind of trouble, the desk's own pause, or no price for its coin in a good answer; with what was asked for. */
-type MissWhy = { kind: TroubleKind | 'held' | 'missing'; what?: 'prices' | 'candles' }
+type MissWhy = { kind: TroubleKind | 'held' | 'missing'; what?: 'prices' | 'candles'; /** Whose answer it is about, when it is not Hyperliquid's. */ by?: string }
 /** One waiting alert's checks: the last good one, the misses in a row since, and why the last one missed. */
 type AlertLook = { okAt: number; missed: number; why: MissWhy | null }
 
 /** The reason an error gives. */
-const missOf = (err: unknown): MissWhy => (err instanceof HeldBack ? { kind: 'held' } : { kind: kindOfError(err), what: err instanceof DoorError && err.source === 'hyperliquid.candles' ? 'candles' : 'prices' })
+const missOf = (err: unknown): MissWhy =>
+  err instanceof HeldBack ? { kind: 'held' } : { kind: kindOfError(err), what: err instanceof DoorError && err.source === 'hyperliquid.candles' ? 'candles' : 'prices', ...(err instanceof DoorError && /\.data$/.test(err.source) ? { by: SOURCES[err.source].name } : {}) }
 
 /** The reason in words after "Alerts not checked since 14:02 UTC: "; `coin`: only that one's alerts are off. */
 function missWords(why: MissWhy | null, coin?: string): string {
+  const X = why?.by ?? 'Hyperliquid'
   switch (why?.kind) {
     case undefined:
       return ''
     case 'held':
       return 'the desk held back its own reads'
     case 'missing':
-      return `Hyperliquid sent no price for ${coin ? 'it' : 'your coins'}`
+      return `${X} sent no price for ${coin ? 'it' : 'your coins'}`
     case 'busy':
-      return 'Hyperliquid asked us to wait'
+      return `${X} asked us to wait`
     case 'place':
-      return 'Hyperliquid refuses requests from here. Waiting does not help'
+      return `${X} refuses requests from here. Waiting does not help`
     case 'changed':
-      return `Hyperliquid changed how it sends ${why?.what ?? 'prices'}`
+      return `${X} changed how it sends ${why?.what ?? 'prices'}`
     case 'internet':
-      return 'this PC cannot reach Hyperliquid or any other source'
+      return `this PC cannot reach ${X} or any other source`
     default:
-      return `Hyperliquid did not answer${coin ? ' for it' : ''}`
+      return `${X} did not answer${coin ? ' for it' : ''}`
   }
 }
 
@@ -929,7 +935,7 @@ async function pricesLook($: EngineInterface, waiting: readonly PriceAlert[], fi
   // well), or a coin the list no longer has. One that is gone by the list is no miss: it is said below.
   // An answer came, and no prices could be read in it (pricesIn has noted it).
   if (m === null) note.failed(list.filter(a => !note.isHit(a)), new DoorError('changed', 'hyperliquid.prices', 'Hyperliquid sent prices the desk cannot read'))
-  if (m) for (const a of list) if (!m.coins[a.coin] && coinState(a.coin) !== 'gone') note.hit(a, isMarket(a.coin) && m.xyzAt === undefined ? { kind: 'down' } : { kind: 'missing' })
+  if (m) for (const a of list) if (!m.coins[a.coin] && coinState(a.coin) !== 'gone') note.hit(a, isBrokerCoin(a.coin) ? { kind: priceMissed(a.coin) ?? 'missing', by: venueOf(a.coin) } : isMarket(a.coin) && m.xyzAt === undefined ? { kind: 'down' } : { kind: 'missing' })
   note.judged(list.filter(a => coinState(a.coin) !== 'gone'))
   // A level reached while the desk was not checking is told too; the stamp moves only when that gap was read.
   const gap = await missedAlerts($, waiting, m, finds.said, at)
@@ -1430,7 +1436,7 @@ export const CHART_TOOL = {
   name: 'chart',
   title: 'See, open or paint the chart',
   description:
-    'Opens or changes the Lab desk chart the person sees beside the chat (live Hyperliquid perps and markets, read-only) and paints on it, like TradingView. ' +
+    'Opens or changes the Lab desk chart the person sees beside the chat (live: Hyperliquid perps and markets, Kraken, Coinbase, Binance, Bybit; read-only) and paints on it, like TradingView. ' +
     'Use it whenever the person asks to see, open, switch or paint a chart. All fields optional. ' +
     'add: indicators as typed (ema 50, sma 200, hma 9, bb 20 2, keltner 20 2 10, vwap, donchian 20, supertrend 10 3, rsi 14, stochrsi 3 3 14 14, stoch 14 1 3, macd 12 26 9, adx 14 14 with +DI and -DI, atr 14, obv) or a set (trend, momentum, volatility, breakout, strength). ' +
     'marks: levels, zones, candle notes, trend lines, Fibonacci retracements and plans ("support at 58000", "a fib on the last swing", "my plan: 47120, stop 45235, take profit 49005"). ' +
@@ -1442,7 +1448,7 @@ export const CHART_TOOL = {
   inputSchema: {
     type: 'object',
     properties: {
-      coin: { type: 'string', description: 'Hyperliquid perp name, e.g. BTC; markets by plain name too, e.g. Gold, S&P 500, NVDA, EUR/USD; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
+      coin: { type: 'string', description: 'A coin, e.g. BTC (Hyperliquid), or with another broker: "BTC Kraken", "ETH/EUR Coinbase", Binance, Bybit ("kraken" alone: the chart coin there); every coin field takes these. Markets by plain name too, e.g. Gold, S&P 500, NVDA, EUR/USD; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
       interval: { type: 'string', enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] },
       add: { type: 'array', items: { type: 'string' }, description: 'Indicators or sets to paint, e.g. ["ema 50", "rsi"], or your own formula in Pine: ["plot ta.ema(close, 20) - ta.ema(close, 50)"] (series close/open/high/low/volume/hl2/hlc3/ohlc4, + - * /, ta.ema/sma/rma/wma/hma/rsi/atr/stdev/highest/lowest/change, math.abs/max/min)' },
       remove: { type: 'array', items: { type: 'string' }, description: 'Indicators to take off, e.g. ["ema 50"] or ["ema"]' },
@@ -1520,7 +1526,7 @@ export const CHART_TOOL = {
       show_range: { type: 'boolean', description: 'Ask DaviddTech+ for the forecast range now (1 of their requests; only when they ask)' },
       refresh: { type: 'boolean', description: 'Try again: read the candles again' },
       watchlist: { type: 'string', description: 'The watchlist above the prompt (/lab-watch): coins ("BTC ETH SOL", up to 6), on or off' },
-      fees: { type: 'string', description: 'Their own fee a side for every test (/lab-fee): "0.035", "BTC 0.02", show or reset' },
+      fees: { type: 'string', description: 'Their own fee a side for every test (/lab-fee): "0.035", "BTC 0.02", "kraken 0.26", show or reset' },
       rules: { type: 'string', description: 'Their own rules (/lab-rules): list, or "add <rule>"' },
       settings: {
         type: 'object',
@@ -1585,7 +1591,7 @@ export const HISTORY_TOOL = {
   name: 'chart_history',
   title: 'Ask the past: what came after, moments like now',
   description:
-    'Asks the past of a Hyperliquid perp (up to 5000 closed candles, read once and kept in memory) and pins the answer on the Lab desk chart. ' +
+    'Asks the past of a coin (up to 5000 closed candles, read once and kept in memory) and pins the answer on the Lab desk chart. ' +
     'mode "after": what happened after a condition turned true ("what happens after BTC RSI drops under 30?", "after a golden cross on 1d?"): every case, the move N candles later as a median, middle half and share up with its 95% range, ' +
     'compared with any candle, the first and second half of the cases, and the cases pinned on the chart. Under 10 cases it gives no numbers. ' +
     'mode "like": moments like now ("when did the chart last look like this, and what came next?"): the closest past shapes of the last 20 closes and what came after each. ' +
@@ -1611,8 +1617,8 @@ export const TEST_TOOL = {
   name: 'chart_test',
   title: 'Test a trading idea honestly',
   description:
-    'The honest test of a trading idea on a Hyperliquid perp or market (Gold, S&P 500, NVDA), run on the person\'s PC over up to 5000 closed candles: enter when a condition holds, exit when another holds or after N candles, long or short, ' +
-    'with each coin\'s or market\'s own Hyperliquid fee unless given (/lab-fee sets your own) and the real hourly funding. It splits history into the seen part (first 70%) and the unseen part (last 30%), checks nearby settings on the seen part, ' +
+    'The honest test of a trading idea on a coin or market (Gold, S&P 500, NVDA), run on the person\'s PC over up to 5000 closed candles: enter when a condition holds, exit when another holds or after N candles, long or short, ' +
+    'with its broker\'s own fee unless given (/lab-fee sets your own) and the real hourly funding. It splits history into the seen part (first 70%) and the unseen part (last 30%), checks nearby settings on the seen part, ' +
     'keeps every different test tried on the coin, and ends with a plain line on how likely luck alone is, judged together with every earlier try that saw the unseen part (a block-bootstrap check across all of them, the market\'s own drift taken off; under 30 unseen trades it gives no verdict). Unseen trades are pinned on the chart. In bar replay it reads only up to the replay point and pins only on the replay chart\'s own coin and interval. ' +
     'Report the unseen part first, the luck line word for word, and never promise future results. Use when the person asks "would this have worked", "test this", "backtest". ' +
     'A stop and a take profit (stop, take, in % from the entry) close a trade inside the candle, as TradingView\'s Strategy Tester fills them. One coin\'s test is also saved as one picture (lab-charts/..._test_....svg, named in the reply): tell the person where it is. Its trades go to lab-charts/<coin>_<tf>_test_<time>_trades.csv, ready for a full QuantStats report or a check against plain statsforecast baselines. ' +
@@ -1624,14 +1630,14 @@ export const TEST_TOOL = {
       exit: { type: 'string', description: 'When to exit, same words (optional when hold is given)' },
       hold: { type: 'number', description: 'Exit after this many candles at most (default 10 when there is no exit condition)' },
       side: { type: 'string', enum: ['long', 'short'] },
-      fee: { type: 'number', description: 'Fee per side in %, e.g. 0.045; left out: the coin\'s or market\'s own Hyperliquid fee, or the person\'s own from /lab-fee' },
+      fee: { type: 'number', description: 'Fee per side in %, e.g. 0.045; left out: its broker\'s own fee, or the person\'s own from /lab-fee' },
       stop: { type: 'number', description: 'Stop loss in % from the entry price, e.g. 4: the trade closes there inside the candle (as TradingView\'s Strategy Tester fills it). Optional' },
       take: { type: 'number', description: 'Take profit in % from the entry price, e.g. 10, filled the same way. Optional' },
       coin: { type: 'string', description: 'Defaults to the chart coin; markets too (Gold, S&P 500, NVDA) on Hyperliquid\'s own candles and funding, without deep or oi words' },
       coins: { type: 'array', items: { type: 'string' }, description: 'The same test across 2 to 5 coins, e.g. ["BTC", "ETH", "SOL"]; coins and markets may mix, each with its own fee; nothing is pinned' },
       interval: { type: 'string', enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] },
       mark: { type: 'boolean', description: 'Pin the unseen trades on the chart (default true); it switches the chart to that coin and interval and takes one of its 8 layers (false leaves the chart as it is)' },
-      deep: { type: 'boolean', description: 'Years of history instead of 5000 candles: Binance\'s USDT perp candles and funding (1h, 4h and 1d back to 2019), read once and kept on the person\'s PC, topped up after. Binance\'s taker fee 0.05% a side unless given. Crypto coins only (Binance has no markets). The answer names the venue.' },
+      deep: { type: 'boolean', description: 'Years of history instead of 5000 candles: Binance\'s USDT perp candles and funding (1h, 4h and 1d back to 2019), read once and kept on the person\'s PC, topped up after. Binance\'s taker fee 0.05% a side unless given. Crypto against dollars only. The answer names the venue.' },
       file: { type: 'string', description: FILE_FIELD + ' One market, so no coins.' },
       fill: { type: 'string', enum: ['close', 'live'], description: 'live: also price the fills from the order book now' },
       size: { type: 'number', description: '$ a trade for live fills, default 10000' },
@@ -1644,7 +1650,7 @@ export const SWARM_TOOL = {
   name: 'chart_swarm',
   title: 'Find a rule: many ideas at once',
   description:
-    'The Swarm: runs 2 to 200 trading rules at once on one Hyperliquid perp or market on the person\'s PC (seconds; a deep run of 200 rules up to about half a minute) and says which, if any, beat luck, judged all together so a big search is not fooled by its own best result. ' +
+    'The Swarm: runs 2 to 200 trading rules at once on one coin or market on the person\'s PC (seconds; a deep run of 200 rules up to about half a minute) and says which, if any, beat luck, judged all together so a big search is not fooled by its own best result. ' +
     'Use it when the person asks to "find something", "search for a rule", "try lots of ideas" on a coin. YOU write the rules: varied, plain, in /lab-test words, one per item, e.g. "rsi < 30 exit rsi > 50", "ema 20 crosses above ema 50 hold 24", "close > ema 200 and rsi < 40 hold 12", "rsi > 70 hold 6 short", "funding < 0 hold 24", "oi change 24 > 10 hold 12 short", "dvol > 70 hold 24". ' +
     'Mix families (trend, pullback, momentum, funding, open interest, fear gauges), sides and holds; near-copies are fine, the check allows for them. ' +
     'It searches on the seen part (first 70%), runs a walk-forward inside it, and opens the sealed unseen part only for rules that beat luck. Every rule counts as a try on that coin. In bar replay it reads only up to the replay point. ' +
@@ -1655,8 +1661,8 @@ export const SWARM_TOOL = {
       rules: { type: 'array', items: { type: 'string' }, description: '2 to 200 rules in /lab-test words: enter condition, then exit condition and/or "hold N", optional "short", optional "fee 0.02"' },
       coin: { type: 'string', description: 'Defaults to the chart coin; markets too (Gold, S&P 500, NVDA) on Hyperliquid\'s own candles and funding, without deep; rules with oi words are left out there; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
       interval: { type: 'string', enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'], description: 'Defaults to the first "on 4h" in the rules, else the chart\'s. With deep, 1h and 4h reach all the way to 2019' },
-      deep: { type: 'boolean', description: 'Years of Binance history kept on the PC instead of 5000 Hyperliquid candles (recommended: a search of many rules needs years). Binance\'s taker fee 0.05% a side unless given. Crypto coins only (Binance has no markets).' },
-      fee: { type: 'number', description: 'Fee per side in % for every rule that gives none; left out: the coin\'s or market\'s own Hyperliquid fee, or the person\'s own from /lab-fee' },
+      deep: { type: 'boolean', description: 'Years of Binance history kept on the PC instead of 5000 Hyperliquid candles (recommended: a search of many rules needs years). Binance\'s taker fee 0.05% a side unless given. Crypto against dollars only.' },
+      fee: { type: 'number', description: 'Fee per side in % for every rule that gives none; left out: its broker\'s own fee, or the person\'s own from /lab-fee' },
       mark: { type: 'boolean', description: 'Pin the unseen trades of the strongest rule that beat luck (default true); it switches the chart to that coin and interval and takes one of its 8 layers (false leaves the chart as it is)' },
       file: { type: 'string', description: FILE_FIELD + ' Rules on funding or oi are left out and said.' },
     },
@@ -1793,7 +1799,7 @@ async function fundingRows($: EngineInterface, coin: string, from: number, quiet
   const now = await $.clock.now()
   // The session's copy, else the one kept on the PC beside the deep files (a coin's years are read once, then topped up).
   // A colon in a Windows file name writes a hidden stream instead: markets keep an underscore.
-  const name = `HL_${coin.replace(/:/g, '_')}_funding.json`
+  const name = `HL_${coin.replace(/[:/]/g, '_')}_funding.json`
   const kept = fundingCache.has(coin) ? null : await deepLoad($, name).then(f => (f ? unpackHlFunding(f.text) : null))
   const got = fundingCache.get(coin) ?? kept ?? undefined
   let rows = got && got.from <= from ? got.rows : []
@@ -1894,7 +1900,7 @@ const DEEP_START = Date.UTC(2019, 8, 1)
 /** Up to DEEP_MAX closed Binance candles for a coin, from the file and topped up; cut at bar replay's point. */
 async function deepCandles($: EngineInterface, coin: string, interval: string): Promise<Candle[] | { error: string; isRefused?: boolean }> {
   // Binance has no markets (and "xyz:" would write a colon file name): never read deep for one.
-  if (isMarket(coin)) return { error: `Years of history are for crypto coins; ${nameOf(coin)} uses Hyperliquid's own candles.`, isRefused: true }
+  if (!hasYears(coin)) return { error: noYears(coin), isRefused: true }
   const symbol = binanceSymbol(coin)
   const step = DEEP_STEP[interval] ?? 3_600_000
   const name = `${symbol}_${interval}.json`
@@ -2115,14 +2121,154 @@ async function attachExtras($: EngineInterface, coin: string, interval: string, 
   return { candles: x, note, missed, cut, busy }
 }
 
+/** Where a run's candles come from, as its first line and its picture name it: "Hyperliquid", "Binance" (deep), "Kraken", or "Kraken + Coinbase" where the older ones are another broker's. */
+function venueHere(coin: string, interval: string, deep: boolean, candles: readonly Candle[] = []): string {
+  if (deep) return 'Binance'
+  const seam = seamOf(coin, interval)
+  return seam && (candles[0]?.t ?? 0) < seam.at ? `${venueOf(coin)} + ${venueWord(seam.from)}` : venueOf(coin)
+}
+/** "BTC/USD Coinbase" -> "Coinbase". */
+const venueWord = (named: string): string => named.split(' ').at(-1) ?? named
+
+/** The older candles that are another broker's, said with every run on them: whose, up to when, and how closely the two agree. '' when all are the broker's own. */
+function seamNote(coin: string, interval: string, deep: boolean, candles: readonly Candle[], isOwn = false): string {
+  const seam = deep ? null : seamOf(coin, interval)
+  const first = candles[0]
+  if (!seam || !first) return ''
+  if (first.t >= seam.at) return isOwn ? `The rule reads volume, so it ran on ${venueOf(coin)}'s own candles alone, from ${dayText(seam.at)} on; rules without volume reach further back.` : ''
+  // The same pair there needs no name of its own; another money does ("BTC/USD Coinbase" for a pair against USDT).
+  const isSame = nameOf(coin).split(' ')[0] === seam.from.split(' ')[0]
+  return `Candles before ${dayText(seam.at)} are ${isSame ? venueWord(seam.from) : seam.from}'s, as ${venueOf(coin)} gives only its newest ones: closes there are within ${Math.max(0.01, seam.off).toFixed(2)}% on 95 of 100 candles both have. Volume is not counted in them.`
+}
+/** "25 Nov 2026". */
+const dayText = (t: number): string => new Date(t).toUTCString().slice(5, 16).replace(/^0/, '')
+
+/** The line that names the sources of a reply about one coin or several: each broker once, and whose older candles stand in. */
+function dataLine(coins: string | readonly string[], interval?: string): string {
+  const list = typeof coins === 'string' ? [coins] : coins
+  // Nothing could be read at all (every coin left out): the home of an ask that names no broker.
+  const names = list.length > 0 ? [...new Set(list.map(venueOf))] : [HOME as string]
+  const from = [...new Set(interval === undefined ? [] : list.flatMap(c => (seamOf(c, interval) ? [venueWord((seamOf(c, interval) as { from: string }).from)] : [])))].filter(x => !names.includes(x))
+  return `Market data: ${names.join(' and ')} public API${names.length > 1 ? 's' : ''}${from.length > 0 ? ` (older candles: ${from.join(' and ')})` : ''}`
+}
+/** sourcesLine for a run on these coins: the first source is their own broker. */
+const runSources = (coins: string | readonly string[], interval: string, deep: boolean, used: { oi: boolean; dvol: boolean; vix: boolean }, isOwn = false): string =>
+  deep ? sourcesLine(true, used, ![coins].flat().every(isSpot)) : sourcesLine(false, used).replace('Market data: Hyperliquid public API', () => dataLine(coins, isOwn ? undefined : interval))
+
+/** Years of Binance candles are dollar prices: none for a market, nor for a pair against euros or pounds. */
+const hasYears = (coin: string): boolean => !isMarket(coin) && (!isBrokerCoin(coin) || dollarBase(coin) !== null)
+/** Why a coin has no years of history. */
+const noYears = (coin: string): string => (isMarket(coin) ? `Years of history are for crypto coins; ${nameOf(coin)} uses Hyperliquid's own candles.` : `Years of history are Binance's dollar prices; ${nameOf(coin)} is another price, so it uses ${venueOf(coin)}'s own candles.`)
+/** A coin that pays no funding: spot at another broker. */
+const isSpot = (coin: string): boolean => {
+  const b = brokerParts(coin)
+  return b !== null && !BROKERS[b.id].isPerp
+}
+/** A rule on funding words asked of a spot coin: said before anything is read or counted. */
+const spotNo = (coin: string, usesFunding: boolean): string | null =>
+  usesFunding && isSpot(coin) ? `Funding is paid on perps, and ${nameOf(coin)} is spot, so it has none.\nNext: ask Claude "the same on ${homeCoin(coin)} on Hyperliquid"` : null
+
+/**
+ * A coin typed alone while the chart shows another broker is that broker's ("eth" on a Kraken chart is ETH there, in the
+ * chart's money first). A market, a name with its own broker ("eth hyperliquid"), an everyday word, or a coin that broker
+ * does not have stays as it was typed.
+ */
+async function atChartBroker($: EngineInterface, typed: string): Promise<string> {
+  const here = brokerParts((await read($, chart))?.coin)
+  const word = bareWord(typed)
+  if (!here || !/^[A-Za-z0-9]{2,15}$/.test(word) || namesBroker(typed) || marketWord(word) || everydayWord(typed)) return typed
+  for (const ask of [`${word}/${here.quote}`, word]) {
+    const got = await brokerCoin($, here.id, ask)
+    if ('coin' in got) return got.coin
+    if (!got.isGone) return typed
+  }
+  return typed
+}
+
+/** The coin a slot's word names: at the chart's broker when it is on one and has it, else as Hyperliquid lists it. */
+async function atBrokerOr($: EngineInterface, m: Market | null, typed: string): Promise<string | null> {
+  const there = await atChartBroker($, typed)
+  return isBrokerCoin(there) ? there : findMarket(m, typed)
+}
+
+/** Commands whose words are not about a coin of a chart, or that read a broker's name themselves (/lab-fee, /lab-look). */
+const isNoBroker = (command: string): boolean => [FEE_COMMAND, LOOK_COMMAND, TRADES_COMMAND, TV_COMMAND, RULES_COMMAND, IND_COMMAND].includes(command)
+/** Commands that name their coin first: "rsi < 30 hold 10 on kraken" reads as "kraken:BTC/USD rsi < 30 hold 10". */
+const isCoinFirst = (command: string): boolean => [TEST_COMMAND, AFTER_COMMAND, LIKE_COMMAND, SWARM_COMMAND, WORKSHOP_COMMAND].includes(command)
+
+/** A command's words with every coin at another broker by its full name, or why one could not be found. */
+async function commandCoins($: EngineInterface, command: string, typed: string): Promise<{ text: string } | { error: string; next?: string }> {
+  const view = await read($, chart)
+  let text = typed.trim()
+  const alone = /(?:\s*\b(?:on|at|from))?\s*\b(kraken|coinbase|binance|bybit|hyperliquid)\b(?!:)/i
+  const { asked } = brokerWords(text)
+  // "btc above 65000 on kraken": the broker belongs to the coin the words begin with, not to the chart's.
+  if (asked.length === 1 && asked[0]?.coin === null && asked[0].id !== 'coinbase') {
+    const words = text.split(/\s+/)
+    const names = (await read($, market)) ?? (await marketNow($).catch(() => null))
+    // With no list of Hyperliquid's to look in (it is down), the coins of the Coin picker are known by name.
+    const isListed = names !== null && Object.keys(names.coins).some(c => !isBrokerCoin(c))
+    const isCoin = (w: string) => (isListed ? resolveCoin(names, w) !== null : (COIN_CHOICES as readonly string[]).includes(bareWord(w).toUpperCase()))
+    const at = words.slice(0, 2).findIndex(w => !namesBroker(w) && !everydayWord(w) && !/^(?:compare|on|at|from)$/i.test(w) && isCoin(w))
+    if (at >= 0) {
+      const id = asked[0].id === 'home' ? 'hyperliquid' : asked[0].id
+      const rest = words.map((w, i) => (i === at ? '\u0001' : w)).join(' ').replace(alone, '')
+      text = rest.replace('\u0001', `${words[at]} ${id}`)
+    }
+  }
+  const got = await brokerText($, text, view?.coin ?? null)
+  if ('error' in got || !isCoinFirst(command) || /\bacross\b/i.test(got.text)) return got
+  const name = /\b(?:kraken|coinbase|binance|bybit|hyperliquid):[A-Za-z0-9./]+/.exec(got.text)?.[0]
+  if (name === undefined || got.text.trim().startsWith(name)) return got
+  const rest = got.text.replace(new RegExp(`(?:\\b(?:on|at|from)\\s+)?${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}`), ' ')
+  return { text: `${name} ${rest}`.replace(/\s+/g, ' ').trim() }
+}
+
+/** A tool's coin fields the same way ("BTC Kraken", "kraken"); null when none names a broker. */
+async function toolCoins($: EngineInterface, e: Record<string, unknown>): Promise<{ fields: Record<string, unknown> } | { error: string; next?: string } | null> {
+  const chartCoin = (await read($, chart))?.coin ?? null
+  const fields: Record<string, unknown> = {}
+  let failed: { error: string; next?: string } | null = null
+  const said = async (v: unknown): Promise<unknown> => {
+    if (typeof v !== 'string' || !namesBroker(v)) return v
+    const got = await brokerText($, v, chartCoin)
+    if ('error' in got) {
+      failed ??= got
+      return v
+    }
+    return got.text
+  }
+  for (const k of ['coin', 'compare', 'watchlist']) if (typeof e[k] === 'string' && namesBroker(e[k])) fields[k] = await said(e[k])
+  for (const k of ['coins', 'remove_alerts']) {
+    const list = e[k]
+    if (Array.isArray(list) && list.some(x => typeof x === 'string' && namesBroker(x))) fields[k] = await Promise.all(list.map(said))
+  }
+  if (Array.isArray(e.alerts) && e.alerts.some(a => typeof (a as { coin?: unknown } | null)?.coin === 'string' && namesBroker((a as { coin: string }).coin)))
+    fields.alerts = await Promise.all((e.alerts as Record<string, unknown>[]).map(async a => ({ ...a, coin: await said(a.coin) })))
+  if (failed !== null) return failed
+  return Object.keys(fields).length > 0 ? { fields } : null
+}
+
+/** The funding part of a line on what the tests paid, by the coins' names as said: spot (Kraken, Coinbase) pays none. */
+const fundWords = (names: readonly string[], whose: string): string => {
+  const spot = names.filter(n => /(?:Kraken|Coinbase)$/.test(n)).length
+  return spot > 0 && spot === names.length ? ', no funding (spot).' : ` and ${whose} real funding${spot > 0 ? ' (none on spot)' : ''}.`
+}
+
 /** The candles and funding a history question runs on: Hyperliquid's own (5000 candles) or years of Binance's ("deep"). */
-async function labHistory($: EngineInterface, coin: string, interval: string, deep: boolean): Promise<Candle[] | { error: string; isRefused?: boolean }> {
+/** A rule that reads volume: another broker's older candles carry none, so it runs on the broker's own alone. */
+const readsVolume = (texts: readonly (string | undefined)[]): boolean => texts.some(t => t !== undefined && /\b(?:volume|vwap|obv|mfi)\b/i.test(t))
+
+/** `isOwn`: the broker's own candles alone, none of another's in front (readsVolume). */
+async function labHistory($: EngineInterface, coin: string, interval: string, deep: boolean, isOwn = false): Promise<Candle[] | { error: string; isRefused?: boolean }> {
   const file = fileMarkets.get(coin)
   if (file) return file.candles
-  if (deep && isMarket(coin)) return { error: `Years of history are for crypto coins; ${nameOf(coin)} uses Hyperliquid's own candles.`, isRefused: true }
+  if (deep && !hasYears(coin)) return { error: noYears(coin), isRefused: true }
   if (deep) return deepCandles($, coin, interval)
   const got = await historyCandles($, coin, interval)
-  return got ?? { error: `Could not read ${nameOf(coin)} ${interval} history from Hyperliquid just now; try again in a minute.` }
+  const seam = isOwn ? seamOf(coin, interval) : null
+  if (got && seam) return got.filter(c => c.t >= seam.at)
+  return got ?? { error: `Could not read ${nameOf(coin)} ${interval} history from ${venueOf(coin)} just now; try again in a minute.` }
 }
 
 /**
@@ -2139,7 +2285,8 @@ function historyError(got: { error: string; isRefused?: boolean }): string {
 }
 
 async function labFunding($: EngineInterface, coin: string, from: number, deep: boolean, quiet = false): Promise<{ rows: Funding[]; settled?: Point[]; isComplete: boolean }> {
-  if (fileMarkets.has(coin)) return { rows: [], isComplete: true }
+  // Spot pays no funding: years of a Kraken coin run on Binance's candles, and its trader owes none of Binance's funding.
+  if (fileMarkets.has(coin) || isSpot(coin)) return { rows: [], isComplete: true }
   return deep ? deepFunding($, coin, from) : fundingRows($, coin, from, quiet)
 }
 
@@ -2161,6 +2308,8 @@ export function deepWord(args: string): { deep: boolean; rest: string } {
 
 /** What happened after, on a market: its open interest is not the crypto kind, and its funding is read by a test only. */
 function afterNo(coin: string, usesFunding: boolean, oi: boolean): string | null {
+  const spot = spotNo(coin, usesFunding)
+  if (spot) return spot
   if (!isMarket(coin) || (!usesFunding && !oi)) return null
   const name = nameOf(coin)
   const said = oi ? `Open interest words are for crypto coins, so what happened after on ${name} can't read them.` : `What happened after can't read funding on ${name} yet; a test on ${name} can.`
@@ -2180,7 +2329,7 @@ async function historyTarget($: EngineInterface, coinRaw: unknown, intervalRaw: 
   if (typeof coinRaw === 'string' && coinRaw.trim() !== '') {
     const m = await marketNow($).catch(() => null)
     if (!m) return { error: `Hyperliquid is not answering just now, so ${coinRaw.trim()} could not be checked. Try again in a minute.\n${againNext()}` }
-    const found = findMarket(m, coinRaw)
+    const found = findMarket(m, coinRaw) === null && isBrokerCoin(coinRaw.trim()) ? coinRaw.trim() : (await atBrokerOr($, m, coinRaw))
     // A market the markets read could not give just now: what that market can never take is said now, not after a retry.
     const no = !found && marketAwaited(m, coinRaw) ? (refuse?.(marketKeyOf(coinRaw)) ?? null) : null
     if (no) return { error: no }
@@ -2335,6 +2484,8 @@ export type TradesSaid = {
   jumped?: boolean
   /** A deep run: the trades ran on Binance's prices. */
   isDeep?: boolean
+  /** The chart's own broker, when it is another than Hyperliquid. */
+  venue?: string
   /** The coin's last run of this kind had trades on the chart (and a list, when 'list'): this one takes their place. */
   replaced?: 'list' | 'layer' | null
   /** The coin or market, plainly ("BTC", "Gold"), and the kind of run, for the replace sentence. */
@@ -2374,7 +2525,7 @@ export function tradesSaid(o: TradesSaid): string {
     line = `All ${o.total} ${o.who ? `of ${o.who} ` : ''}unseen trades are on the chart${back}`
     line += o.where === 'desktop' ? `; pick one from ${PICKER_WORD} above the chart to see it up close.` : o.where === 'terminal' ? '; Prev trade and Next trade under the chart step through them.' : '.'
   }
-  if (o.isDeep) line += ' These trades ran on Binance prices, a little different from the Hyperliquid chart.'
+  if (o.isDeep) line += ` These trades ran on Binance prices, a little different from the ${o.venue ?? HOME} chart.`
   // The files that stay: a Swarm writes a list and no picture.
   const isSwarm = o.run === 'Swarm run'
   const stays = o.replaced === 'list' ? (isSwarm ? 'its list stays' : 'its picture and list stay') : isSwarm ? '' : 'its picture stays'
@@ -2466,6 +2617,7 @@ async function setPast($: EngineInterface, p: PastView | null): Promise<void> {
   const h = await read($, hand)
   if (h && (h.gap !== null || h.lo !== null)) await update($, hand, was => (was ? { ...was, gap: null, lo: null, hi: null } : was))
   await update($, past, () => p)
+  if (p) await compareOlder($)
 }
 
 /** What makePickTrade and makeStepTrade (hooks/testlist.ts) need of the engine: the pick, the place, the menu's page, the frame's zoom, and the way to another interval. */
@@ -2677,6 +2829,7 @@ async function tradesKept($: EngineInterface, o: { coin: string; interval: strin
     where,
     jumped,
     isDeep: o.isDeep,
+    venue: venueOf(o.coin),
     replaced: kept.had ? 'list' : hadLayer ? 'layer' : null,
     name: nameOf(o.coin),
     run: o.layer === 'swarm' ? 'Swarm run' : 'test',
@@ -2742,7 +2895,7 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   const file = fileOf(input)
   const target = file
     ? await fileTarget($, file, input.coin, input.interval, cond.interval)
-    : await historyTarget($, input.coin, input.interval, cond.interval, key => afterNo(key, cond.usesFunding, extrasOf(cond.text).oi) ?? (input.deep === true ? historyError({ error: `Years of history are for crypto coins; ${nameOf(key)} uses Hyperliquid's own candles.`, isRefused: true }) : null))
+    : await historyTarget($, input.coin, input.interval, cond.interval, key => afterNo(key, cond.usesFunding, extrasOf(cond.text).oi) ?? (input.deep === true ? historyError({ error: noYears(key), isRefused: true }) : null))
   if ('error' in target) return target.error
   const { coin, interval } = target
   const fileName = 'name' in target && typeof target.name === 'string' ? target.name : null
@@ -2757,7 +2910,8 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   const [firstPart, ...moreParts] = cond.parts as [Scan, ...Scan[]]
   const never = neverIn({ ...firstPart, and: moreParts }, cond.said)
   if (never) return `History: ${never.why}.\nNext: ${fileName ? `ask Claude "the same on ${fileName} with ${never.works}"` : `/${AFTER_COMMAND} ${cmdOf(coin)} ${never.works} on ${interval}${ahead !== AHEAD_DEFAULT ? ` ahead ${ahead}` : ''}${deep ? ' deep' : ''}`}`
-  const read = await labHistory($, coin, interval, deep)
+  const isOwn = readsVolume(cond.parts.map(p => p.text))
+  const read = await labHistory($, coin, interval, deep, isOwn)
   if ('error' in read) return historyError(read)
   const away = fileName ? null : await replayAway($, coin, interval)
   // Bar replay cut the read: too few is said with the way back to live, never a failed read to ask again.
@@ -2780,12 +2934,13 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   if (cond.usesFunding) {
     const rows = await labFunding($, coin, Math.max((read[0] as Candle).t, deep ? 0 : (await $.clock.now()) - 3 * 365 * 86_400_000), deep)
     candles = fundingOn(read, rows, interval)
-    notes.push(fundingNote(candles, rows.isComplete, deep ? 'Binance' : 'Hyperliquid'))
+    notes.push(fundingNote(candles, rows.isComplete, deep ? 'Binance' : venueOf(coin)))
   }
   const used = extrasOf(cond.text)
   const extra = await attachExtras($, coin, interval, candles, used)
   candles = extra.candles
   notes.push(extra.note)
+  notes.push(seamNote(coin, interval, deep, candles, isOwn))
   const fundLine = notes.filter(x => x !== '').join('\n')
   // Fewer candles than the averages need to settle: nothing to count, said plainly with where more candles are.
   const warm = conditionWarmup(cond)
@@ -2794,7 +2949,7 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
     if (fileName) return `${what}\nNext: ask Claude "how do I export more candles from TradingView?"\n${fileSources(fileName, used)}`
     // The coin is named, so it runs on that one whatever chart is open.
     const next = interval === '1m' ? 'Next: ask Claude "the same with a shorter average"' : `Next: /${AFTER_COMMAND} ${cmdOf(coin)} ${cond.said} on ${SHORTER[interval] ?? '1h'}${deep ? ' deep' : ''}`
-    return `${what}\n${away ?? next}\n${sourcesLine(deep, used)}`
+    return `${what}\n${away ?? next}\n${runSources(coin, interval, deep, used, isOwn)}`
   }
   const study = afterStudy(cond, candles, ahead)
   // Kept for a later test's peek note (a coin's history, not a candle file's): what was studied, up to which candle.
@@ -2825,8 +2980,8 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   if (isMarket(coin)) return `${await pinnedSaid($, afterText(cond, nameOf(coin), interval, ahead, study, onChart))}\n${fundLine ? `${fundLine}\n` : ''}${away ?? `Next: /${LIKE_COMMAND} ${cmdOf(coin)} ${interval} finds moments like now on its chart.`}\n${sourcesLine(false, used)}`
   const years = deep ? '' : ' Add "deep" for years of Binance history kept on this PC.'
   // The coin is named, so the test and moments like now run on it whatever chart is open (nothing may have been pinned).
-  const next = `Next: /${TEST_COMMAND} ${cmdOf(coin)} ${cond.said} hold ${ahead} on ${interval}${deep ? ' deep' : ''} turns it into a test with fees and funding, or /${LIKE_COMMAND} ${cmdOf(coin)} ${interval} finds moments like now.${years}`
-  return `${await pinnedSaid($, afterText(cond, coin, interval, ahead, study, onChart))}\n${fundLine ? `${fundLine}\n` : ''}${away ?? next}\n${sourcesLine(deep, used)}`
+  const next = `Next: /${TEST_COMMAND} ${cmdOf(coin)} ${cond.said} hold ${ahead} on ${interval}${deep ? ' deep' : ''} turns it into a test with fees${isSpot(coin) ? '' : ' and funding'}, or /${LIKE_COMMAND} ${cmdOf(coin)} ${interval} finds moments like now.${years}`
+  return `${await pinnedSaid($, afterText(cond, nameOf(coin), interval, ahead, study, onChart))}\n${fundLine ? `${fundLine}\n` : ''}${away ?? next}\n${runSources(coin, interval, deep, used, isOwn)}`
 }
 
 /** The next shorter interval: more candles over the same months. */
@@ -2842,12 +2997,14 @@ async function runLike($: EngineInterface, input: { coin?: unknown; interval?: u
   const w = Number(input.window)
   const window = Number.isFinite(w) && w >= 5 ? Math.min(200, Math.round(w)) : LIKE_WINDOW
   const candles = await historyCandles($, coin, interval)
-  if (!candles) return `Could not read ${nameOf(coin)} ${interval} history from Hyperliquid just now; try again in a minute.`
+  if (!candles) return `Could not read ${nameOf(coin)} ${interval} history from ${venueOf(coin)} just now; try again in a minute.`
   const away = await replayAway($, coin, interval)
   if (candles.length < window * 3 + ahead) return `Moments like now: ${nameOf(coin)} ${interval} has only ${candles.length} closed candles so far, too few to compare shapes (${window * 3 + ahead} needed).${away ? `\n${away}` : ` A shorter timeframe has more candles.\nNext: /${LIKE_COMMAND} ${cmdOf(coin)} ${SHORTER[interval] ?? '1h'}`}`
   const like = likeNow(candles, window, ahead)
   let onChart = 0
+  let isBack = ''
   if (input.mark !== false && like.matches.length > 0) {
+    if (like.stats) isBack = await nowFor($, coin, interval)
     // A look-alike's label is what came after it, known once the candle `ahead` later has closed (`until`).
     const pins = like.matches.map(m => ({ time: m.t, dir: 'dot', price: (candles[m.i] as Candle).c, ...(like.stats ? { label: pct(m.path[ahead - 1] as number, 1), until: (candles[m.i + ahead] as Candle | undefined)?.t ?? m.t + ahead * (INTERVALS[interval] ?? 0) } : {}) }))
     const spans = like.matches.map(m => ({ from: (candles[m.i - window + 1] as Candle).t, to: m.t }))
@@ -2860,7 +3017,7 @@ async function runLike($: EngineInterface, input: { coin?: unknown; interval?: u
   const view = await read($, chart)
   // Under 10 look-alikes nothing is drawn ahead (see above), so the text says only what is pinned.
   const isDrawn = input.mark !== false && like.matches.length > 0 && like.stats !== null && view?.coin === coin && view.interval === interval
-  return `${likeText(nameOf(coin), interval, like, onChart, isDrawn)}\n${away ?? next}\n${DATA_LINE}`
+  return `${likeText(nameOf(coin), interval, like, onChart, isDrawn)}${isBack === '' ? '' : `\n${isBack}`}${seamNote(coin, interval, false, candles) === '' ? '' : `\n${seamNote(coin, interval, false, candles)}`}\n${away ?? next}\n${dataLine(coin, interval)}`
 }
 
 /** "/lab-test rsi < 30 exit rsi > 50 hold 20 short fee 0.02 on 4h" as the test tool's input; null when empty. */
@@ -3047,13 +3204,33 @@ type TryBook = { ledger: Record<string, LedgerRow[]>; metas: Record<string, Ledg
 async function ledgerOthers($: EngineInterface, where: string, current: string | undefined, cutT: number): Promise<Looks & { elsewhere: (Looks & { interval: string })[] }> {
   const saved = (await $.store.get('tries').catch(() => undefined)) as Record<string, unknown> | undefined
   const book: TryBook = { ledger: await ledgerAll($), metas: await ledgerMeta($), lists: saved && typeof saved === 'object' ? saved : {} }
-  const coin = coinOfKey(where)
+  // Bitcoin on Kraken and on Hyperliquid is one coin: what was tried on it at one broker is a look at the other as well.
+  const coin = homeCoin(coinOfKey(where))
   const stepOf = (key: string) => INTERVALS[key.slice(key.lastIndexOf(' ') + 1)] ?? 0
-  const elsewhere = [...new Set([...Object.keys(book.ledger), ...Object.keys(book.metas), ...Object.keys(book.lists)])]
-    .filter(k => k !== where && coinOfKey(k) === coin && stepOf(k) > 0)
-    .map(k => ({ interval: k.slice(k.lastIndexOf(' ') + 1), ...looksOf(book, k, undefined, cutT + Math.max(stepOf(k), stepOf(where))) }))
-    .filter(x => x.others.length + x.older > 0)
-  return { ...looksOf(book, where, current, cutT), elsewhere }
+  const ivOf = (key: string) => key.slice(key.lastIndexOf(' ') + 1)
+  const keys = [...new Set([...Object.keys(book.ledger), ...Object.keys(book.metas), ...Object.keys(book.lists)])].filter(k => k !== where && homeCoin(coinOfKey(k)) === coin && stepOf(k) > 0)
+  const here = looksOf(book, where, current, cutT)
+  // The same rule at another broker is the same look, not one more: checking a rule at the broker one trades at stays free.
+  const seen = new Set([...(current === undefined ? [] : [tryKey(current)]), ...here.others.map(s => tryKey(specKey(s)))])
+  const fresh = (list: readonly TestSpec[]): TestSpec[] =>
+    list.filter(s => {
+      const k = tryKey(specKey(s))
+      return seen.has(k) ? false : (seen.add(k), true)
+    })
+  const elsewhere = new Map<string, Looks>()
+  for (const k of keys) {
+    const isSame = ivOf(k) === ivOf(where)
+    const got = looksOf(book, k, isSame ? current : undefined, cutT + (isSame ? 0 : Math.max(stepOf(k), stepOf(where))))
+    if (isSame) {
+      here.others.push(...fresh(got.others))
+      here.older += got.older
+      continue
+    }
+    const was = elsewhere.get(ivOf(k)) ?? { others: [], older: 0 }
+    const had = new Set(was.others.map(s => tryKey(specKey(s))))
+    elsewhere.set(ivOf(k), { others: [...was.others, ...got.others.filter(s => !had.has(tryKey(specKey(s))))], older: was.older + got.older })
+  }
+  return { ...here, elsewhere: [...elsewhere].map(([interval, x]) => ({ interval, ...x })).filter(x => x.others.length + x.older > 0) }
 }
 
 /**
@@ -3143,13 +3320,19 @@ const couldNotRun = (n: number, said: string) => `${n} earlier ${n === 1 ? 'try'
 
 /** Every try in the ledger for a coin and interval that can be run again, whether it saw the unseen part, and how far it searched. */
 async function ledgerPrior($: EngineInterface, where: string): Promise<{ spec: TestSpec; sawUnseen: boolean; s?: number }[]> {
-  const out: { spec: TestSpec; sawUnseen: boolean; s?: number }[] = []
-  for (const r of (await ledgerAll($))[where] ?? []) {
-    const t = parseTestWords(r.w)
-    const spec = t ? parseTest(t) : null
-    if (spec && !('error' in spec)) out.push({ spec, sawUnseen: r.u === 1, ...(r.s !== undefined ? { s: r.s } : {}) })
-  }
-  return out
+  const out = new Map<string, { spec: TestSpec; sawUnseen: boolean; s?: number }>()
+  const all = await ledgerAll($)
+  // The same coin at other brokers too, a rule tried at two of them once.
+  for (const k of [where, ...sameCoinKeys(Object.keys(all), where)])
+    for (const r of all[k] ?? []) {
+      const t = parseTestWords(r.w)
+      const spec = t ? parseTest(t) : null
+      if (!spec || 'error' in spec) continue
+      const old = out.get(specKey(spec))
+      const s = Math.max(old?.s ?? 0, r.s ?? 0)
+      out.set(specKey(spec), { spec: old?.spec ?? spec, sawUnseen: r.u === 1 || old?.sawUnseen === true, ...(s > 0 ? { s } : {}) })
+    }
+  return [...out.values()]
 }
 
 /**
@@ -3231,15 +3414,48 @@ const coinOfKey = (key: string) => key.slice(0, Math.max(0, key.lastIndexOf(' ')
  * the counts kept per timeframe, so nothing is written, and tries an older desk counted are in it from the start.
  */
 async function coinTries($: EngineInterface, coin: string): Promise<number> {
-  const totals = ((await $.store.get('triesTotal').catch(() => undefined)) ?? {}) as Record<string, unknown>
-  const lists = ((await $.store.get('tries').catch(() => undefined)) ?? {}) as Record<string, unknown>
-  let n = 0
+  const { totals, lists } = await triesKept($)
+  const byIv = new Map<string, string[]>()
   for (const k of new Set([...Object.keys(totals), ...Object.keys(lists)])) {
-    if (coinOfKey(k) !== coin) continue
-    const list = lists[k]
-    n += typeof totals[k] === 'number' ? (totals[k] as number) : Array.isArray(list) ? list.length : 0
+    if (homeCoin(coinOfKey(k)) !== homeCoin(coin)) continue
+    const iv = k.slice(k.lastIndexOf(' ') + 1)
+    byIv.set(iv, [...(byIv.get(iv) ?? []), k])
+  }
+  let n = 0
+  for (const keys of byIv.values()) n += unionTries(totals, lists, keys)
+  return n
+}
+
+async function triesKept($: EngineInterface): Promise<{ totals: Record<string, unknown>; lists: Record<string, unknown> }> {
+  return {
+    totals: ((await $.store.get('triesTotal').catch(() => undefined)) ?? {}) as Record<string, unknown>,
+    lists: ((await $.store.get('tries').catch(() => undefined)) ?? {}) as Record<string, unknown>,
+  }
+}
+
+/** The tries under several brokers' keys of one coin and timeframe: a rule tried at two of them is one look, not two. */
+function unionTries(totals: Record<string, unknown>, lists: Record<string, unknown>, keys: readonly string[]): number {
+  const seen = new Set<unknown>()
+  let n = 0
+  for (const k of keys) {
+    const list = Array.isArray(lists[k]) ? (lists[k] as unknown[]) : []
+    const twice = list.filter(x => seen.has(x)).length
+    for (const x of list) seen.add(x)
+    n += Math.max(0, (typeof totals[k] === 'number' ? (totals[k] as number) : list.length) - twice)
   }
   return n
+}
+
+/** The tries on this coin and timeframe with those at other brokers, once this one is counted: Bitcoin is one coin wherever it trades. */
+async function triesHere($: EngineInterface, where: string): Promise<number> {
+  const { totals, lists } = await triesKept($)
+  return unionTries(totals, lists, [where, ...sameCoinKeys([...Object.keys(totals), ...Object.keys(lists)], where)])
+}
+
+/** The other brokers' keys for this key's coin and timeframe. */
+function sameCoinKeys(keys: readonly string[], where: string): string[] {
+  const iv = where.slice(where.lastIndexOf(' '))
+  return [...new Set(keys)].filter(k => k !== where && k.endsWith(iv) && homeCoin(coinOfKey(k)) === homeCoin(coinOfKey(where)))
 }
 
 /** The extra series (open interest, the fear gauges) any of these tests reads. */
@@ -3274,7 +3490,7 @@ export const FEE_COMMAND = 'lab-fee'
 const FEE_MAX_PCT = 1
 
 /** A test's fee a side in % and where it came from: the ask, the member's own (for one coin, or their tier), Hyperliquid's or Binance's (deep). */
-export type FeePick = { pct: number; from: 'asked' | 'coin' | 'tier' | 'hyperliquid' | 'binance' }
+export type FeePick = { pct: number; from: 'asked' | 'coin' | 'tier' | 'hyperliquid' | 'binance' | /** The member's own for the whole broker. */ 'broker' | /** What a new account pays there. */ 'start' }
 
 /** Deep history's fee: Binance's taker fee a side. */
 const BINANCE_PICK: FeePick = { pct: Number((BINANCE_FEE * 100).toFixed(6)), from: 'binance' }
@@ -3326,6 +3542,9 @@ export async function feeFor($: EngineInterface, coin: string, asked: number | n
   const saved = await savedFees($)
   const own = saved.coins[coin]
   if (own !== undefined) return { pct: own, from: 'coin' }
+  // Another broker's coin pays that broker's fee: the member's own for it ("/lab-fee kraken 0.26"), else what a new account pays.
+  const b = brokerParts(coin)
+  if (b) return saved.coins[b.id] !== undefined ? { pct: saved.coins[b.id] as number, from: 'broker' } : { pct: BROKERS[b.id].fee, from: 'start' }
   const pct = marketFeePct(coin, ctx, saved.tier ?? HL_FEE_PCT)
   if (pct === null) return { error: `Hyperliquid's fee for ${name} could not be read just now, so ${name} can't be tested yet. Try again in a minute.\n${againNext()}`, note: 'its fee could not be read just now; ask again in a minute' }
   if (pct >= FEE_MAX_PCT) return { error: `Your fee comes to ${feeWords(pct)} a side on ${name}, and a test takes fees under 1%.\nNext: /${FEE_COMMAND} 0.045 sets a lower one.`, note: `your fee comes to ${feeWords(pct)} a side here, over the 1% a test takes` }
@@ -3337,6 +3556,9 @@ function feeSource(pick: FeePick, coin: string): string {
   const name = nameOf(coin)
   if (pick.from === 'asked') return 'as asked'
   if (pick.from === 'binance') return "Binance's fee"
+  const b = brokerParts(coin)
+  if (pick.from === 'broker' && b) return `your ${BROKERS[b.id].name} fee, set with /${FEE_COMMAND}`
+  if (pick.from === 'start' && b) return `${BROKERS[b.id].feeNote}; /${FEE_COMMAND} ${b.id} ${feeExample(b.id)} sets yours`
   if (pick.from === 'coin') return `your fee for ${name}, set with /${FEE_COMMAND}`
   if (pick.from === 'tier') return isMarket(coin) ? `your fee set with /${FEE_COMMAND}, scaled by ${name}'s own rule` : `your fee, set with /${FEE_COMMAND}`
   return `Hyperliquid's fee for ${name}`
@@ -3349,12 +3571,13 @@ function feeSaid(text: string, pick: FeePick | null, coin: string): string {
 
 /** On a market (or where Binance refused this place) the hints that point to "deep" point to a shorter interval instead. */
 function noDeepOn(coin: string, text: string, isRefused = false): string {
-  if (!isMarket(coin) && !isRefused) return text
+  if (hasYears(coin) && !isRefused) return text
   return text.replace(', a shorter interval or "deep" for years of candles gives more.', ' or a shorter interval gives more.').replace('; "deep" reads years of candles', '; a shorter interval reads more candles')
 }
 
 /** What a test or the Swarm can't do on a market, said before anything is read or counted: years of history and open interest words. */
 function marketNo(coin: string, deep: boolean, oi: boolean): string | null {
+  if (deep && !isMarket(coin) && !hasYears(coin)) return `${noYears(coin)}\nNext: ask Claude "the same on ${nameOf(coin)} without deep"`
   if (!isMarket(coin)) return null
   const name = nameOf(coin)
   if (deep) return `${name} has no years of history: Binance, where they come from, has no such market.\nNext: ask Claude "the same on ${name} without deep"`
@@ -3369,7 +3592,11 @@ async function acrossPick($: EngineInterface, coin: string): Promise<{ words: st
     const two = MARKET_CHOICES.filter(c => c !== coin && m?.coins[c]?.feeTimes !== undefined).slice(0, 2)
     if (two.length === 2) return { words: two.map(cmdOf).join(' '), of: 'markets', each: 'market' }
   }
-  return { words: coin === 'BTC' ? 'ETH SOL' : `BTC ${coin === 'ETH' ? 'SOL' : 'ETH'}`, of: 'coins', each: 'coin' }
+  // On another broker's coin: two more of that broker's, in the same money.
+  const b = brokerParts(coin)
+  const home = homeCoin(coin)
+  const two = home === 'BTC' ? ['ETH', 'SOL'] : ['BTC', home === 'ETH' ? 'SOL' : 'ETH']
+  return { words: two.map(c => (b ? `${b.id}:${c}/${b.quote}` : c)).join(' '), of: 'coins', each: 'coin' }
 }
 
 /**
@@ -3386,6 +3613,34 @@ async function feeMarkets($: EngineInterface, fees: { tier?: number; coins: Reco
   return want.map(c => `${nameOf(c)} ${feeWords(priced(c) as number)}`)
 }
 
+/** A fee to show how it is typed: near what an account there pays after its first trades. */
+const feeExample = (id: BrokerId): string => (BROKERS[id].fee >= 0.5 ? '0.4' : '0.04')
+
+const isBrokerId = (word: string): word is BrokerId => (BROKER_IDS as string[]).includes(word)
+
+/** "/lab-fee kraken 0.26": the member's own fee for everything at one broker; "kraken" says it, "kraken reset" goes back to what a new account pays. Null when the words are about something else. */
+async function brokerFee($: EngineInterface, text: string, saved: { tier?: number; coins: Record<string, number> }): Promise<string | null> {
+  const at = /^(kraken|coinbase|binance|bybit)(?:\s+(?:fee\s+)?(\S+))?$/i.exec(text) ?? /^()(kraken|coinbase|binance|bybit)$/i.exec(text)
+  const back = /^(\S+)\s+(kraken|coinbase|binance|bybit)$/i.exec(text)
+  const id = (at?.[1] || back?.[2] || '').toLowerCase()
+  if (!isBrokerId(id)) return null
+  const b = BROKERS[id]
+  const word = (at ? at[2] : back?.[1])?.toLowerCase()
+  const usual = `${feeWords(b.fee)} a side (${b.feeNote})`
+  if (word === undefined) return `Tests on ${b.name} pay ${saved.coins[id] !== undefined ? `${feeWords(saved.coins[id])} a side (yours, set with /${FEE_COMMAND})` : usual}.\nNext: /${FEE_COMMAND} ${id} ${saved.coins[id] !== undefined ? 'reset goes back to what a new account pays there' : `${feeExample(id)} sets yours`}.`
+  if (/^(?:reset|off|default)$/.test(word)) {
+    const coins = { ...saved.coins }
+    delete coins[id]
+    if (!(await $.store.set('fees', { ...saved, coins }).then(() => true, () => false))) return 'The desk could not save that just now, so nothing was changed. Try again in a minute.'
+    return `Tests on ${b.name} pay ${usual} again.\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+  }
+  if (!/^\d*\.?\d+$/.test(word)) return null
+  const v = Number(Number(word).toFixed(4))
+  if (!(v >= 0 && v < FEE_MAX_PCT)) return `A fee a side is between 0 and 1%, so ${word}% can't be right.\nNext: /${FEE_COMMAND} ${id} shows its fee now.`
+  if (!(await $.store.set('fees', { ...saved, coins: { ...saved.coins, [id]: v } }).then(() => true, () => false))) return 'The desk could not save that just now, so nothing was changed. Try again in a minute.'
+  return `Your ${b.name} fee is set: ${feeWords(v)} a side for every test on ${b.name}.\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+}
+
 /** /lab-fee alone: every fee the tests use now, and where each comes from. */
 async function feeShow($: EngineInterface, saved: { tier?: number; coins: Record<string, number> }): Promise<string> {
   const own = Object.entries(saved.coins)
@@ -3397,7 +3652,8 @@ async function feeShow($: EngineInterface, saved: { tier?: number; coins: Record
     `Fees the tests use, a side (${isSet ? "yours where set, else Hyperliquid's" : "Hyperliquid's own; you have set none"}):`,
     `· Crypto coins: ${feeWords(saved.tier ?? HL_FEE_PCT)}${saved.tier !== undefined ? ' (yours)' : ''}`,
     ...(list.length > 0 ? [`· Markets, ${saved.tier !== undefined ? "your fee scaled by each one's rule" : 'each by its own rule'}: ${list.join(', ')}`] : isDown ? [`· Markets: ${MARKETS_AWAITED}, so their fees show in a minute.`] : []),
-    ...(own.length > 0 ? [`· Set one by one: ${own.map(([c, x]) => `${nameOf(c)} ${feeWords(x)}`).join(', ')}`] : []),
+    `· Other brokers: ${BROKER_IDS.map(id => `${BROKERS[id].name} ${feeWords(saved.coins[id] ?? BROKERS[id].fee)}${saved.coins[id] !== undefined ? ' (yours)' : ''}`).join(', ')}; what a new account pays, unless yours`,
+    ...(own.some(([c]) => !isBrokerId(c)) ? [`· Set one by one: ${own.filter(([c]) => !isBrokerId(c)).map(([c, x]) => `${nameOf(c)} ${feeWords(x)}`).join(', ')}`] : []),
     `A fee in the ask (fee 0.02) wins over these; deep runs pay Binance's ${feeWords(BINANCE_PICK.pct)}.`,
     isSet ? `/${FEE_COMMAND} reset goes back to Hyperliquid's fees.\nNext: /${TEST_COMMAND} rsi < 40 hold 10 runs a test with yours.` : `Next: /${FEE_COMMAND} 0.035 sets your own, if Hyperliquid charges you less.`,
   ].join('\n')
@@ -3407,7 +3663,13 @@ async function feeShow($: EngineInterface, saved: { tier?: number; coins: Record
  * /lab-fee: the fees the tests use now; "0.035" sets the member's tier fee (markets scale it), "gold 0.05" one coin or
  * market's own, "gold" says its fee, "gold reset" takes its own off, "reset" goes back to Hyperliquid's. "%" is fine.
  */
-async function feeRun($: EngineInterface, args: string): Promise<string> {
+async function feeRun($: EngineInterface, typed: string): Promise<string> {
+  const whole = await brokerFee($, typed.replace(/(\d),(\d)/g, '$1.$2').replace(/%/g, ' ').replace(/\s+/g, ' ').trim(), await savedFees($))
+  if (whole !== null) return whole
+  // "btc kraken 0.2", "btc/eur on kraken": one coin there, by its full name from here on.
+  const named = namesBroker(typed) ? await brokerText($, typed, (await read($, chart))?.coin ?? null) : { text: typed }
+  if ('error' in named) return `${named.error}\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+  const args = named.text
   // "0,035" is 0.035, as many write it. "0.035 now", "reset for now": the word goes (alone, "now" is the ServiceNow
   // stock, and NOW in capitals too).
   const text = args.replace(/(\d),(\d)/g, '$1.$2').replace(/%/g, ' ').replace(/\s+/g, ' ').trim().replace(/(\S)\s+(?:[Ff]or\s+)?[Nn]ow[.!]*$/, '$1')
@@ -3442,7 +3704,7 @@ async function feeRun($: EngineInterface, args: string): Promise<string> {
   if (isNum && name === '') {
     if (!(await $.store.set('fees', { ...saved, tier: v }).then(() => true, () => false))) return unsaved
     const list = await feeMarkets($, { ...saved, tier: v }, await marketNow($).catch(() => null))
-    const own = Object.entries(saved.coins)
+    const own = Object.entries(saved.coins).filter(([c]) => !isBrokerId(c))
     const stay = own.length > 0 ? ` Fees you set one by one stay: ${own.map(([c, x]) => `${nameOf(c)} ${feeWords(x)}`).join(', ')}.` : ''
     return `Your fee is set: ${feeWords(v)} a side on crypto coins. Markets scale it by their own rule${list.length > 0 ? `: ${list.join(', ')}` : ''}.${stay} Tests, the Swarm and the Workshop use it from now on, kept by the desk on this PC; runs on years of Binance candles (the Workshop's usual on crypto) pay Binance's ${feeWords(BINANCE_PICK.pct)}.\nNext: /${TEST_COMMAND} rsi < 40 hold 10 runs a test with it.`
   }
@@ -3464,7 +3726,7 @@ async function feeRun($: EngineInterface, args: string): Promise<string> {
   const nm = nameOf(coin)
   if (isNum) {
     if (!(await $.store.set('fees', { ...saved, coins: { ...saved.coins, [coin]: v } }).then(() => true, () => false))) return unsaved
-    const binance = isMarket(coin) ? '' : ` Runs on years of Binance candles pay Binance's ${feeWords(BINANCE_PICK.pct)}.`
+    const binance = isMarket(coin) || isBrokerCoin(coin) ? '' : ` Runs on years of Binance candles pay Binance's ${feeWords(BINANCE_PICK.pct)}.`
     return `${nm}'s fee is set: ${feeWords(v)} a side for every test on ${nm}. Other coins and markets keep theirs.${binance}\nNext: /${FEE_COMMAND} shows the fees the tests use.`
   }
   const had = coin in saved.coins
@@ -3645,10 +3907,10 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const refused = fileName ? fileRefuses(fileName, { usesFunding: spec.enter.usesFunding || spec.exit?.usesFunding === true, oi: extrasOfSpecs([spec]).oi }) : null
   if (refused) return refused
   // A market: no years of Binance history and no open interest words, said before anything is read or counted.
-  const no = fileName ? null : marketNo(coin, deep, extrasOfSpecs([spec]).oi)
+  const no = fileName ? null : (marketNo(coin, deep, extrasOfSpecs([spec]).oi) ?? spotNo(coin, spec.enter.usesFunding || spec.exit?.usesFunding === true))
   if (no) return no
   // The fee a side: asked, else the member's own for this coin or market, else Hyperliquid's (a market's by its own rule).
-  const pick = fileName ? null : deep && feeAsked === null ? BINANCE_PICK : await feeFor($, coin, feeAsked)
+  const pick = fileName ? null : deep && feeAsked === null && !isBrokerCoin(coin) ? BINANCE_PICK : await feeFor($, coin, feeAsked)
   if (pick && 'error' in pick) return pick.error
   if (pick && pick.from !== 'asked' && pick.from !== 'binance') spec = { ...spec, fee: pick.pct / 100 }
   // The rule as a Next line says it: with its fee only when one was asked (always written, 0.045 too) or deep's, so
@@ -3660,7 +3922,8 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   // nor in practice (the book is now, the chart is not).
   const isPractice = await practiceOn($)
   let ask = fileName || deep || isPractice ? null : bookAsk($, coin)
-  const got = await labHistory($, coin, interval, deep)
+  const isOwn = readsVolume([spec.enter.text, spec.exit?.text])
+  const got = await labHistory($, coin, interval, deep, isOwn)
   if ('error' in got && got.isRefused && deep && !isMarket(coin)) {
     // Binance does not serve this place (451) or refuses it (403): the same test on Hyperliquid's own candles, said in
     // one line, and no hint after it points back to "deep".
@@ -3679,12 +3942,12 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const need = Math.max(200, candlesNeeded(specWarmup(spec), 1))
   if (candles.length < 200) return fileName ? `Test: ${fileName} has only ${candles.length} closed candles, too few for seen and unseen parts (${need} needed).\nNext: ask Claude "how do I export more candles from TradingView?"` : `Test: ${name} ${interval} has only ${candles.length} closed candles so far, too few for seen and unseen parts (${need} needed).${away ? `\n${away}` : ` A shorter timeframe has more candles.\nNext: /${TEST_COMMAND} ${cmdOf(coin)} ${words} on ${SHORTER[interval] ?? '1h'}${deep ? ' deep' : ''}`}`
   // Averages still settling where the unseen part starts: one plain line, nothing run, no try counted.
-  if (!seenFits(specWarmup(spec), candles.length, 1)) return `${noDeepOn(coin, testText(honestTest(spec, { enter: String(input.enter) }, candles, [], 0, { venue: fileName ? `your file ${fileName}` : deep ? 'Binance' : 'Hyperliquid' }), fileName ? coin : name, interval, 0), input.isDeepRefused === true)}\nNothing ran, so no try is counted.${away ? `\n${away}` : ''}`
+  if (!seenFits(specWarmup(spec), candles.length, 1)) return `${noDeepOn(coin, testText(honestTest(spec, { enter: String(input.enter) }, candles, [], 0, { venue: fileName ? `your file ${fileName}` : venueHere(coin, interval, deep, candles) }), fileName ? coin : name, interval, 0), input.isDeepRefused === true)}\nNothing ran, so no try is counted.${away ? `\n${away}` : ''}`
   const fundFrom = Math.max((candles[0] as Candle).t, deep ? 0 : (await $.clock.now()) - 3 * 365 * 86_400_000)
   let read = await labFunding($, coin, fundFrom, deep)
   // Funding that stopped partway would count its latest hours as none and judge the unseen part on part of its costs:
   // held, as across coins holds it, before any try is counted or anything pinned.
-  if (!read.isComplete) return fundingHeld('Test', deep ? 'Binance' : 'Hyperliquid', name, 'no try is counted')
+  if (!read.isComplete) return fundingHeld('Test', deep ? 'Binance' : venueOf(coin), name, 'no try is counted')
   // The tour's test in practice (the typed test and the test tool pass `ended`): the test runs now, so practice ends
   // here, its score said, and the candles and funding are read again live (the copies just read, without the replay
   // cut). A test that could not run (its words, the history or the funding) left practice on.
@@ -3692,10 +3955,10 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
     input.ended.text = await practiceOffForTest($)
     if (input.ended.text !== '') {
       if (!ask && !fileName && !deep) ask = bookAsk($, coin)
-      const live = await labHistory($, coin, interval, deep)
+      const live = await labHistory($, coin, interval, deep, isOwn)
       if ('error' in live) return historyError(live)
       read = await labFunding($, coin, fundFrom, deep)
-      if (!read.isComplete) return fundingHeld('Test', deep ? 'Binance' : 'Hyperliquid', name, 'no try is counted')
+      if (!read.isComplete) return fundingHeld('Test', deep ? 'Binance' : venueOf(coin), name, 'no try is counted')
       candles = live
     }
   }
@@ -3704,7 +3967,8 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const said = `${name} ${interval}`
   // From here the test runs: a deep test Binance refused says so (see above).
   if (input.ran) input.ran.is = true
-  const tries = await countTry($, where, specKey(spec))
+  await countTry($, where, specKey(spec))
+  const tries = await triesHere($, where)
   await testDone($, said, testWordsOf(input), where)
   const cutT = (candles[cutIndex(spec, candles.length)] as Candle).t
   const led = await ledgerOthers($, where, specKey(spec), cutT)
@@ -3715,7 +3979,7 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const used = extrasOfSpecs(all)
   const extra = await attachExtras($, coin, interval, usesFunding ? fundingOn(candles, read, interval) : candles, used)
   const tested = extra.candles
-  const alone = honestTest(spec, { enter: String(input.enter), ...(typeof input.exit === 'string' ? { exit: input.exit } : {}) }, tested, read.rows, tries, { others: led.others, venue: fileName ? `your file ${fileName}` : deep ? 'Binance' : 'Hyperliquid' })
+  const alone = honestTest(spec, { enter: String(input.enter), ...(typeof input.exit === 'string' ? { exit: input.exit } : {}) }, tested, read.rows, tries, { others: led.others, venue: fileName ? `your file ${fileName}` : venueHere(coin, interval, deep, candles) })
   // The coin's other timeframes, read only when there is a verdict to add them to.
   const result = alone.luck && isJudged(alone.unseen) ? testElsewhere(alone, tested, await elsewhereOf($, coin, led.elsewhere)) : alone
   result.isFundingShort = !read.isComplete
@@ -3725,6 +3989,7 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const notes = [isKept ? '' : fullNote(said), usesFunding ? fundingNote(tested, true) : '', extrasOfSpecs([spec]).oi || extrasOfSpecs([spec]).dvol || extrasOfSpecs([spec]).vix ? extra.note : '', othersMissedNote(said, led.others, extra.missed)]
   if (led.older > 0) notes.push(couldNotRun(led.older, said))
   notes.push(leftNote(name, result.luck?.left))
+  if (!fileName) notes.push(seamNote(coin, interval, deep, tested, isOwn), spec.side === 'short' && isSpot(coin) ? `A short on ${venueOf(coin)} spot needs its margin trading.` : '')
   notes.push(peek)
   const fundLine = notes.filter(x => x !== '').join('\n')
   let onChart = 0
@@ -3818,7 +4083,7 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const picture = await testPicture($, result, tested, name, cmdOf(coin), interval, ranAt, kept?.file)
   // Every unseen trade, one row each, beside the picture: for the member's AI to read or build on.
   const listLine = kept && kept.file !== '' ? `Test trades: ${kept.file} (every unseen trade, one row each).\n` : ''
-  return `${noDeepOn(coin, headSaid, input.isDeepRefused === true)}\n${fundLine ? `${fundLine}\n` : ''}${picture}${listLine}${away ?? next}\n${sourcesLine(deep, used)}`
+  return `${noDeepOn(coin, headSaid, input.isDeepRefused === true)}\n${fundLine ? `${fundLine}\n` : ''}${picture}${listLine}${away ?? next}\n${runSources(coin, interval, deep, used, isOwn)}`
 }
 // (end of runTestTool)
 
@@ -3831,6 +4096,7 @@ function closesOnce(text: string): string {
 /** A test's words as the reply says them: a thing once, no funding cost when none was counted, and no "this setting holds up" for one that did not trade. */
 function testSaid(result: TestResult, name: string, interval: string, onChart: number, add: { unseen: readonly string[]; after: readonly string[] }): string {
   let text = closesOnce(withTestLines(testText(result, name, interval, onChart), add))
+  if (/(?:Kraken|Coinbase)$/.test(name)) text = text.replace(', funding not counted (no history)', ', no funding (spot)')
   if (result.fundingFrom === null) text = text.replace(/, funding [+-]?0\.00% \(summed over trades\)/, ' (summed over trades)')
   if (result.seen.n === 0) text = text.replace(/^(Nearby settings [^:]*: \d+ of \d+ made money, from \S+% to [^\s:]+%).*$/m, '$1; this one did not trade at all.')
   return text
@@ -3927,7 +4193,7 @@ async function testPicture($: EngineInterface, result: TestResult, candles: read
   // The time in its name is the run's, so the trades list beside it (hooks/testlist.ts) shares its stem.
   const now = ranAt ?? (await $.clock.now())
   const at = new Date(now).toISOString().slice(0, 16).replace('T', '_').replace(':', '')
-  const stem = `lab-charts/${word.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${interval}_test_${at}`
+  const stem = `lab-charts/${fileWord(word) || 'test'}_${interval}_test_${at}`
   let file = list.replace(/_trades\.csv$/, '.svg')
   try {
     const svg = testerSvg({ result, candles, name, interval, theme: desk.theme, palette: PALETTES[desk.options.palette], at: now })
@@ -3991,14 +4257,15 @@ async function runAcross($: EngineInterface, spec: TestSpec, input: { enter?: un
   // The first line says each coin's fee and whose it is.
   const ran = new Set(rows.filter(r => r.r !== null).map(r => r.coin))
   const paid = fees.filter(f => ran.has(f.name))
-  const mine = paid.filter(f => f.pick.from === 'coin' || f.pick.from === 'tier').length
-  const whose = mine === 0 ? "Hyperliquid's" : mine === paid.length ? `yours, set with /${FEE_COMMAND}` : `yours from /${FEE_COMMAND} where set, else Hyperliquid's`
+  const mine = paid.filter(f => f.pick.from === 'coin' || f.pick.from === 'tier' || f.pick.from === 'broker').length
+  const theirs = [...new Set(paid.map(f => `${f.pick.from === 'start' ? venueWord(f.name) : 'Hyperliquid'}'s`))].join(' and ')
+  const whose = mine === 0 ? theirs : mine === paid.length ? `yours, set with /${FEE_COMMAND}` : `yours from /${FEE_COMMAND} where set, else ${theirs || "Hyperliquid's"}`
   const head =
     feeAsked !== null
-      ? `Fee ${feeWords(feeAsked)} a side (as asked) and each coin's real funding.`
-      : deep
-        ? `Fee ${feeWords(BINANCE_PICK.pct)} a side (Binance's fee) and each coin's real funding.`
-        : `Each coin's own fee a side (${paid.map(f => `${f.name} ${feeWords(f.pick.pct)}`).join(', ')}: ${whose}) and its real funding.`
+      ? `Fee ${feeWords(feeAsked)} a side (as asked)${fundWords([...ran], "each coin's")}`
+      : deep && paid.length === 0
+        ? `Fee ${feeWords(BINANCE_PICK.pct)} a side (Binance's fee)${fundWords([...ran], "each coin's")}`
+        : `Each coin's own fee a side (${paid.map(f => `${f.name} ${feeWords(f.pick.pct)}`).join(', ')}: ${whose})${fundWords([...ran], 'its')}`
   const text = acrossText(rows, interval).replace(/Fee \d+\.\d{3}% a side and each coin's real funding\./, () => head)
   // SPX typed: a crypto coin here, not the index.
   const spx = rows.some(r => r.coin === 'SPX' && r.r !== null) ? spxNote(await marketNow($).catch(() => null), asked.find(t => /^spx$/i.test(bareWord(t))), 'SPX', 'sp500') : ''
@@ -4046,7 +4313,7 @@ async function runAcross($: EngineInterface, spec: TestSpec, input: { enter?: un
   // Bar replay cut what was read (nothing pins in an across): said, with the way back to live as the Next line.
   const away = rows.some(r => r.r !== null || /too few/.test(r.note ?? '')) ? await replayAway($, null, interval) : null
   // Deep on markets alone read nothing from Binance.
-  return `${worded(`${text}${cut}${more}${full}${spx ? `\n${spx}` : ''}\n${away ?? next}`)}\n${sourcesLine(deep && !isDeepMarkets, used)}`
+  return `${worded(`${text}${cut}${more}${full}${spx ? `\n${spx}` : ''}\n${away ?? next}`)}\n${runSources(got.coins, interval, deep && !isDeepMarkets, used)}`
 }
 
 /** One coin's fee in a test across coins, by its plain name, as the first line says it. */
@@ -4058,7 +4325,7 @@ type FeeRow = { name: string; pick: FeePick }
  * ACROSS_MAX, and whether a venue refused or the ledger was full. Shared by /lab-test across and the Workshop. Coins
  * and markets both run, each paying its own fee (times `own.times`: the Workshop's 2x) unless one was asked or it is deep.
  */
-async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: string; exit?: string }, interval: string, asked: readonly string[], deep: boolean, own: { isAsked: boolean; times?: number }): Promise<{ rows: CoinRow[]; left: string[]; isRefused: boolean; isFull: boolean; fees: FeeRow[]; isMarkets: boolean; cut: Map<string, string[]> } | { error: string }> {
+async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: string; exit?: string }, interval: string, asked: readonly string[], deep: boolean, own: { isAsked: boolean; times?: number }): Promise<{ rows: CoinRow[]; left: string[]; isRefused: boolean; isFull: boolean; fees: FeeRow[]; isMarkets: boolean; cut: Map<string, string[]>; coins: string[] } | { error: string }> {
   const market = await marketNow($).catch(() => null)
   if (!market) return { error: `Hyperliquid is not answering just now, so the coins could not be checked. Try again in a minute.\n${againNext()}` }
   // Every name asked is a market (one the markets read could not give just now too): the reply says markets. A word
@@ -4076,6 +4343,8 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
     if (word !== null) rows.push({ coin: word, r: null, note: `taken as the word${listed ? `; ${word.toUpperCase()} in capitals is the market` : ''}` })
     else if (!coin) rows.push(acrossAwaited(market, typed) ? { coin: awaitedNames(typed), r: null, note: 'the markets read could not be had just now; ask again in a minute' } : { coin: typed.toUpperCase(), r: null, note: 'no Hyperliquid perp by that name' })
     else if (isMarket(coin) && deep) rows.push({ coin: nameOf(coin), r: null, note: 'no years of history: Binance has no such market' })
+    else if (deep && !hasYears(coin)) rows.push({ coin: nameOf(coin), r: null, note: "no years of history: Binance's are dollar prices" })
+    else if (isSpot(coin) && (spec.enter.usesFunding || spec.exit?.usesFunding === true)) rows.push({ coin: nameOf(coin), r: null, note: 'spot pays no funding, so the rule has nothing to read' })
     else if (isMarket(coin) && isOi) rows.push({ coin: nameOf(coin), r: null, note: 'open interest words are for crypto coins' })
     else if (!coins.includes(coin)) coins.push(coin)
   }
@@ -4083,7 +4352,7 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
   const now = await $.clock.now()
   // Coins whose funding is neither in this session nor kept on the PC: their first read is the slow part.
   let fresh = 0
-  if (!deep) for (const c of coins.slice(0, ACROSS_MAX)) if (!fundingCache.has(c) && !(await deepLoad($, `HL_${c.replace(/:/g, '_')}_funding.json`))) fresh++
+  if (!deep) for (const c of coins.slice(0, ACROSS_MAX)) if (!fundingCache.has(c) && !(await deepLoad($, `HL_${c.replace(/[:/]/g, '_')}_funding.json`))) fresh++
   // About half a second per page of 500 funding hours over the unseen 30% of what 5000 candles cover, and the candles.
   const span = Math.min(HISTORY_CANDLES * (INTERVALS[interval] ?? 3_600_000), 3 * 365 * 86_400_000) * (1 - SEEN_SHARE)
   const secs = Math.max(5, Math.round((fresh * (span / (500 * 3_600_000) / 2 + 2)) / 5) * 5)
@@ -4097,7 +4366,7 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
     const name = nameOf(coin)
     // Its own fee unless one was asked (or deep's): the member's for it, else Hyperliquid's (a market's by its own rule).
     let s = spec
-    if (!own.isAsked && !deep) {
+    if (!own.isAsked && (!deep || isBrokerCoin(coin))) {
       const pick = await feeFor($, coin, null, market)
       if ('error' in pick) {
         rows.push({ coin: name, r: null, note: pick.note })
@@ -4107,20 +4376,20 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
       s = { ...spec, fee: times === 1 ? pick.pct / 100 : Number(((pick.pct * times) / 100).toFixed(10)) }
       fees.push({ name, pick: times === 1 ? pick : { ...pick, pct: feeRound(pick.pct * times) } })
     }
-    const got = await labHistory($, coin, interval, deep)
+    const got = await labHistory($, coin, interval, deep, readsVolume([s.enter.text, s.exit?.text]))
     if ('error' in got) isRefused ||= got.isRefused === true
     if ('error' in got) rows.push({ coin: name, r: null, note: deep ? got.error.replace(/\.$/, '') : 'could not read its history just now' })
     else if (got.length < 200) rows.push({ coin: name, r: null, note: `only ${got.length} closed candles, too few (${Math.max(200, candlesNeeded(specWarmup(s), 1))} needed)` })
     else {
       if (!seenFits(specWarmup(s), got.length, 1)) {
-        rows.push({ coin: name, r: honestTest(s, raw, got, [], 0, { venue: deep ? 'Binance' : 'Hyperliquid' }) })
+        rows.push({ coin: name, r: honestTest(s, raw, got, [], 0, { venue: venueHere(coin, interval, deep, got) }) })
         continue
       }
       // Only the unseen part is shown across coins, so funding is read from its start: a quarter of the pages.
       const cutT = (got[cutIndex(s, got.length)] as Candle).t
       const read = await labFunding($, coin, Math.max(cutT, deep ? 0 : now - 3 * 365 * 86_400_000), deep, true)
       if (!read.isComplete) {
-        rows.push({ coin: name, r: null, note: `${deep ? 'Binance' : 'Hyperliquid'} was busy and its funding could not all be read; ask again in a minute` })
+        rows.push({ coin: name, r: null, note: `${deep ? 'Binance' : venueOf(coin)} was busy and its funding could not all be read; ask again in a minute` })
         continue
       }
       const where = `${coin} ${interval}`
@@ -4134,18 +4403,19 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
         rows.push({ coin: name, r: null, note: `${busyWords(late)}; ask again in a minute` })
         continue
       }
-      const tries = await countTry($, where, specKey(s))
+      await countTry($, where, specKey(s))
+      const tries = await triesHere($, where)
       await testDone($, `${name} ${interval}`, testWordsOf(raw), where)
       if (Object.values(extrasOfSpecs([s])).some(Boolean)) for (const line of extra.cut) cut.set(line, [...(cut.get(line) ?? []), name])
-      const alone = honestTest(s, raw, extra.candles, read.rows, tries, { others: led.others, venue: deep ? 'Binance' : 'Hyperliquid' })
+      const alone = honestTest(s, raw, extra.candles, read.rows, tries, { others: led.others, venue: venueHere(coin, interval, deep, extra.candles) })
       // The Workshop's other coins are judged by the tries on this timeframe, as its own versions and the Swarm's rules are.
       const result = own.times === undefined && alone.luck && isJudged(alone.unseen) ? testElsewhere(alone, extra.candles, await elsewhereOf($, coin, led.elsewhere)) : alone
       result.coinTries = Math.max(tries, await coinTries($, coin))
       rows.push({ coin: name, r: result })
-      if (!(await ledgerAdd($, where, [{ spec: s, sawUnseen: true, found: !deep && !own.isAsked && (own.times ?? 1) === 1 }]))) isFull = true
+      if (!(await ledgerAdd($, where, [{ spec: s, sawUnseen: true, found: (!deep || isBrokerCoin(coin)) && !own.isAsked && (own.times ?? 1) === 1 }]))) isFull = true
     }
   }
-  return { rows, left, isRefused, isFull, fees, isMarkets, cut }
+  return { rows, left, isRefused, isFull, fees, isMarkets, cut, coins: coins.slice(0, ACROSS_MAX) }
 }
 // (end of acrossRows)
 
@@ -4211,17 +4481,17 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
   const name = nameOf(coin)
   const isMkt = !fileName && isMarket(coin)
   // A market has no years of Binance history: said before anything is read or counted.
-  const no = isMkt ? marketNo(coin, deep, false) : null
+  const no = fileName ? null : marketNo(coin, deep, false)
   if (no) return no
   // The fee for rules that give none: the member's own for this coin or market, else Hyperliquid's (a market's by its own
   // rule). When every rule gives one, none is looked up (a market's that can't be read is not needed), as a test does.
   const allGiven = all.every(r => r.given)
-  const pick = fileName ? null : deep ? BINANCE_PICK : await feeFor($, coin, allGiven ? (all[0]?.fee ?? null) : null)
+  const pick = fileName ? null : deep && !isBrokerCoin(coin) ? BINANCE_PICK : await feeFor($, coin, allGiven ? (all[0]?.fee ?? null) : null)
   if (pick && 'error' in pick) return pick.error
-  if (pick && !deep) for (const r of all) if (!r.given) r.spec = { ...r.spec, fee: pick.pct / 100 }
+  if (pick && pick.from !== 'binance') for (const r of all) if (!r.given) r.spec = { ...r.spec, fee: pick.pct / 100 }
   // On a candle file, rules that read funding or open interest (a perp's) are left out and said; on a market, open interest.
   const perpOnly = (s: TestSpec) => s.enter.usesFunding || s.exit?.usesFunding === true || extrasOfSpecs([s]).oi
-  const cant = (s: TestSpec) => (fileName ? perpOnly(s) : isMkt && extrasOfSpecs([s]).oi)
+  const cant = (s: TestSpec) => (fileName ? perpOnly(s) : (isMkt && extrasOfSpecs([s]).oi) || (isSpot(coin) && (s.enter.usesFunding || s.exit?.usesFunding === true)))
   const noFile = all.filter(r => cant(r.spec))
   // A rule that names another interval is left out, not quietly run on this one; past SWARM_MAX rules, said too.
   const elsewhere = all.filter(r => r.iv !== null && r.iv !== interval)
@@ -4238,13 +4508,13 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
     else specs.push(r.spec)
   }
   const away = elsewhere.length > 0 ? `On another timeframe than ${interval}, left out: ${elsewhere.slice(0, 5).map(r => r.w).join(' · ')}${elsewhere.length > 5 ? ` and ${elsewhere.length - 5} more` : ''}.` : ''
-  const fileNote = noFile.length > 0 ? `Left out on ${fileName ?? name} (${fileName ? "funding and open interest are a crypto perp's" : 'open interest words are for crypto coins'}): ${noFile.slice(0, 3).map(r => r.w).join(' · ')}${noFile.length > 3 ? ` and ${noFile.length - 3} more` : ''}.` : ''
+  const fileNote = noFile.length > 0 ? `Left out on ${fileName ?? name} (${fileName ? "funding and open interest are a crypto perp's" : isSpot(coin) ? "funding is a perp's, and this is spot" : 'open interest words are for crypto coins'}): ${noFile.slice(0, 3).map(r => r.w).join(' · ')}${noFile.length > 3 ? ` and ${noFile.length - 3} more` : ''}.` : ''
   if (fileName && specs.length < SWARM_MIN) return `Swarm: only ${specs.length} rule${specs.length === 1 ? '' : 's'} to run on ${fileName}, ${SWARM_MIN} needed. ${[neverNote, away, fileNote].filter(x => x !== '').join(' ')}`.trim() + ` Vix works on any market.\nNext: ask Claude "a swarm on ${fileName} with rules on price and indicators, all on ${interval}"`
   if (specs.length < SWARM_MIN) return `Swarm: only ${specs.length} rule${specs.length === 1 ? '' : 's'} on ${name} ${interval}, ${SWARM_MIN} needed. ${[neverNote, away, fileNote].filter(x => x !== '').join(' ')}\nNext: ask Claude "${elsewhere.length > 0 ? `the left-out rules as a swarm on ${name} ${elsewhere[0]?.iv ?? interval}` : fileNote !== '' ? `a swarm on ${name} ${interval} with rules on price and indicators` : `find me something on ${name} ${interval}`}"`
   const overNote = over.length > 0 ? `${over.length === 1 ? '1 rule' : `${over.length} rules`} left out: ${SWARM_MAX} rules at most in one swarm (${over.slice(0, 3).join(' · ')}${over.length > 3 ? ` and ${over.length - 3} more` : ''}).` : ''
   const acrossNote = !isAcross ? '' : fileName ? `A swarm runs on one market, so "across" was left out: all ran on ${fileName}.` : `A swarm runs on one coin, so "across" was left out: all ran on ${name}. One rule on more coins: /${TEST_COMMAND} <rule> across BTC ETH SOL.`
   // The rules that pay the desk's own found fee (none given, on Hyperliquid): their tries take the fee paid now.
-  const found = new Set(deep || fileName ? [] : specs.filter(s => all.some(r => r.spec === s && !r.given)).map(specKey))
+  const found = new Set((deep && !isBrokerCoin(coin)) || fileName ? [] : specs.filter(s => all.some(r => r.spec === s && !r.given)).map(specKey))
   const core = await swarmCore($, specs, coin, interval, deep, found)
   const replayLine = fileName ? null : await replayAway($, coin, interval)
   if ('error' in core) return fileName ? core.error.replace(`${coin} ${interval}`, fileName).replace(MORE_CANDLES, ' A longer export has more.\nNext: ask Claude "how do I export more candles from TradingView?"') : replayLine && /too few/.test(core.error) ? core.error.replace(MORE_CANDLES, `\n${replayLine}`) : core.error
@@ -4263,7 +4533,7 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
   }
   const d = deep ? ' deep' : ''
   // No "deep" in the hints on a market: Binance has none.
-  const noDeep = deep || isMkt
+  const noDeep = deep || !hasYears(coin)
   const u = result.unseenP
   const top = u ? (result.rows.find(r => r.words === u.best) ?? best) : best
   const isHeld = u !== null && (u.n < MIN_UNSEEN || homeHeld(result))
@@ -4272,7 +4542,7 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
   const givenKeys = new Set(all.filter(r => r.given).map(r => specKey(r.spec)))
   const wordsOf = (s: TestSpec) => (givenKeys.has(specKey(s)) ? specWords(s) : deep ? testWords(s) : testWords({ ...s, fee: FEE_DEFAULT }))
   const others = top && isHeld && !fileName ? await acrossPick($, coin) : null
-  const kinds = isMkt ? 'funding, the fear gauges, or the other side' : 'funding, open interest, the fear gauges, or the other side'
+  const kinds = isSpot(coin) ? 'open interest, the fear gauges, or the other side' : isMkt ? 'funding, the fear gauges, or the other side' : 'funding, open interest, the fear gauges, or the other side'
   // Some rules read a series that is not all there, its source busy: the same swarm in a minute may judge them (no new try).
   const again = core.busy.length > 0 && !homeHeld(result) ? `${busySaid(core.busy)} The same swarm in a minute adds no new tries.\nNext: ask Claude "run the same swarm again"` : ''
   const next = again !== ''
@@ -4305,9 +4575,9 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
   // The fee each rule paid, under the first line: the coin's own, unless a rule gave its own.
   const feeLine = !pick ? '' : all.every(r => r.given) ? 'Fee: as each rule gives it.' : `Fee: ${feeWords(pick.pct)} a side (${feeSource(pick, coin)})${all.some(r => r.given) ? ', unless a rule gives its own' : ''}.`
   // A row says a fee only when its rule gave one (or deep's), as the Next line does: typed back whole, it pays the same.
-  const shown = closesOnce(swarmText(result, name, interval, deep ? 'Binance' : 'Hyperliquid', skipped))
-  const [headLine = '', ...restLines] = (deep ? shown : rowsWorded(shown, specs.map(s => [specWords(s), wordsOf(s)] as const))).split('\n')
-  return [headLine, feeLine, ...restLines, ...notes, pinned, replayLine ?? next, sourcesLine(deep, used)].filter(x => x !== '').join('\n')
+  const shown = closesOnce(swarmText(result, name, interval, fileName ? 'Hyperliquid' : venueHere(coin, interval, deep, core.candles), skipped))
+  const [headLine = '', ...restLines] = (deep && !isBrokerCoin(coin) ? shown : rowsWorded(shown, specs.map(s => [specWords(s), wordsOf(s)] as const))).split('\n')
+  return [headLine, feeLine, ...restLines, ...notes, pinned, replayLine ?? next, fileName ? sourcesLine(deep, used) : runSources(coin, interval, deep, used, specs.some(s => readsVolume([s.enter.text, s.exit?.text])))].filter(x => x !== '').join('\n')
 }
 
 /**
@@ -4331,12 +4601,13 @@ const MORE_CANDLES = / A shorter timeframe has more\b.*$/s
  * with the earlier tries on that coin and interval, and counts each rule as a try. Shared by /lab-swarm and the Workshop.
  */
 async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: string, interval: string, deep: boolean, found: ReadonlySet<string> = new Set()): Promise<{ result: SwarmResult; candles: Candle[]; funding: Funding[]; used: { oi: boolean; dvol: boolean; vix: boolean }; notes: string[]; busy: BusySeries[]; triesLine: string } | { error: string }> {
-  const got = await labHistory($, coin, interval, deep)
+  const isOwn = specs.some(s => readsVolume([s.enter.text, s.exit?.text]))
+  const got = await labHistory($, coin, interval, deep, isOwn)
   if ('error' in got) return { error: historyError(got) }
-  if (got.length < 300) return { error: `Swarm: ${nameOf(coin)} ${interval} has only ${got.length} closed candles, too few to search (300 needed). A shorter timeframe has more${deep || isMarket(coin) ? '' : ', and "deep" reads years of Binance candles'}.\nNext: ask Claude "the same rules ${deep || isMarket(coin) ? `on ${nameOf(coin)} ${SHORTER[interval] ?? '1h'}` : 'with deep on'}"` }
+  if (got.length < 300) return { error: `Swarm: ${nameOf(coin)} ${interval} has only ${got.length} closed candles, too few to search (300 needed). A shorter timeframe has more${deep || !hasYears(coin) ? '' : ', and "deep" reads years of Binance candles'}.\nNext: ask Claude "the same rules ${deep || isMarket(coin) ? `on ${nameOf(coin)} ${SHORTER[interval] ?? '1h'}` : 'with deep on'}"` }
   const read = await labFunding($, coin, Math.max((got[0] as Candle).t, deep ? 0 : (await $.clock.now()) - 3 * 365 * 86_400_000), deep)
   // Funding that stopped partway: held before any rule runs or counts, as a test holds it.
-  if (!read.isComplete) return { error: fundingHeld('Swarm', deep ? 'Binance' : 'Hyperliquid', nameOf(coin), 'no rule counts as a try') }
+  if (!read.isComplete) return { error: fundingHeld('Swarm', deep ? 'Binance' : venueOf(coin), nameOf(coin), 'no rule counts as a try') }
   const usesFunding = specs.some(x => x.enter.usesFunding || x.exit?.usesFunding === true)
   const used = extrasOfSpecs(specs)
   const extra = await attachExtras($, coin, interval, usesFunding ? fundingOn(got, read, interval) : got, used)
@@ -4350,7 +4621,8 @@ async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: s
     // A safety net: nothing is counted, and the person gets a plain line instead of a raw error.
     return { error: `Swarm: the rules could not be run on ${nameOf(coin)} ${interval} (${err instanceof Error ? err.message : String(err)}); nothing was counted.\nNext: ask Claude "the same with fewer and simpler rules"` }
   }
-  const tries = await countTries($, where, result.rows.map(r => specKey(r.spec)))
+  await countTries($, where, result.rows.map(r => specKey(r.spec)))
+  const tries = await triesHere($, where)
   // On more than one timeframe: the coin's tries on all of them, as a test says it. They are not in a swarm's luck check:
   // its rule has to beat luck on the seen part before the unseen one is opened, two bars in a row, and that alone keeps
   // worthless rules far under 5% whatever was tried on other timeframes. So the line says which tries the check has in it.
@@ -4358,7 +4630,7 @@ async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: s
   const triesLine = all === '' ? '' : `${all} The luck check counts the ${interval} ones.`
   await testDone($, `${nameOf(coin)} ${interval}`, `${specs.length} ${specs.length === 1 ? 'rule' : 'rules'} at once (the Swarm)`, where)
   const isKept = await ledgerAdd($, where, result.rows.map(r => ({ spec: r.spec, sawUnseen: r.unseen !== undefined, s: result.cutT, found: found.has(specKey(r.spec)) })))
-  const notes = [usesFunding ? fundingNote(extra.candles, read.isComplete, deep ? 'Binance' : 'Hyperliquid') : '', extra.note, isKept ? '' : fullNote(where)].filter(x => x !== '')
+  const notes = [usesFunding ? fundingNote(extra.candles, read.isComplete, deep ? 'Binance' : venueOf(coin)) : '', extra.note, seamNote(coin, interval, deep, extra.candles, isOwn), isKept ? '' : fullNote(where)].filter(x => x !== '')
   return { result, candles: extra.candles, funding: read.rows, used, notes, busy: extra.busy, triesLine }
 }
 // (end of swarmCore)
@@ -4632,6 +4904,17 @@ const NAV_KEYS = new Set([TOUR_KEY, 'lastVisit', 'context', 'newSeen', 'tips', D
 /** The releases, newest first: the "New in" line on /lab says the first once, /lab new the three, the newest with all it brings. */
 export const RELEASES: readonly Release[] = [
   {
+    v: '1.5.9',
+    line: 'pick your broker next to the coin: Kraken, Coinbase, Binance and Bybit beside Hyperliquid, each with its own prices, candles and fee',
+    tryIt: `/${CHART_COMMAND} BTC kraken`,
+    more: [
+      'Charts, tests, alerts, the watchlist and compare take "BTC kraken" or "ETH/EUR coinbase". A coin typed alone stays at the chart\'s broker; "BTC hyperliquid" brings you back. Your own fee there: /lab-fee kraken 0.4.',
+      'Kraken gives only its newest 720 candles. Older ones come from Coinbase where the two agree: shaded on the chart and said with every test.',
+      'Your TradingView alerts show within about 10 seconds. A compared coin stays on the chart wherever you look, and a new plan, range or tour step brings the chart back to now, where it is drawn.',
+      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule is a first try.',
+    ],
+  },
+  {
     v: '1.5.8',
     line: 'the DaviddTech+ forecast range and your TradingView link work again in the newest Claude app, also with every DaviddTech add-on installed',
     tryIt: `/${CHART_COMMAND} BTC 1h`,
@@ -4772,6 +5055,7 @@ async function tourField($: EngineInterface, what: string, coin: string, interva
   }
   if (what !== 'start' && what !== 'guide') return `No tour word "${what}": start, next, off or skip.`
   if (at === 0) await tourSet($, 1)
+  await nowFor($)
   nav.said = true
   if (coin === 'BTC' && interval === '1h') warmStarter($)
   return `The tour is on. ${tourAiLine(await read($, guide))}`
@@ -5105,25 +5389,51 @@ async function promptContext($: EngineInterface): Promise<string[]> {
   return out
 }
 
-/** The Compare coin for the chart on screen, or null (off, the same coin, or still loading another interval). */
-function compareFor(cmp: CompareView | null, view: ChartView): { coin: string; candles: CompareView['candles']; from: number } | null {
-  if (!cmp || cmp.coin === view.coin || cmp.interval !== view.interval || cmp.candles.length < 2) return null
-  // In replay the anchor may sit after the last candle shown; then it measures over the candles shown instead.
-  const last = view.candles.at(-1)
-  const from = last && cmp.from <= last.t ? cmp.from : compareAnchor(view.candles)
-  return { coin: cmp.coin, candles: cmp.candles, from }
-}
-
 /** How far back Compare is anchored: about one screen of candles. */
 const COMPARE_SPAN = 100
 
-/** The anchor time COMPARE_SPAN candles before the last (or the first candle). */
-function compareAnchor(candles: readonly { t: number }[]): number {
-  return candles[Math.max(0, candles.length - 1 - COMPARE_SPAN)]?.t ?? 0
+/** The anchor time `span` candles before the last (or the first candle). */
+function compareAnchor(candles: readonly { t: number }[], span = COMPARE_SPAN): number {
+  return candles[Math.max(0, candles.length - 1 - span)]?.t ?? 0
+}
+
+/** The chart as it is in view: its candles up to the last one shown. */
+const inViewOf = (seen: { view: ChartView; win: ChartWindow }): ChartView =>
+  seen.win.back > 0 ? { ...seen.view, candles: seen.view.candles.slice(0, Math.max(1, seen.view.candles.length - seen.win.back)) } : seen.view
+
+/**
+ * The Compare coin for the chart on screen, or null (off, the same coin, or still loading another interval). The line
+ * starts where it was asked for while that lies left of the candles in view; looked back past it, or zoomed out wider, it
+ * starts about a screen before the last candle in view, so it is on the picture wherever the chart stands. The pane, the
+ * saved picture and the words all take it from here.
+ */
+async function compareFor($: EngineInterface, at?: { view: ChartView; win: ChartWindow; live: ChartView } | null): Promise<{ coin: string; candles: readonly Candle[]; from: number } | null> {
+  const cmp = await read($, compare)
+  if (!cmp || cmp.candles.length < 2) return null
+  const seen = at ?? (await viewWindow($))
+  if (!seen || cmp.coin === seen.live.coin || cmp.interval !== seen.live.interval) return null
+  const shown = inViewOf(seen).candles
+  const room = isHandOn() ? await handRoom($, seen.live) : null
+  const n = Math.max(1, Math.ceil((room ? room.across : barLast?.press.n) ?? COMPARE_SPAN))
+  const left = shown[Math.max(0, shown.length - n)]
+  const from = left && cmp.from <= left.t ? cmp.from : compareAnchor(shown, Math.max(COMPARE_SPAN, n))
+  return { coin: cmp.coin, candles: reachAll(cmp.coin, cmp.interval, cmp.candles), from }
+}
+
+/** Looked back further than the Compare coin's own candles go: its older ones are read once, unasked, and the pane drawn again. */
+async function compareOlder($: EngineInterface): Promise<void> {
+  const cmp = await compareFor($)
+  const first = cmp?.candles[0]
+  const view = await read($, chart)
+  if (!cmp || !first || !view || first.t <= cmp.from || !reachNeedsFill(cmp.coin, view.interval, cmp.candles)) return
+  const { onStatus: _, ...deps } = reachDeps($)
+  void fillReach(deps, cmp.coin, view.interval, cmp.candles)
+    .then(() => handDraw($))
+    .catch(() => undefined)
 }
 
 /** "Compare: ETH +2.31% vs BTC +1.05% over the last 100 candles (since 2026-11-21 08:00 UTC)." */
-function compareLine(cmp: { coin: string; candles: CompareView['candles']; from: number } | null, view: ChartView): string {
+function compareLine(cmp: { coin: string; candles: readonly Candle[]; from: number } | null, view: ChartView): string {
   if (!cmp) return ''
   const s = compareStudy(cmp.coin, view.candles, cmp.candles, cmp.from)
   const vals = s?.series[0]?.values ?? []
@@ -5150,7 +5460,7 @@ async function startCompare($: EngineInterface, typed: string, withLine = true):
     return `Open a chart first, then /${CHART_COMMAND} compare ${asked}.\nNext: /${CHART_COMMAND} ${found === 'BTC' || /^btc$/i.test(bareWord(asked)) ? 'ETH' : 'BTC'} 1h`
   }
   const m = await marketNow($).catch(() => null)
-  const coin = findMarket(m, typed)
+  const coin = await atBrokerOr($, m, typed)
   if (!coin && marketAwaited(m, typed)) return `${MARKETS_AWAITED}, so ${awaitedNames(typed)} can't be compared. Try again in a minute.\n${againNext(`${CHART_COMMAND} compare ${cmdOf(marketKeyOf(typed))}`)}`
   if (m === null) return `Hyperliquid is not answering just now, so ${typed.trim()} can't be compared. Try again in a minute.\n${againNext(`${CHART_COMMAND} compare ${typed.trim()}`)}`
   if (!coin) return `No perp named ${typed} on Hyperliquid. Try ETH, SOL or HYPE${m !== null && Object.keys(m.coins).some(isMarket) ? ', or a market such as Gold' : ''}.`
@@ -5165,7 +5475,9 @@ async function startCompare($: EngineInterface, typed: string, withLine = true):
   } catch (err) {
     return `Could not load ${nameOf(coin)} candles (${err instanceof Error ? err.message : String(err)}).`
   }
-  const line = withLine ? compareLine(compareFor(await read($, compare), seen), seen) : ''
+  await compareOlder($)
+  const now = withLine ? await viewWindow($) : null
+  const line = now ? compareLine(await compareFor($, now), inViewOf(now)) : ''
   return `${nameOf(coin)} is on the ${nameOf(view.coin)} chart as a % line. ${line} /${CHART_COMMAND} compare off takes it away.`.replace(/\s+/g, ' ').trim()
 }
 
@@ -5516,7 +5828,10 @@ async function showRangeField($: EngineInterface, coin: string): Promise<string>
   const isSpent = await loadForecast($, coin, true)
   // What the chart now shows: the range (asked, or kept from the last 6 hours), or the one line the pane shows instead.
   const f = await read($, forecast)
-  if (f?.status === 'ok') return isSpent ? 'Asked DaviddTech+ for the forecast range (1 request): it is on the chart.' : 'The forecast range is on the chart (read in the last 6 hours: no new request).'
+  if (f?.status === 'ok') {
+    const isBack = await nowFor($, coin)
+    return `${isSpent ? 'Asked DaviddTech+ for the forecast range (1 request): it is on the chart.' : 'The forecast range is on the chart (read in the last 6 hours: no new request).'}${isBack === '' ? '' : ` ${isBack}`}`
+  }
   return `No forecast range on the chart: ${f?.note || 'DaviddTech+ did not answer.'}`
 }
 
@@ -5700,7 +6015,7 @@ async function chartReport($: EngineInterface, note: string, rows: number, withT
       : ctx && isMarket(view.coin)
         ? `Price ${fmtPrice(ctx.price)}${priceOld}, 24h ${fmtPct(changePct(ctx))} (${kindOf(view.coin)}, traded round the clock on Hyperliquid${usClosed(view.coin, await $.clock.now()) ? '; its US market is closed now' : ''}).`
         : ctx
-          ? `Price ${fmtPrice(ctx.price)}${priceOld}, 24h ${fmtPct(changePct(ctx))}, ${fundingText(ctx.funding)}.`
+          ? `Price ${fmtPrice(ctx.price)}${priceOld}, 24h ${fmtPct(changePct(ctx))}, ${coinFacts(view.coin, ctx.funding)}.`
           : '',
     `Indicators: ${listText(ids)}.`,
     ...valueLines(list).map(l => l + (specsOf(ids).map(s => (l.startsWith(`${specLabel(s)}: `) ? unsettled(s, view.interval) : '')).find(x => x !== '') ?? '')),
@@ -5708,7 +6023,8 @@ async function chartReport($: EngineInterface, note: string, rows: number, withT
     drawsReadings ? readingsLine((seen?.live ?? view).candles, back > 0) : '',
     // The range is drawn right of the newest candle, on the live chart: its words keep that candle's price while looking back.
     await rangeLine($, seen?.live ?? view),
-    compareLine(compareFor(await read($, compare), view), view),
+    compareLine(await compareFor($, seen), view),
+    at > 0 ? '' : seamNote(view.coin, view.interval, false, view.candles),
     // Marks are said as of now (a trend line's price "now", a plan's outcome so far): the live chart's candles, also while looking back.
     marksLine(await coinMarks($, view.coin), (seen?.live ?? view).candles),
     layersLine((await read($, layerList)) ?? [], view.coin, list, INTERVALS[view.interval] ?? 0),
@@ -5725,7 +6041,7 @@ async function chartReport($: EngineInterface, note: string, rows: number, withT
     const csv = chartCsv(view, list, rows)
     lines.push(`Last ${csv.length - 1} candles:`, ...csv)
   }
-  lines.push(DATA_LINE)
+  lines.push(dataLine(view.coin, view.interval))
   return lines.filter(x => x !== '').join('\n')
 }
 // (end of chartReport)
@@ -5854,7 +6170,19 @@ async function shownMarks($: EngineInterface, coin: string, candles: readonly Ca
   // The picked trade is drawn from its own row of the test's list when the layer no longer keeps it (it keeps the
   // newest 20 with their prices); never in practice, where no trade is picked.
   const own = isReplay ? [] : pickedMarks(await read($, picked), coin, candles, drawn, hasList(layers, coin))
-  return [...drawn, ...own, ...(await coinMarks($, coin)), ...alertLines]
+  return [...olderSpan(coin, candles), ...drawn, ...own, ...(await coinMarks($, coin)), ...alertLines]
+}
+
+/** The candles shown that are another broker's, as a soft grey band that names it: where the coin's own broker has none that old. */
+function olderSpan(coin: string, candles: readonly Candle[]): Mark[] {
+  const [a, b] = candles
+  if (!a || !b || !isBrokerCoin(coin)) return []
+  // The step between candles: the smallest of a few, as a broker that stood still for an hour (Coinbase, 19 Dec 2026) leaves one out.
+  const step = Math.min(...candles.slice(1, 6).map((c, i) => c.t - (candles[i] as Candle).t))
+  const iv = Object.keys(INTERVALS).find(k => INTERVALS[k] === step)
+  const seam = iv === undefined ? null : seamOf(coin, iv)
+  const last = seam ? candles.findLast(c => c.t < seam.at) : undefined
+  return seam && last ? [{ coin, kind: 'span', price: 0, t: a.t, t2: last.t, label: `${venueWord(seam.from)} candles`, ink: '#8a8f98' }] : []
 }
 
 /**
@@ -5955,6 +6283,18 @@ async function toLive($: EngineInterface): Promise<void> {
   await update($, tradePage, () => 0)
 }
 
+/**
+ * For an answer about now (moments like now, the forecast range, a plan from now, the tour): a chart looked back on goes
+ * back to the live candles, where that answer is drawn. Never in practice. The words for the member's AI, '' when it was live.
+ */
+async function nowFor($: EngineInterface, coin?: string, interval?: string): Promise<string> {
+  const seen = await viewWindow($)
+  if (!seen || seen.win.back <= 0 || (await read($, replay)) > 0) return ''
+  if ((coin !== undefined && seen.live.coin !== coin) || (interval !== undefined && seen.live.interval !== interval)) return ''
+  await toLive($)
+  return 'The chart was looking back; it is at now again, where this is drawn.'
+}
+
 type HeldTrade = Mark & { info: TradeInfo; t: number; t2: number }
 
 /** A trade's key in the Trades menu: its entry and exit times and its number. */
@@ -6035,7 +6375,7 @@ async function saveChart($: EngineInterface): Promise<string> {
       marks: withProgram(await shownMarks($, view.coin, view.candles), progDraw.marks),
       theme: desk.theme,
       pitch: savedPitch,
-      compare: compareFor(await read($, compare), view),
+      compare: await compareFor($, seen),
       ghost: fan ? null : layerGhost((await read($, layerList)) ?? [], view.coin, view.candles),
       named: [...(await namedLayers($, view.coin, view.candles)), ...progDraw.named],
       ...(back > 0 ? { back } : {}),
@@ -6047,11 +6387,15 @@ async function saveChart($: EngineInterface): Promise<string> {
   const svg = deskSvg(isTooFull ? { ...picture, plain: true } : picture, view.interval, view.coin, label)
   const iso = new Date(await $.clock.now()).toISOString()
   const at = iso.slice(0, 16).replace('T', '_').replace(':', '')
-  let file = `lab-charts/${cmdOf(view.coin).toLowerCase().replace(/[^a-z0-9]/g, '')}_${view.interval}_${at}`
+  let file = `lab-charts/${fileWord(cmdOf(view.coin))}_${view.interval}_${at}`
   const csv = chartCsv(view, list, view.candles.length)
-  const card = shareCard(svg, view.candles.slice(0, view.candles.length - back), view.coin, view.interval, iso.slice(0, 16).replace('T', ' '), desk.theme, PALETTES[desk.options.palette])
+  // Live, the 24h change is the header's own number, on every timeframe.
+  const dayAgo = isReplay || back > 0 ? null : ((await read($, market))?.coins[view.coin]?.prevDay ?? null)
+  const lastClose = view.candles.at(-1)?.c ?? 0
+  const dayMove = dayAgo !== null && dayAgo > 0 && lastClose > 0 ? ((lastClose - dayAgo) / dayAgo) * 100 : null
+  const card = shareCard(svg, view.candles.slice(0, view.candles.length - back), view.coin, view.interval, iso.slice(0, 16).replace('T', ' '), desk.theme, PALETTES[desk.options.palette], dayMove)
   // In words inside both files, as the pane says it: up to the last candle in view (in bar replay, the replay point).
-  const alt = deskAlt(view.coin, view.interval, view.candles.slice(0, view.candles.length - back), fan !== null && back === 0, list)
+  const alt = deskAlt(view.coin, view.interval, view.candles.slice(0, view.candles.length - back), fan !== null && back === 0, list, dayMove)
   const title = alt.split(', ')[0] ?? alt
   try {
     // Saved twice in one minute: the second gets its own name (-2), and the first stays.
@@ -6130,6 +6474,9 @@ function isHeldNow(tier: Tier, now: number): boolean {
  * Any other read without a good answer throws a DoorError that says its kind (hooks/door.ts).
  */
 async function post($: EngineInterface, body: string, tier: Tier = 'asked'): Promise<unknown> {
+  // A coin of another broker (Kraken, Coinbase, Binance, Bybit) is answered by that broker, in Hyperliquid's form.
+  const theirs = await brokerAnswer($, body)
+  if (theirs) return theirs.raw
   const now = await $.clock.now()
   const type = typeOf(body)
   if (isHeldNow(tier, now)) {
@@ -6293,7 +6640,7 @@ async function ensureTimers($: EngineInterface, isReadOnly = false): Promise<voi
 
     // 1.5.7 ensureTimers: R1
     // A link set again in another window is read here too: looked for once a minute at most.
-    if ((!tv.feed || tv.isGone) && (tvLink.seenAt === null || Math.abs(now - tvLink.seenAt) >= FEED_MS)) await tvShared($)
+    if ((!tv.feed || tv.isGone) && (tvLink.seenAt === null || Math.abs(now - tvLink.seenAt) >= REST_MS)) await tvShared($)
     // (end of R1's slot)
 
     // 1.5.7 ensureTimers: R2
@@ -6401,6 +6748,12 @@ async function marketInPlay($: EngineInterface): Promise<boolean> {
   return isMarket((await read($, compare))?.coin)
 }
 
+/** The coins of other brokers on the chart, the watchlist, an alert or Compare: their prices are read with every market read. */
+async function brokersInPlay($: EngineInterface): Promise<string[]> {
+  const all = [(await read($, chart))?.coin, (await read($, compare))?.coin, ...((await read($, watch)) ?? []), ...((await read($, alerts)) ?? []).map(a => a.coin)]
+  return [...new Set(all.filter((c): c is string => isBrokerCoin(c)))]
+}
+
 /** A markets read is running and not yet taken as hung (one that never answers is passed over after XYZ_HUNG_MS). */
 function xyzBusy(now: number): boolean {
   return desk.xyzFlight !== null && desk.xyzFlightAt !== null && now - desk.xyzFlightAt < XYZ_HUNG_MS
@@ -6495,6 +6848,26 @@ function marketFlight($: EngineInterface, now: number, tier: Tier, isDue = false
   return shared
 }
 
+/** The asks running now that are about another broker's coin alone, and whether one of them went on without Hyperliquid. */
+const theirAsk = { calls: 0, isMissed: false }
+
+/** Runs an ask; one about another broker's coin alone (named in it, or the chart's) needs no word from Hyperliquid. A coin it did look for there is then "not checked", never "not listed". */
+async function askedOf<T extends { text?: string } | { result?: unknown }>($: EngineInterface, words: string, run: () => Promise<T>): Promise<T> {
+  const isTheirs = /\b(?:kraken|coinbase|binance|bybit):/.test(words) || (!/\bhyperliquid\b/i.test(words) && isBrokerCoin((await read($, chart))?.coin ?? ''))
+  if (!isTheirs) return run()
+  if (theirAsk.calls === 0) theirAsk.isMissed = false
+  theirAsk.calls++
+  try {
+    const got = await run()
+    if (!theirAsk.isMissed) return got
+    const said = (s: string) => s.replace(/\bNo (?:Hyperliquid )?perp named ([^.;\n]+?)(?: on Hyperliquid)?(?=[.;\n])/g, (_l: string, c: string) => `Hyperliquid could not be read just now, so ${c} can't be checked`)
+    const { text, result } = got as { text?: unknown; result?: unknown }
+    return typeof text === 'string' ? { ...got, text: said(text) } : typeof result === 'string' ? { ...got, result: said(result) } : got
+  } finally {
+    theirAsk.calls--
+  }
+}
+
 /**
  * The market, read at most once per MARKET_FRESH_MS however many parts ask, at the tier of the first that asked. A
  * caller of a higher tier that joined a read the desk held back, the whole of it or its markets half, reads at its own
@@ -6507,6 +6880,8 @@ async function marketNow($: EngineInterface, tier: Tier = 'asked', coin?: string
   const isDue = coin !== undefined && isMarket(coin) && !(desk.xyz && now - desk.xyz.at < MARKET_FRESH_MS)
   const joined = !isDue && desk.marketRead && now - desk.marketRead.at < MARKET_FRESH_MS ? desk.marketRead : marketFlight($, now, tier, isDue)
   const isFirst = TIER_RANK[tier] > TIER_RANK[joined.tier]
+  // The other brokers' prices, at the same time; one that is slow holds up nobody for longer than a markets read may.
+  const theirs = inTime($, brokersInPlay($).then(list => readPrices($, coin !== undefined && isBrokerCoin(coin) ? [...list, coin] : list)), XYZ_WAIT_MS).catch(() => null)
   const own = (): Promise<Market | null> => {
     const other = desk.marketRead
     return (other && other !== joined && TIER_RANK[other.tier] >= TIER_RANK[tier] ? other : marketFlight($, now, tier)).value
@@ -6515,12 +6890,22 @@ async function marketNow($: EngineInterface, tier: Tier = 'asked', coin?: string
   try {
     got = await joined.value
   } catch (err) {
-    if (!(err instanceof HeldBack) || !isFirst) throw err
+    if (!(err instanceof HeldBack) || !isFirst) {
+      // Hyperliquid's prices did not come; the other brokers' did: the chart of one of theirs keeps its price of now.
+      await theirs
+      await update($, market, was => withBrokers(was, now)).catch(() => undefined)
+      // An ask about another broker's coin alone goes on without Hyperliquid, on that broker's prices.
+      const only = tier === 'asked' && theirAsk.calls > 0 ? withBrokers({ at: now, coins: {} }, now) : null
+      if (!only || Object.keys(only.coins).length === 0) throw err
+      theirAsk.isMissed = true
+      return only
+    }
     got = await own()
   }
   // The crypto prices came, the markets half was held back: read again, and the prices it has stay when that fails.
   if (isFirst && got && got.xyzAt === undefined && desk.xyzHeldAt === joined.at) got = (await own().catch(() => null)) ?? got
-  const m = got
+  await theirs
+  const m = withBrokers(got, await $.clock.now())
   if (m) await update($, market, () => m)
   return m
 }
@@ -6613,10 +6998,10 @@ async function refreshChart($: EngineInterface, tier: Tier = 'asked'): Promise<v
     const candles = await candlesIn($, raw, view.coin, now)
     // An empty answer (a coin Hyperliquid has no perp for) says so instead of "Loading candles…" for ever; a chart that
     // has candles keeps them.
-    const empty = candles.length === 0 ? `Hyperliquid sent no candles for ${nameOf(view.coin)}${coinState(view.coin) === 'gone' ? ': it no longer trades that coin' : ''}. Pick another coin from the Coin menu.` : null
+    const empty = candles.length === 0 ? `${venueOf(view.coin)} sent no candles for ${nameOf(view.coin)}${coinState(view.coin) === 'gone' ? ': it no longer trades that coin' : ''}. Pick another coin from the Coin menu.` : null
     await update($, chart, v => {
       if (!v || v.coin !== view.coin || v.interval !== view.interval) return v
-      if (empty !== null && v.candles.length > 0) return { ...v, error: `Hyperliquid sent no new candles for ${nameOf(view.coin)}` }
+      if (empty !== null && v.candles.length > 0) return { ...v, error: `${venueOf(view.coin)} sent no new candles for ${nameOf(view.coin)}` }
       return { ...v, candles, at: now, error: empty }
     })
     // The Compare coin follows the chart's interval; its failure never marks the chart stale.
@@ -6627,6 +7012,7 @@ async function refreshChart($: EngineInterface, tier: Tier = 'asked'): Promise<v
         .catch(() => null)
       // A new interval gets a new anchor, the same number of candles back.
       if (other) await update($, compare, c => (c && c.coin === cmp.coin ? { ...c, interval: view.interval, candles: other, from: c.interval === view.interval ? c.from : compareAnchor(candles) } : c))
+      await compareOlder($)
     }
   } catch (err) {
     // A background refresh the desk held back (its own reads near Hyperliquid's limit) is no failure: the chart keeps
@@ -6634,7 +7020,7 @@ async function refreshChart($: EngineInterface, tier: Tier = 'asked'): Promise<v
     isHeld = err instanceof HeldBack && !err.isBusy
     if (!isHeld) {
       // A coin that is gone sends no candles any more: the pane says so in the words of a coin without candles.
-      const message = kindOfError(err) === 'gone' ? `Hyperliquid sent no candles for ${nameOf(view.coin)}: it no longer trades that coin. Pick another coin from the Coin menu.` : err instanceof Error ? err.message : String(err)
+      const message = kindOfError(err) === 'gone' ? `${venueOf(view.coin)} sent no candles for ${nameOf(view.coin)}: it ${isBrokerCoin(view.coin) ? 'does not trade' : 'no longer trades'} that coin. Pick another coin from the Coin menu.` : err instanceof Error ? err.message : String(err)
       // Only the chart this read was for: a slow read of the chart left behind never marks the one open now.
       await update($, chart, v => (v && v.coin === view.coin && v.interval === view.interval ? { ...v, error: message } : v))
     }
@@ -7145,7 +7531,7 @@ async function showChart($: EngineInterface, coin: string, interval: string, foc
       : ctx && isMarket(coin)
         ? `${name} ${fmtPrice(ctx.price)}${old} · 24h ${fmtPct(changePct(ctx))}. ${name} here is ${kindOf(coin)}, traded round the clock on Hyperliquid${usClosed(coin, now) ? '; its US market is closed now, so this price is from that round-the-clock trading' : ''}`
         : ctx
-          ? `${name} ${fmtPrice(ctx.price)}${old} · 24h ${fmtPct(changePct(ctx))} · ${fundingText(ctx.funding)}`
+          ? `${name} ${fmtPrice(ctx.price)}${old} · 24h ${fmtPct(changePct(ctx))} · ${coinFacts(coin, ctx.funding)}`
           : `${name}`
   // No window attached yet (a session the app has not shown yet): the pane waits and draws once one attaches.
   const waits = !opened.isPlaced && /^no-surface/.test(opened.reason ?? '')
@@ -7327,6 +7713,15 @@ export const WALLET_LINE = `See your own position here: /${TRADES_COMMAND} 0x…
  */
 export function chartTrouble(error: string, period: number, isTerminal: boolean): string {
   const again = `The chart tries again in ${period / 1000} s.`
+  if (/^\w+ sent no candles/.test(error)) return isTerminal ? error.replace('from the Coin menu', `with /${CHART_COMMAND} BTC`) : error
+  // Another broker's answer: its name is in the words already (hooks/brokers.ts).
+  const by = /^(Kraken|Coinbase|Binance|Bybit)\b/.exec(error)?.[1]
+  if (by !== undefined) {
+    if (/too many requests/.test(error)) return `${by} is busy. ${again}`
+    if (/refuses requests/.test(error)) return `${by} refuses requests from here, so there is no chart. Waiting does not help: pick Hyperliquid or another broker.`
+    if (/in another form|cannot read$/.test(error)) return `${by} changed how it sends candles, so the chart cannot be drawn. Not your side: the Lab needs an update. ${again}`
+    return `${by} did not answer. ${again}`
+  }
   if (/\banswered 429\b/.test(error)) return `Hyperliquid is busy. ${again}`
   const code = /\banswered (\d{3})\b/.exec(error)?.[1]
   if (code === '403' || code === '451') return 'Hyperliquid refuses requests from here, so there is no chart. Waiting does not help.'
@@ -7334,7 +7729,6 @@ export function chartTrouble(error: string, period: number, isTerminal: boolean)
   if (/^Hyperliquid sent a broken answer$/.test(error)) return `Hyperliquid did not answer properly. ${again}`
   if (/the desk cannot read$/.test(error)) return `Hyperliquid changed how it sends candles, so the chart cannot be drawn. Not your side: the Lab needs an update. ${again}`
   if (code !== undefined) return `Hyperliquid did not answer (error ${code}). ${again}`
-  if (/^Hyperliquid sent no candles/.test(error)) return isTerminal ? error.replace('from the Coin menu', `with /${CHART_COMMAND} BTC`) : error
   return `Could not reach Hyperliquid (${error}). Check the internet connection. ${again}`
 }
 
@@ -7363,6 +7757,8 @@ const tv: {
   okAt: number | null
   firstAt: number | null
   missed: number
+  /** No answer for FEED_DUE_MS: the desk says the alerts are not read. */
+  isDue: boolean
   /** When /lab-tv on was asked, until the feed's first answer: the alerts from before it came with the link and are kept without a word. */
   quietTo: number
   /** Puts the status line right once the reading stops (tvStop has no `$`). */
@@ -7395,6 +7791,7 @@ const tv: {
   okAt: null,
   firstAt: null,
   missed: 0,
+  isDue: false,
   quietTo: 0,
   onStop: null,
   isJustLoaded: true,
@@ -7417,7 +7814,7 @@ const tv: {
  */
 type FeedFlight = { at: number; isQuiet: boolean; isTick: boolean; done: Promise<{ fresh: TvAlert[]; tell: TvAlert[] } | null> }
 
-/** This many ticks in a row without an answer (the feed's, or a position's), and the desk says it is not reading. */
+/** This many ticks in a row without an answer (a position's, or the feed's over FEED_DUE_MS), and the desk says it is not reading. */
 const READ_MISSES = 3
 /**
  * How long a typed command, and a tool call, wait for the feed before they answer from the alerts kept: both under the
@@ -7508,7 +7905,7 @@ export const LOOK_TOOL = {
     type: 'object',
     properties: {
       idea: { type: 'string', description: 'The idea in their words, e.g. "long SOL here, it bounced off 180"' },
-      coin: { type: 'string', description: 'The Hyperliquid perp; defaults to a coin named in the idea, then the chart coin; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
+      coin: { type: 'string', description: 'Defaults to a coin named in the idea, then the chart coin; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
       side: { type: 'string', enum: ['long', 'short'], description: 'Defaults to long or short named in the idea' },
     },
     required: ['idea'],
@@ -7538,7 +7935,7 @@ const freshLink = () => ({
 })
 const tvLink = freshLink()
 /** Two looks this far apart: what our server says in one bad moment is not taken for a renewed link. */
-const UNKNOWN_AGAIN_MS = 30_000
+const UNKNOWN_AGAIN_MS = 60_000
 
 async function tvSave($: EngineInterface): Promise<void> {
   const link = tv.feed ?? ''
@@ -7580,7 +7977,7 @@ async function tvShared($: EngineInterface): Promise<void> {
 /** A window that reads no link (switched off, reset, renewed) looks once a minute, on this PC only, whether another window has set one. */
 function tvRest($: EngineInterface) {
   tvLink.timer?.cancel()
-  tvLink.timer = $.clock.every(FEED_MS, () => void tvAgain($).catch(() => undefined))
+  tvLink.timer = $.clock.every(REST_MS, () => void tvAgain($).catch(() => undefined))
 }
 async function tvAgain($: EngineInterface): Promise<void> {
   await tvShared($)
@@ -7592,12 +7989,12 @@ function tvStop() {
   tvLink.turn++
   tv.timer?.cancel()
   tv.timer = null
-  const wasDue = tv.missed >= READ_MISSES
-  Object.assign(tv, { flight: null, okAt: null, firstAt: null, missed: 0 })
+  const wasDue = tv.isDue
+  Object.assign(tv, { flight: null, okAt: null, firstAt: null, missed: 0, isDue: false })
   if (wasDue) tv.onStop?.()
 }
 
-/** The minute's read of the feed, (re)started; its misses stay (ensureTimers starts one the engine ended). */
+/** The feed's own read every FEED_MS, (re)started; its misses stay (ensureTimers starts one the engine ended). */
 function tvStart($: EngineInterface) {
   tv.timer?.cancel()
   tv.timer = null
@@ -7619,7 +8016,7 @@ const feedShown = (url: string) => url.replace(/\/tv\/([0-9a-f]{20})[A-Za-z0-9_-
  * runs at a time: a call while it runs waits on it, and one that hangs (FEED_HUNG_MS) is passed over by the next.
  */
 async function tvPoll($: EngineInterface, quiet = false): Promise<number | null> {
-  // The minute's tick, stamped before anything can return (ensureTimers).
+  // The timer's tick, stamped before anything can return (ensureTimers).
   const now = await $.clock.now()
   if (!quiet) beatTick('feed', now)
   if (tv.feed) await tvShared($)
@@ -7647,7 +8044,7 @@ async function tvPoll($: EngineInterface, quiet = false): Promise<number | null>
   return got.fresh.length
 }
 
-/** The feed asked once, for `flight`: its new alerts kept on this PC, and those to tell. Null when it did not answer (a miss of the minute's tick). */
+/** The feed asked once, for `flight`: its new alerts kept on this PC, and those to tell. Null when it did not answer (a miss of the timer's tick). */
 async function feedRead($: EngineInterface, flight: FeedFlight, feed: string): Promise<{ fresh: TvAlert[]; tell: TvAlert[] } | null> {
   // None kept: only what came after the last /lab-tv clear (its time, as another link counts its alerts from 1 again).
   const since = tv.kept.length > 0 ? 0 : Number(await $.store.get('tvSince').catch(() => 0)) || 0
@@ -7697,8 +8094,8 @@ async function feedRead($: EngineInterface, flight: FeedFlight, feed: string): P
   const fresh = got.filter(a => a.at > since && !tv.kept.some(k => k.id === a.id))
   const tell = fresh.filter(a => a.at >= tv.quietTo)
   if (got.length < list.length) oddRows($, list, tv.quietTo > 0)
-  const wasDue = tv.missed >= READ_MISSES
-  Object.assign(tv, { okAt: flight.at, missed: 0, quietTo: 0 })
+  const wasDue = tv.isDue
+  Object.assign(tv, { okAt: flight.at, missed: 0, isDue: false, quietTo: 0 })
   if (fresh.length > 0) {
     tv.kept = keepAlerts(tv.kept, fresh)
     // Only the alerts: the link is written by on and off, so one taken away in another window is not put back.
@@ -7720,11 +8117,13 @@ function oddRows($: EngineInterface, list: readonly unknown[], isQuiet: boolean)
   $.ui.toast(`${n === 1 ? 'A TradingView alert' : `${n} TradingView alerts`} came in a form this desk cannot read. Not your side: the Lab needs an update. Next: ask Claude "show my latest TradingView alerts from DaviddTech+"`, { timeoutMs: 15_000 })
 }
 
-/** A read of the feed that brought no answer: a miss when the minute's tick made it or waited on it (a list typed again and again is none). */
+/** A read of the feed that brought no answer: a miss when the timer's tick made it or waited on it (a list typed again and again is none). */
 async function feedMissed($: EngineInterface, flight: FeedFlight): Promise<void> {
   if (!flight.isTick) return
   tv.missed++
-  if (tv.missed >= READ_MISSES) await showHealthStatus($).catch(() => undefined)
+  const since = tv.okAt ?? tv.firstAt
+  tv.isDue = tv.missed >= READ_MISSES && since !== null && (await $.clock.now()) - since >= FEED_DUE_MS
+  if (tv.isDue) await showHealthStatus($).catch(() => undefined)
 }
 
 /** New alerts said: a toast and a notification each, three at most, one that came a while ago with when it came. */
@@ -7852,7 +8251,7 @@ async function tvOn($: EngineInterface, link: string | null): Promise<string> {
   // Both reads said so: the desk has stopped reading, so the reply says that and never "on".
   if (tv.isGone) return `TradingView alerts: ${link ? `that link no longer works, so nothing is being read. /${TV_COMMAND} on asks DaviddTech+ for the new one.` : 'the link from DaviddTech+ does not answer yet, so nothing is being read. Try again in a minute.'}\nNext: /${TV_COMMAND} on`
   return [
-    `TradingView alerts on: the desk reads them every minute while Claude Code is open, says each one, and pins it on the chart.${n ? ` ${n} alert${n === 1 ? '' : 's'} from the last 30 days came in.` : ''}`,
+    `TradingView alerts on: the desk reads them every 10 seconds while Claude Code is open, says each one, and pins it on the chart.${n ? ` ${n} alert${n === 1 ? '' : 's'} from the last 30 days came in.` : ''}`,
     n === null ? await feedLate($) : '',
     setup,
     n === null || tv.kept.length > 0 ? '' : `Once a few have fired, /${TV_COMMAND} score shows what came after each.`,
@@ -7952,14 +8351,14 @@ function tvScoreNext(name: string): string {
 function tvNextFirst(): string | null {
   if (tv.feed && tv.isGone) return `Next: /${TV_COMMAND} on`
   if (tv.kept.length > 0) return null
-  return tv.feed ? 'Paste the link into a TradingView alert; it shows here within a minute once it fires.\nNext: ask Claude "help me set up a TradingView alert with my link"' : `Next: /${TV_COMMAND} on sets them up.`
+  return tv.feed ? 'Paste the link into a TradingView alert; it shows here within about 10 seconds once it fires.\nNext: ask Claude "help me set up a TradingView alert with my link"' : `Next: /${TV_COMMAND} on sets them up.`
 }
 
 function tvStatus(): string {
   const head = tv.feed
     ? tv.isGone
       ? `TradingView alerts: stopped. The link was renewed, so nothing is being read: /${TV_COMMAND} on picks up the new one.`
-      : `TradingView alerts: on, reading ${feedShown(tv.feed)} every minute.`
+      : `TradingView alerts: on, reading ${feedShown(tv.feed)} every 10 seconds.`
     : `TradingView alerts: off. /${TV_COMMAND} on sets them up through DaviddTech+.`
   const usage = `/${TV_COMMAND} on · /${TV_COMMAND} link <link> · /${TV_COMMAND} score [name] · /${TV_COMMAND} off · /${TV_COMMAND} clear`
   return [head, `${tv.kept.length} kept on this PC.`, tvListText(tv.kept, 8), usage].join('\n')
@@ -8706,7 +9105,7 @@ async function tvHealth($: EngineInterface, now: number): Promise<string[]> {
   const why = pos?.why === 'waited' ? 'the desk held back its own reads' : pos?.why === 'unreadable' || pos?.kind === 'changed' ? "Hyperliquid's answer could not be read" : missWords({ kind: pos?.kind ?? 'down' })
   if (pos) out.push(`Position not read since ${utcWords(pos.okAt, now)}: ${why}.`)
   const since = tv.okAt ?? tv.firstAt
-  if (tv.feed && !tv.isGone && tv.missed >= READ_MISSES && since !== null) out.push(`TradingView alerts not read since ${utcWords(since, now)}: ${inboxWhy()}`)
+  if (tv.feed && !tv.isGone && tv.isDue && since !== null) out.push(`TradingView alerts not read since ${utcWords(since, now)}: ${inboxWhy()}`)
   return out
 }
 
@@ -8728,7 +9127,7 @@ async function positionUnread($: EngineInterface): Promise<(PositionHealth & { k
 }
 
 /**
- * R2's half of ensureTimers: the minute's read of the feed and the position watch, each started again when the engine
+ * R2's half of ensureTimers: the read of the feed and the position watch, each started again when the engine
  * ended it. The first hook after a reload brings the alerts, the link and the address back first, as session.start does.
  */
 async function tvTimers($: EngineInterface, now: number): Promise<void> {
@@ -9465,8 +9864,18 @@ function coinInIdea(names: Market | null, idea: string): { said: string | null; 
 const marketsDown = (m: Market | null): boolean => m !== null && m.xyzAt === undefined
 
 /** The second look's brief: the idea, the rules, the market now, the leaks that apply now. */
-async function secondLook($: EngineInterface, input: { idea?: unknown; coin?: unknown; side?: unknown }): Promise<string> {
+async function secondLook($: EngineInterface, asked: { idea?: unknown; coin?: unknown; side?: unknown }): Promise<string> {
+  let input = asked
   const idea = typeof input.idea === 'string' ? input.idea.trim() : ''
+  // "long SOL on Kraken": the coin of the idea, at the broker it names.
+  const there = /\b(?:on|at)\s+(kraken|coinbase|binance|bybit)\b/i.exec(idea)?.[1]?.toLowerCase()
+  if (there !== undefined && isBrokerId(there) && (await read($, replay)) === 0) {
+    const names = (await marketNow($).catch(() => null)) ?? (await read($, market))
+    const word = typeof input.coin === 'string' && input.coin.trim() !== '' ? input.coin.trim() : (coinInIdea(names, idea).said ?? homeCoin((await read($, chart))?.coin ?? 'BTC'))
+    const got = isBrokerCoin(word) ? { coin: word } : await brokerCoin($, there, word)
+    if ('error' in got) return `Second look: ${got.error}\nNext: ask Claude "the same second look on Hyperliquid"`
+    input = { ...input, coin: got.coin }
+  }
   if (idea === '') return `Second look: say the idea, e.g. /${LOOK_COMMAND} long SOL here, it bounced off 180.`
   // It reads the market now (live price, funding, the last trip), which would give a bar replay away.
   if ((await read($, replay)) > 0) return `Second look reads the market now, so it waits while Practice (Replay) is on. Go back to live, then ask again.\nNext: /${CHART_COMMAND} practice off`
@@ -9507,9 +9916,9 @@ async function secondLook($: EngineInterface, input: { idea?: unknown; coin?: un
   } else if (maybe && maybe !== coin) facts.push(`${nameOf(maybe)} in the idea is a market; this brief is on ${nameOf(coin)}, so ask which they meant (coin ${cmdOf(maybe)} gives a brief on ${nameOf(maybe)}).`)
   const ctx = m?.coins[coin]
   if (ctx && isMarket(coin)) facts.push(`${nameOf(coin)} ${fmtPrice(ctx.price)}, ${fmtPct(changePct(ctx))} in 24h (${kindOf(coin)}, traded round the clock on Hyperliquid).`)
-  else if (ctx) facts.push(`${coin} ${fmtPrice(ctx.price)}, ${fmtPct(changePct(ctx))} in 24h, ${fundingText(ctx.funding)}${side && ctx.funding !== null && ctx.funding !== 0 ? ` (${(side === 'long') === ctx.funding > 0 ? 'paid by' : 'paid to'} a ${side})` : ''}.`)
+  else if (ctx) facts.push(`${nameOf(coin)} ${fmtPrice(ctx.price)}, ${fmtPct(changePct(ctx))} in 24h, ${coinFacts(coin, ctx.funding)}${side && ctx.funding !== null && ctx.funding !== 0 ? ` (${(side === 'long') === ctx.funding > 0 ? 'paid by' : 'paid to'} a ${side})` : ''}.`)
   else if (m && isMarket(coin) && marketsDown(m)) facts.push(`${nameOf(coin)}: the markets read could not be had just now; the rest is from what could be read.`)
-  else facts.push(m ? `${nameOf(coin)}: no Hyperliquid perp by that name.` : `${nameOf(coin)}: Hyperliquid's prices could not be read just now; the rest is from what could be read.`)
+  else facts.push(m && !isBrokerCoin(coin) ? `${nameOf(coin)}: no Hyperliquid perp by that name.` : `${nameOf(coin)}: ${venueOf(coin)}'s prices could not be read just now; the rest is from what could be read.`)
   const h1 = await historyCandles($, coin, '1h')
   const d1 = await historyCandles($, coin, '1d')
   const r1 = h1 ? lastOf(rsiLine(h1.map(c => c.c), 14)) : null
@@ -9561,7 +9970,7 @@ async function secondLook($: EngineInterface, input: { idea?: unknown; coin?: un
       left: text ? allRulesOf(text).length - rules.length : 0,
     }),
     tv.wallet ? '' : `(No wallet set, so their own trades are not in this; /${TRADES_COMMAND} 0x… adds them.)`,
-    DATA_LINE,
+    dataLine(coin),
   ]
     .filter(x => x !== '')
     .join('\n')
@@ -9579,7 +9988,7 @@ export const WORKSHOP_TOOL = {
   name: 'chart_workshop',
   title: 'Build and test their own idea',
   description:
-    'The Workshop: the person\'s own trading idea (theirs, or one from a video, post or book they name) built and tested in one go on a Hyperliquid perp or market (Gold, S&P 500, NVDA), on their PC. Two steps, always in this order. ' +
+    'The Workshop: the person\'s own trading idea (theirs, or one from a video, post or book they name) built and tested in one go on a coin or market (Gold, S&P 500, NVDA), on their PC. Two steps, always in this order. ' +
     '1) action "card": YOU turn the idea into ONE rule in /lab-test words (enter condition, then an exit condition and/or "hold N", "short" for the other side), with a short name, the idea in the person\'s own words, where it came from, and what the rule leaves out (the parts with no Lab words). It writes workshop/<name>/idea.md and counts nothing. Show the person the card and wait for their go. ' +
     '2) action "run" with the same name, only after they say go: it tests the rule and up to 39 versions of it (only the rule\'s own numbers and hold moved, so it stays their idea; each version counts as a try on that coin), judged together with every earlier try on that coin and interval, and opens the unseen part only for what beat luck. When the strongest holds there, it checks it on 4 other coins at twice the fee (on a market: 4 other markets, its own kind and the most traded first, each at twice its own fee). Then it finds the past cases and pins them, writes a TradingView marker with "opens" and "closes" alerts (checked by DaviddTech Aid when that connector is added), puts the rule on the bench from today, and writes workshop/<name>/ (card.md, card.svg to post, result.json, marker.pine, and strategy.pine: the same rule as a TradingView strategy that fills where the Lab test fills, for its Strategy Tester; the marker leaves out funding, open interest, dvol and vix parts (none when nothing else is left), and a rule with any of them gets no strategy.pine). A run takes seconds, a first deep read up to a minute. Fees as in a test: one the rule gives ("fee 0.02"), else the person\'s own from /lab-fee, else the coin\'s or market\'s own Hyperliquid fee (deep: Binance\'s). ' +
     'The verdict is worked out in code: report its line word for word and never stretch a near miss; "not passed" is the usual and honest answer, and a useful one. ' +
@@ -9647,12 +10056,19 @@ async function workshopSave($: EngineInterface, name: 'cards' | 'bench' | 'ledge
 // 1.5.7 deskTries: T
 /** The desk's own try count per coin, all intervals together. */
 async function deskTries($: EngineInterface): Promise<Record<string, number>> {
-  const totals = ((await $.store.get('triesTotal').catch(() => undefined)) ?? {}) as Record<string, unknown>
+  const { totals, lists } = await triesKept($)
   const out: Record<string, number> = {}
-  for (const [k, v] of Object.entries(typeof totals === 'object' && totals !== null ? totals : {})) {
-    const coin = k.split(' ')[0] ?? k
-    if (typeof v === 'number') out[coin] = (out[coin] ?? 0) + v
+  // A coin's keys at several brokers are one coin's: under its own name, a rule tried at two of them counted once.
+  const groups = new Map<string, { coin: string; keys: string[] }>()
+  for (const [k, v] of Object.entries(totals)) {
+    if (typeof v !== 'number') continue
+    const coin = homeCoin(k.split(' ')[0] ?? k)
+    const id = `${coin} ${k.slice(k.lastIndexOf(' ') + 1)}`
+    const g = groups.get(id) ?? { coin, keys: [] }
+    g.keys.push(k)
+    groups.set(id, g)
   }
+  for (const g of groups.values()) out[g.coin] = (out[g.coin] ?? 0) + unionTries(totals, lists, g.keys)
   return out
 }
 // (end of deskTries)
@@ -9731,10 +10147,10 @@ export function roomyInterval(interval: string, n: number): string {
  */
 async function workshopYoung($: EngineInterface, coin: string, interval: string, deep: boolean): Promise<{ n: number; venue: string; own?: number } | null> {
   if (!isMarket(coin) && interval !== '1d' && interval !== '1w') return null
-  let venue = deep ? 'Binance' : 'Hyperliquid'
+  let venue = deep ? 'Binance' : venueOf(coin)
   let got = await labHistory($, coin, interval, deep).catch(() => null)
   if (got && 'error' in got && deep && /has no \S+ perp/.test(got.error)) {
-    venue = 'Hyperliquid'
+    venue = venueOf(coin)
     got = await labHistory($, coin, interval, false).catch(() => null)
   }
   if (!got || 'error' in got || got.length >= 300) return null
@@ -9743,6 +10159,15 @@ async function workshopYoung($: EngineInterface, coin: string, interval: string,
     if (own && !('error' in own) && own.length >= 300) return { n: got.length, venue, own: own.length }
   }
   return { n: got.length, venue }
+}
+
+/** The other coins of the Workshop's fairest check: on another broker its own ones, in the same money, those it really has. */
+async function otherCoinsAt($: EngineInterface, coin: string, market: Market | null): Promise<string[]> {
+  const b = brokerParts(coin)
+  if (!b) return otherCoins(coin, c => resolveCoin(market, c) === c)
+  const home = homeCoin(coin)
+  const looked = await Promise.all(OTHER_COINS.map(async c => (c === home ? null : await brokerCoin($, b.id, `${c}/${b.quote}`))))
+  return looked.flatMap(x => (x && 'coin' in x ? [x.coin] : [])).slice(0, OTHER_COUNT)
 }
 
 async function workshopCard($: EngineInterface, input:{ name?: unknown; rule?: unknown; idea?: unknown; source?: unknown; left_out?: unknown; coin?: unknown; interval?: unknown; deep?: unknown }): Promise<string> {
@@ -9768,25 +10193,29 @@ async function workshopCard($: EngineInterface, input:{ name?: unknown; rule?: u
   // A market: no open interest words, said before anything is read (as a test says it).
   const no = isMkt ? marketNo(coin, false, extrasOfSpecs([got.spec]).oi) : null
   if (no) return no.replace('a test on', 'the Workshop on')
+  const spot = spotNo(coin, got.spec.enter.usesFunding || got.spec.exit?.usesFunding === true)
+  if (spot) return spot
   const name = slugOf(typeof input.name === 'string' && input.name.trim() !== '' ? input.name : got.t.enter)
   const versions = workshopVersions(got)
   const market = await marketNow($).catch(() => null)
-  if (!market) return `Hyperliquid is not answering just now, so the idea card waits (it checks the coins first). Try again in a minute.\n${againNext()}`
+  if (!market && !isBrokerCoin(coin)) return `Hyperliquid is not answering just now, so the idea card waits (it checks the coins first). Try again in a minute.\n${againNext()}`
   // A market's fee comes from the markets read, as a test's does: the card waits while that is down (a fee is never guessed).
-  const pick = isMkt ? await feeFor($, coin, askedFee, market) : null
+  const pick = isMkt || isBrokerCoin(coin) ? await feeFor($, coin, askedFee, market ?? undefined) : null
   if (pick && 'error' in pick) return pick.error
   // The fairest check: 4 other coins, or on a market 4 other live markets (its own kind first, the most traded first).
-  const others = isMkt ? await othersWithHistory($, market, coin, interval) : otherCoins(coin, c => resolveCoin(market, c) === c)
-  const young = await workshopYoung($, coin, interval, asked && !isMkt)
-  if (young && young.own === undefined) return `Workshop: ${label} ${interval} has only ${young.n} closed candles on ${young.venue}, too few to test (300 needed), so no card was made.${asked || isMkt ? '' : ' With deep on it reads years of Binance candles.'}\nNext: ask Claude "the same idea on ${roomyInterval(interval, young.n)}"`
+  const others = isMkt ? await othersWithHistory($, market, coin, interval) : await otherCoinsAt($, coin, market)
+  const young = await workshopYoung($, coin, interval, asked && hasYears(coin))
+  if (young && young.own === undefined) return `Workshop: ${label} ${interval} has only ${young.n} closed candles on ${young.venue}, too few to test (300 needed), so no card was made.${asked || !hasYears(coin) ? '' : ' With deep on it reads years of Binance candles.'}\nNext: ask Claude "the same idea on ${roomyInterval(interval, young.n)}"`
   // Younger on Binance than on Hyperliquid: the card runs on Hyperliquid's own candles (and fee), and says so. A market
   // always does: Binance, where years of history come from, has no markets.
-  const deep = asked && !young && !isMkt
+  const deep = asked && !young && hasYears(coin)
   const ownNote = young
-    ? `Binance has only ${young.n} closed ${interval} candles of ${coin}, so this card runs on Hyperliquid's own ${young.own}.`
+    ? `Binance has only ${young.n} closed ${interval} candles of ${homeCoin(coin)}, so this card runs on ${venueOf(coin)}'s own ${young.own}.`
     : isMkt && asked
       ? `Binance, where years of history come from, has no markets, so this card runs on Hyperliquid's own ${label} candles.`
-      : ''
+      : asked && !hasYears(coin)
+        ? noYears(coin)
+        : ''
   const left = typeof input.left_out === 'string' ? input.left_out.trim().slice(0, 300) : ''
   const idea = typeof input.idea === 'string' ? input.idea.trim().slice(0, 600) : ''
   const source = typeof input.source === 'string' ? input.source.trim().slice(0, 200) : ''
@@ -9806,10 +10235,10 @@ async function workshopCard($: EngineInterface, input:{ name?: unknown; rule?: u
   const dropped = all.slice(0, -WORKSHOP_CARDS_MAX).map(([k]) => k).filter(k => !benched.has(k))
   if (!(await workshopSave($, 'cards', keptCards))) return `Workshop: the idea card could not be kept just now, so it cannot run yet. Try again in a moment.\n${againNext()}`
   const folder = `workshop/${name}`
-  const venue = deep ? 'Binance (years of history; Hyperliquid when Binance has no such perp)' : 'Hyperliquid'
+  const venue = deep ? `Binance (years of history; ${venueOf(coin)} when Binance has no such perp)` : venueOf(coin)
   const ideaText = ideaFile({ name, idea, source, rule: plain(got.spec), coin: label, interval, side: got.spec.side, venue, versions: versions.map(plain), left: left ? [left] : [], others: others.map(nameOf), at })
   // A market's file says its fee, and that each other market pays twice its own (twice the rule's when it gives one).
-  const isOwnFee = isMkt && askedFee === null
+  const isOwnFee = (isMkt || isBrokerCoin(coin)) && askedFee === null
   const file = !pick
     ? ideaText
     : ideaText.replace(/^(- Where: .*)$/m, (l: string) => `${l}, fee ${feeWords(pick.pct)} a side (${feeSource(pick, coin)})`).replace(` at ${FEE_TIMES}x the fee.`, isOwnFee ? ` at ${FEE_TIMES}x each one's own fee.` : ` at ${FEE_TIMES}x the fee.`)
@@ -9943,13 +10372,13 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
   const isMkt = isMarket(coin)
   const label = nameOf(coin)
   // A market runs on Hyperliquid's own candles: Binance, where years of history come from, has no markets.
-  let deep = card.deep && !isMkt
+  let deep = card.deep && hasYears(coin)
   let venueNote = ''
   if (deep) {
     const probe = await labHistory($, coin, interval, true)
     if ('error' in probe) {
       deep = false
-      venueNote = /has no \S+ perp/.test(probe.error) ? `Binance has no ${coin} perp, so this ran on Hyperliquid's own candles.` : `Binance could not be read just now, so this ran on Hyperliquid's own candles.`
+      venueNote = /has no \S+ perp/.test(probe.error) ? `Binance has no ${homeCoin(coin)} perp, so this ran on ${venueOf(coin)}'s own candles.` : `Binance could not be read just now, so this ran on ${venueOf(coin)}'s own candles.`
     }
   }
   const ruleRead = workshopSpec(card.rule, deep)
@@ -9959,21 +10388,22 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
   // The fee as a test finds it: one the rule gives, else the member's own from /lab-fee, else Hyperliquid's (a market's by
   // its own rule, read live: the run waits while the markets read is down, before anything is counted). Deep pays Binance's.
   const given = feePct(ruleRead.t.fee) !== null
-  const pick = deep ? null : await feeFor($, coin, feePct(ruleRead.t.fee))
+  const pick = deep && !isBrokerCoin(coin) ? null : await feeFor($, coin, feePct(ruleRead.t.fee))
   if (pick && 'error' in pick) return pick.error
   const got = pick && !given ? { ...ruleRead, spec: { ...ruleRead.spec, fee: Number((pick.pct / 100).toFixed(10)) } } : ruleRead
   const specs = [got.spec, ...workshopVersions(got)].slice(0, WORKSHOP_VERSIONS)
   $.ui.toast(`Workshop: testing ${specs.length} versions of ${name} on ${label} ${interval}${deep ? ' over years of history' : ''}…`)
   // Its tries take the fee paid now only when it is the desk's own found fee (none in the rule, on Hyperliquid).
-  const core = await swarmCore($, specs, coin, interval, deep, new Set(!deep && !given ? specs.map(specKey) : []))
+  const isOwnRun = specs.some(s => readsVolume([s.enter.text, s.exit?.text]))
+  const core = await swarmCore($, specs, coin, interval, deep, new Set(pick && !given ? specs.map(specKey) : []))
   if ('error' in core) {
     // A young coin: say plainly that nothing ran or counted, and the one interval that has the candles.
     const few = /has only (\d+) closed candles/.exec(core.error)
-    if (few) return `Workshop: ${label} ${interval} has only ${few[1]} closed candles on ${deep ? 'Binance' : 'Hyperliquid'}, too few to test (300 needed). Nothing ran and nothing is counted.${venueNote ? ` ${venueNote.replace(/, so this ran on .*$/, '.')}` : ''}${card.deep || isMkt ? '' : ' With deep on it reads years of Binance candles.'}\nNext: ask Claude "the same idea on ${roomyInterval(interval, Number(few[1]))}"`
+    if (few) return `Workshop: ${label} ${interval} has only ${few[1]} closed candles on ${deep ? 'Binance' : venueOf(coin)}, too few to test (300 needed). Nothing ran and nothing is counted.${venueNote ? ` ${venueNote.replace(/, so this ran on .*$/, '.')}` : ''}${card.deep || isMkt ? '' : ' With deep on it reads years of Binance candles.'}\nNext: ask Claude "the same idea on ${roomyInterval(interval, Number(few[1]))}"`
     return core.error.replace(/^Swarm: /, 'Workshop: ')
   }
   const { result, candles, used } = core
-  const venue = deep ? 'Binance' : 'Hyperliquid'
+  const venue = venueHere(coin, interval, deep, candles)
   const u = result.unseenP
   const top = u ? (result.rows.find(r => r.words === u.best) ?? null) : null
   let across: CoinRow[] | null = null
@@ -9982,7 +10412,7 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
     const market = await marketNow($).catch(() => null)
     // On a market: the card's other markets that still trade with a fee read, topped up from the markets read (none while it is down).
     const isPriced = (c: string) => market?.coins[c]?.feeTimes !== undefined
-    const others = isMkt ? await othersWithHistory($, market, coin, interval, (card.others ?? []).filter(isPriced)) : otherCoins(coin, c => resolveCoin(market, c) === c)
+    const others = isMkt ? await othersWithHistory($, market, coin, interval, (card.others ?? []).filter(isPriced)) : await otherCoinsAt($, coin, market)
     const raw = { enter: top.spec.enter.said, ...(top.spec.exit ? { exit: top.spec.exit.said } : {}) }
     // Each other one at 2x its own fee (the member's from /lab-fee, else Hyperliquid's), or 2x the fee the rule gives (or deep's).
     const a = await acrossRows($, { ...top.spec, fee: top.spec.fee * FEE_TIMES }, raw, interval, others, deep, { isAsked: given, times: FEE_TIMES })
@@ -10042,7 +10472,7 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
     marker: mk ? { file: `${folder}/marker.pine`, left: mk.left } : null,
     aid,
     since,
-    tries: { total: book.coins[coin]?.total ?? 0, resets: book.resets },
+    tries: { total: book.coins[homeCoin(coin)]?.total ?? 0, resets: book.resets },
     version: await deskVersion($),
     judging: await judgingLine($),
     folder,
@@ -10068,7 +10498,7 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
   const notes = [venueNote, ...core.notes].filter(x => x !== '')
   if (notes.length > 0) text = text.replace(/^Next: /m, () => `${notes.join('\n')}\nNext: `)
   // The other coins' or markets' fees in the full run: each its own, doubled. On a market every other one is a market.
-  const acrossOwn = !across ? '' : acrossFees.length === 0 ? acrossText(across, interval) : acrossText(across, interval).replace(/Fee \d+\.\d{3}% a side and each coin's real funding\./, () => `Each ${isMkt ? 'market' : 'coin'} at ${FEE_TIMES}x its own fee a side (${acrossFees.map(f => `${f.name} ${feeWords(f.pick.pct)}`).join(', ')}) and its real funding.`)
+  const acrossOwn = !across ? '' : acrossFees.length === 0 ? acrossText(across, interval) : acrossText(across, interval).replace(/Fee \d+\.\d{3}% a side and each coin's real funding\./, () => `Each ${isMkt ? 'market' : 'coin'} at ${FEE_TIMES}x its own fee a side (${acrossFees.map(f => `${f.name} ${feeWords(f.pick.pct)}`).join(', ')})${fundWords(acrossFees.map(f => f.name), 'its')}`)
   const acrossFull = isMkt ? acrossOwn.replace(/\bcoin(s?)\b/g, 'market$1') : acrossOwn
   const md = [`# Workshop: ${name}`, '', ...text.split('\n').map(l => `${l}  `), '', '## The full run', '', '```', full, ...(across ? ['', acrossFull] : []), '```', ''].join('\n')
   // The fee each other one paid a side, as a fraction like `fee`: 2x its own (or 2x the rule's, or deep's).
@@ -10112,7 +10542,9 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
     if (failed) break
   }
   if (failed) text = text.replace(/^Files: .*$/m, `Files: could not be written (${failed}); this card is the whole result.`)
-  return [workshopNext(text, run), sourcesLine(deep, used)].join('\n')
+  // Spot pays no funding, unless the run was on years of a perp's candles.
+  const paid = isSpot(coin) ? text.replace(/ a side(.*?) and funding\./, (_l: string, x: string) => ` a side${x}, no funding (spot).`) : text
+  return [workshopNext(paid, run), runSources(coin, interval, deep, used, isOwnRun)].join('\n')
 }
 
 /**
@@ -10146,6 +10578,7 @@ async function workshopCheck($: EngineInterface): Promise<string> {
   const used = { oi: false, dvol: false, vix: false }
   let anyDeep = false
   let anyHl = false
+  const own: string[] = []
   let anyWaits = false
   const waits = (name: string, why: string) => {
     anyWaits = true
@@ -10157,18 +10590,19 @@ async function workshopCheck($: EngineInterface): Promise<string> {
       lines.push(`· ${row.name}: its rule no longer reads (${got.error}).`)
       continue
     }
-    const history = await labHistory($, row.coin, row.interval, row.deep)
+    const history = await labHistory($, row.coin, row.interval, row.deep, readsVolume([got.spec.enter.text, got.spec.exit?.text]))
     if ('error' in history) {
       lines.push(`· ${row.name}: ${history.error}`)
       continue
     }
     anyDeep ||= row.deep
     anyHl ||= !row.deep
+    if (!row.deep) own.push(row.coin)
     const first = (history[0] as Candle).t
     const funding = await labFunding($, row.coin, Math.max(first, row.since - 86_400_000), row.deep, true)
     // Every trade pays funding, so a rule is scored only on all of it, as a test is.
     if (!funding.isComplete) {
-      waits(row.name, `${row.deep ? 'Binance' : 'Hyperliquid'} was busy and not all its funding could be read`)
+      waits(row.name, `${row.deep ? 'Binance' : venueOf(row.coin)} was busy and not all its funding could be read`)
       continue
     }
     const need = extrasOfSpecs([got.spec])
@@ -10195,7 +10629,7 @@ async function workshopCheck($: EngineInterface): Promise<string> {
     `/${WORKSHOP_COMMAND} forget <name> takes one off.`,
     `Next: ${WORKSHOP_CHECK} again in a ${anyWaits ? 'minute' : 'week'}`,
     // A bench with rules on both venues names both.
-    anyDeep && anyHl ? sourcesLine(true, used).replace('Market data: ', 'Market data: Hyperliquid public API, ') : sourcesLine(anyDeep, used),
+    anyDeep && anyHl ? sourcesLine(true, used, bench.some(r => r.deep && !isSpot(r.coin))).replace('Market data: ', () => `${dataLine(own)}, `) : anyHl ? runSources(own, '1h', false, used) : sourcesLine(anyDeep, used, bench.some(r => r.deep && !isSpot(r.coin))),
   ].join('\n')
 }
 
@@ -10299,10 +10733,10 @@ async function handRoom($: EngineInterface, live: ChartView, width = handMem.wid
 /** The indicators, Claude's lines and Compare over all candles held, kept until one of them or the newest candle changes. */
 async function handStudies($: EngineInterface, view: ChartView, all: readonly Candle[]): Promise<Study[]> {
   const whole = { ...view, candles: all as Candle[] }
-  const cmp = compareFor(await read($, compare), view)
+  const cmp = await compareFor($)
   const last = all.at(-1)
   const layers = ((await read($, layerList)) ?? []).filter(l => l.coin === view.coin).map(l => `${l.name} ${l.at}`)
-  const key = [view.coin, view.interval, all.length, all[0]?.t, last?.t, last?.o, last?.h, last?.l, last?.c, last?.v, ((await read($, studies)) ?? []).join(), layers.join(), cmp?.coin, cmp?.from, cmp?.candles.at(-1)?.c].join('|')
+  const key = [view.coin, view.interval, all.length, all[0]?.t, last?.t, last?.o, last?.h, last?.l, last?.c, last?.v, ((await read($, studies)) ?? []).join(), layers.join(), cmp?.coin, cmp?.from, cmp?.candles[0]?.t, cmp?.candles.at(-1)?.c].join('|')
   if (handMem.studies?.key === key) return handMem.studies.list
   const list = await chartStudies($, whole)
   const line = cmp ? compareStudy(cmp.coin, all, cmp.candles, cmp.from) : null
@@ -10394,18 +10828,23 @@ async function handMove($: EngineInterface, move: Move, bar: BarLast | null): Pr
   const isDaily = /[dwM]$/.test(view.interval)
   const room = barLast?.surface === 'desktop' ? await handRoom($, view) : null
   const h = handOn(await read($, hand), view.coin, view.interval)
-  const set = (more: Partial<HandView>): Promise<unknown> => update($, hand, (was): HandView => ({ ...h, ...more, turn: h.turn + 1, n: was?.n ?? 0 }))
+  const set = async (more: Partial<HandView>): Promise<unknown> => {
+    await update($, hand, (was): HandView => ({ ...h, ...more, turn: h.turn + 1, n: was?.n ?? 0 }))
+    return compareOlder($)
+  }
   if (move.k === 'end') {
     let all = reachAll(view.coin, view.interval, view.candles)
     let word = ''
-    if (move.t < (all[0]?.t ?? 0) && reachNeedsFill(view.coin, view.interval, view.candles)) {
+    const across = room?.across ?? paneCount ?? FRAME_DEFAULT
+    // As far back as a pull goes: the oldest candle at the left edge.
+    const firstOf = (list: readonly Candle[]): Candle => list[Math.max(0, Math.min(list.length, Math.ceil(across - 1e-6)) - 1)] as Candle
+    // A window that ends there may start before the oldest candle held, so the older ones are read for it too.
+    if (move.t < firstOf(all).t && reachNeedsFill(view.coin, view.interval, view.candles)) {
       const got = await fillReach(reachDeps($), view.coin, view.interval, view.candles)
       all = reachAll(view.coin, view.interval, view.candles)
       if (!got.isAll) word = ' The older candles could not be read just now; ask again in a moment.'
     }
-    const across = room?.across ?? paneCount ?? FRAME_DEFAULT
-    // As far back as a pull goes: the oldest candle at the left edge.
-    const first = all[Math.max(0, Math.min(all.length, Math.ceil(across - 1e-6)) - 1)] as Candle
+    const first = firstOf(all)
     const step = INTERVALS[view.interval] ?? 0
     const at = placeFor(all, step, Math.max(move.t, first.t), 0)
     if (at.past === null) {
@@ -10503,6 +10942,7 @@ async function takeSettle($: EngineInterface, view: ChartView, m: Settle): Promi
       handMem.shown = Math.max(handMem.shown, m.n)
       handMem.hasMoved = true
       await update($, hand, (h): HandView => ({ of: id, gap: at.gap, lo: m.lo, hi: m.hi, pitch: isSame ? (h?.pitch ?? 0) : m.pitch, turn: (h?.turn ?? 0) + 1, n: m.n }))
+      await compareOlder($)
     } finally {
       handMem.place = await handPlace($).catch(() => null)
       handMem.isTaking = false
@@ -10567,6 +11007,33 @@ async function pressTimeframe($: EngineInterface, coin: string, interval: string
   await guideDid($, 1)
 }
 
+/** The Coin picker: a coin of another broker is looked up there first, so one it does not have says so and the chart stays. */
+async function pressCoin($: EngineInterface, coin: string, interval: string): Promise<void> {
+  const c = brokerParts(coin)
+  const got = c && !(await read($, market))?.coins[coin] ? await brokerCoin($, c.id, `${c.base}/${c.quote}`) : { coin }
+  if ('error' in got) return void $.ui.toast(got.error)
+  await pressTimeframe($, got.coin, interval)
+}
+
+/** The Broker picker: the same coin at another broker, on the same timeframe. */
+async function pressBroker($: EngineInterface, id: string): Promise<void> {
+  const view = await read($, chart)
+  if (!view || isMarket(view.coin)) return
+  const now = brokerParts(view.coin)
+  const home = homeCoin(view.coin)
+  if (id === 'home') {
+    const m = await marketNow($).catch(() => null)
+    if (m && !m.coins[home]) return void $.ui.toast(`${HOME} has no ${home}.`)
+    return void (await pressTimeframe($, home, view.interval))
+  }
+  if (!isBrokerId(id)) return
+  // The same money when that broker has it (euros stay euros), else its usual one.
+  let got = await brokerCoin($, id, now ? `${home}/${now.quote}` : home)
+  if ('error' in got && got.isGone && now) got = await brokerCoin($, id, home)
+  if ('error' in got) return void $.ui.toast(got.error)
+  await pressTimeframe($, got.coin, view.interval)
+}
+
 /** The most characters a chart picture may have and still keep every hover value (hooks/svg.ts draws less above it). */
 const FULL_SVG = 110_000
 
@@ -10605,6 +11072,7 @@ async function pressZoom($: EngineInterface, dir: 'out' | 'in', z: ZoomSteps, sh
   await update($, framePitch, () => 0)
   await update($, hand, h => (h && h.pitch > 0 ? { ...h, pitch: 0 } : h))
   await update($, deskZoom, () => to)
+  await compareOlder($)
   return true
 }
 
@@ -10880,6 +11348,7 @@ export const register: Register = (on, rawOptions) => {
   Object.assign(program, freshProgram())
   // 1.5.7 register, starts over: R1
   clearDoors()
+  clearBrokers()
   tvLink.timer?.cancel()
   Object.assign(tvLink, freshLink())
   // (end of R1's slot)
@@ -10921,7 +11390,7 @@ export const register: Register = (on, rawOptions) => {
     await $.tool.register(ALERTS_TOOL).catch(() => undefined)
     await $.tool.register(TRADES_TOOL).catch(() => undefined)
     await $.tool.register(WORKSHOP_TOOL).catch(() => undefined)
-    // TradingView alerts and the wallet come back as the person left them; the feed is read again every minute.
+    // TradingView alerts and the wallet come back as the person left them; the feed is read again.
     if (tv.kept.length === 0) {
       const saved = await $.store.get('tvAlerts').catch(() => undefined)
       tv.kept = keepAlerts([], parseFeed({ alerts: Array.isArray(saved) ? saved : [] }))
@@ -11009,14 +11478,18 @@ export const register: Register = (on, rawOptions) => {
     // The chart and chart_read say the whole chart; every other tool that moved or painted it says so in one line.
     const isReport = tool === CHART_TOOL_NAME || tool === READ_TOOL_NAME
     const before = isReport ? null : await chartSnap($)
-    const r = await next(e)
+    // A coin named with its broker ("BTC Kraken") by its full name, before any field is read.
+    const there = await toolCoins($, e as unknown as Record<string, unknown>)
+    if (there && 'error' in there) return { result: `${there.error}\nNext: ask Claude "the same on ${there.next ? BROKERS[there.next.split(' ')[1] as BrokerId].name : 'Hyperliquid'}"` } as Awaited<ReturnType<typeof next>>
+    const run = (there ? { ...e, ...there.fields } : e) as typeof e
+    const r = await askedOf($, JSON.stringify(run), () => next(run))
     const moved = nav.moved
     nav.moved = null
     const res0: unknown = 'result' in r ? r.result : undefined
     if (typeof res0 !== 'string') return r
     const nowLine = isReport ? null : chartNowLine(before, await chartSnap($), await $.clock.now())
     const res = nowLine ? beforeClosing(res0, nowLine) : res0
-    const plainRes = res.includes('xyz:') && !/^Suggested file name: \S+\.py\b/.test(res) ? plainOutsideCode(res) : res
+    const plainRes = hasExact(res) && !/^Suggested file name: \S+\.py\b/.test(res) ? plainOutsideCode(res) : res
     const out = moved !== null && nav.said ? beforeClosing(plainRes, moved === 0 ? `Tour: done; tell the member: ${TOUR_DONE}` : tourAiLine(moved)) : plainRes
     return out === res0 ? r : ({ ...r, result: out } as typeof r)
   })
@@ -11039,9 +11512,10 @@ export const register: Register = (on, rawOptions) => {
     await tipDone($, `/${e.command} ${e.args}`.trim())
     // Every command answers "help" with all its words (hooks/help.ts); /lab's own help is the short list.
     const words = e.command !== MENU_COMMAND && /^\s*help\s*$/i.test(e.args) ? commandHelp(e.command) : null
-    const ran = words && !OWN_HELP.has(e.command) ? { text: words } : await next(e)
+    const there = !words && !isNoBroker(e.command) && namesBroker(e.args) ? await commandCoins($, e.command, e.args) : null
+    const ran = words && !OWN_HELP.has(e.command) ? { text: words } : there && 'error' in there ? { text: `${there.error}\nNext: /${CHART_COMMAND} ${there.next ?? 'BTC'} 1h` } : await askedOf($, there?.text ?? e.args, () => next(there ? { ...e, args: there.text } : e))
     const raw = words && OWN_HELP.has(e.command) && ran.text ? { ...ran, text: `${dropNext(ran.text)}\n\n${words}` } : ran
-    const plainR = raw.text && raw.text.includes('xyz:') ? { ...raw, text: plainOutsideCode(raw.text) } : raw
+    const plainR = raw.text && hasExact(raw.text) ? { ...raw, text: plainOutsideCode(raw.text) } : raw
     const r = plainR
     const moved = nav.moved
     nav.moved = null
@@ -11100,7 +11574,7 @@ export const register: Register = (on, rawOptions) => {
     const asked = typedCoin ?? previous?.coin ?? 'BTC'
     // While the markets read is down the market already open stays open ("/lab-chart 4h", "/lab-chart gold 1d" on Gold),
     // as the chart tool, the pane and the band keep it; a market not open waits.
-    const coin = findMarket(m, asked) ?? (previous && marketAwaited(m, asked) && marketKeyOf(asked) === previous.coin ? previous.coin : null)
+    const coin = (typedCoin === null ? findMarket(m, asked) : await atBrokerOr($, m, asked)) ?? (previous && marketAwaited(m, asked) && marketKeyOf(asked) === previous.coin ? previous.coin : null)
     // Markets are named in the hint only when their read came back: none to offer while it is down.
     const hasMarkets = m !== null && Object.keys(m.coins).some(isMarket)
     if (!coin && marketAwaited(m, asked)) return { text: `${MARKETS_AWAITED}, so ${awaitedNames(asked)} can't be opened. Try again in a minute.\n${againNext(`${CHART_COMMAND} ${cmdOf(marketKeyOf(asked))} ${interval}`)}` }
@@ -11173,6 +11647,8 @@ export const register: Register = (on, rawOptions) => {
       // Only a pane that opened is called open; otherwise the reply says why, as /lab-chart does.
       opened = /^The chart pane could not open|draws as soon as/.test(shown) ? `${shown.split('. ')[0]}.` : 'yes'
     }
+    // The tour is about the live chart: a chart looked back on is at now again.
+    if (isTour) await nowFor($)
     const now = await read($, chart)
     const coinNow = now?.coin ?? want.coin
     const tfNow = now?.interval ?? want.tf
@@ -11635,8 +12111,10 @@ export const register: Register = (on, rawOptions) => {
       return next
     })
     const full = gone > 0 ? ` ${view.coin} keeps ${MAX_MARKS} marks, so the oldest came off.` : ''
-    if (m.kind === 'plan')
+    if (m.kind === 'plan') {
+      await nowFor($)
       return { text: `${planWords(m, nameOf(view.coin), seen.candles)}${full}\nThe desk can tell you when price gets to your stop, while Claude Code is open.\nNext: /${ALERT_COMMAND} ${String(Number((m.stop ?? m.price).toPrecision(10)))}` }
+    }
     return { text: `Drew ${markText(m, view.candles.at(-1)?.t)} on ${view.coin}.${full} /${MARK_COMMAND} lists them, /${MARK_COMMAND} clear removes them.` }
   })
 
@@ -11709,7 +12187,7 @@ export const register: Register = (on, rawOptions) => {
     }
     if (typeof input.coin === 'string') {
       const m = await marketNow($).catch(() => null)
-      const found = findMarket(m, input.coin)
+      const found = await atBrokerOr($, m, input.coin)
       // SPX given: a crypto coin here, not the index (said once, as typed /lab-chart says it).
       const spx = spxNote(m, input.coin, found, 'sp500')
       if (spx) notes.push(spx)
@@ -11788,6 +12266,8 @@ export const register: Register = (on, rawOptions) => {
         })
         if (gone > 0) notes.push(`${coin} keeps ${MAX_MARKS} marks, so the oldest ${gone === 1 ? 'one' : gone} came off.`)
         for (const p of good) if (p.kind === 'plan') notes.push(planWords(p, nameOf(coin), shown?.candles ?? []))
+        // A plan from now is drawn right of the live candles: a chart looked back on would not show it.
+        if (typeof input.view !== 'string' && good.some(p => p.kind === 'plan' && p.t === shown?.candles.at(-1)?.t)) notes.push(await nowFor($, coin))
       }
       // The reason for each skipped mark, not one fixed line.
       const why = (o: Record<string, unknown>) =>
@@ -11878,7 +12358,7 @@ export const register: Register = (on, rawOptions) => {
         // The coin first: one Hyperliquid does not list ("ETH-PERP") is said, never swapped for the chart's.
         const given = typeof o.coin === 'string' && o.coin.trim() !== '' ? o.coin.trim() : null
         // The chart's own market named while the markets read is down is that market, as an alert with no name is.
-        const c = given === null || (marketAwaited(m, given) && marketKeyOf(given) === coin) ? coin : (findMarket(m, given) ?? (m ? null : given))
+        const c = given === null || (marketAwaited(m, given) && marketKeyOf(given) === coin) ? coin : ((await atBrokerOr($, m, given)) ?? (m ? null : given))
         if (c === null) {
           notes.push(marketAwaited(m, given ?? '') ? `${MARKETS_AWAITED}, so the ${awaitedNames(given ?? '')} alert was not set.` : `No Hyperliquid perp named ${given}; nothing set. E.g. coin "BTC", "ETH" or "SOL".`)
           continue
@@ -11939,7 +12419,7 @@ export const register: Register = (on, rawOptions) => {
     // 1.5.7 chart_read, early (read-only: it writes nothing): B
     // (end of B's slot)
     if (typeof input.learn === 'string') return { result: await learnText($, input.learn) }
-    if (input.watchlist === true) return { result: `${await watchCheck($)}\n${DATA_LINE}` }
+    if (input.watchlist === true) return { result: `${await watchCheck($)}\n${dataLine((await read($, watch)) ?? DEFAULT_WATCH)}` }
     if (typeof input.scan === 'string') return { result: await runScan($, input.scan) }
     if (input.export === 'pine' || input.export === 'python') {
       const code = await exportText($, input.export)
@@ -12022,7 +12502,7 @@ export const register: Register = (on, rawOptions) => {
               <Text>stale {ageText(age ?? 0)}</Text>
             </Box>
           ) : (
-            <Text dimColor>{isMarket(view.coin) ? 'round the clock on Hyperliquid' : fundingText(ctx?.funding ?? null)}</Text>
+            <Text dimColor>{isMarket(view.coin) ? 'round the clock on Hyperliquid' : coinFacts(view.coin, ctx?.funding ?? null)}</Text>
           )}
         </Box>
       )
@@ -12036,12 +12516,12 @@ export const register: Register = (on, rawOptions) => {
     // The header's dim tail (funding, OI, volume) takes whole pieces only, as many as fit: no cut-off "…".
     const headCols = Math.max(1, Math.floor(e.props.bodyColumns))
     // A market says its plain name (Gold, S&P 500) with no -PERP, and no funding (a market's swings to noise).
-    const headName = isMarket(view.coin) ? nameOf(view.coin) : `${view.coin}-PERP`
+    const headName = isMarket(view.coin) || isBrokerCoin(view.coin) ? nameOf(view.coin) : `${view.coin}-PERP`
     const headTail = (() => {
       if (!ctx) return ''
       const lead = `${headName} ${fmtPrice(headPrice ?? ctx.price)}  24h ${fmtPct(headChange)}`.length
       let out = ''
-      for (const piece of [...(isMarket(view.coin) ? [] : [fundingText(ctx.funding)]), `OI ${fmtUsd(ctx.openInterest === null ? null : ctx.openInterest * ctx.price)}`, `vol ${fmtUsd(ctx.dayVolume)}`]) {
+      for (const piece of [...(isMarket(view.coin) || isBrokerCoin(view.coin) ? [] : [fundingText(ctx.funding)]), `OI ${fmtUsd(ctx.openInterest === null ? null : ctx.openInterest * ctx.price)}`, `vol ${fmtUsd(ctx.dayVolume)}`]) {
         if (lead + out.length + 2 + piece.length > headCols) break
         out += `  ${piece}`
       }
@@ -12073,7 +12553,7 @@ export const register: Register = (on, rawOptions) => {
     const progMarks = posLook && progDraw.open && prog ? [...progDraw.marks, ...openLevels(prog.state)] : progDraw.marks
     const openLook = posLook ?? progDraw.open
     const ids = (await read($, studies)) ?? []
-    const input = { candles: view.candles, cursor: back, fan, palette: PALETTES[desk.options.palette], compare: compareFor(await read($, compare), view), ghost: fan || heldBack > 0 ? null : layerGhost((await read($, layerList)) ?? [], view.coin, view.candles) }
+    const input = { candles: view.candles, cursor: back, fan, palette: PALETTES[desk.options.palette], compare: await compareFor($, seen), ghost: fan || heldBack > 0 ? null : layerGhost((await read($, layerList)) ?? [], view.coin, view.candles) }
     const fanLabel = fanLabelOf(fan)
     // The range's words under the chart: one row, two with the legend in a wide pane; the rows counted are the rows drawn.
     const lastPrice = nowCandles[nowCandles.length - 1]?.c ?? ctx?.price ?? 0
@@ -12130,9 +12610,9 @@ export const register: Register = (on, rawOptions) => {
     // chart says why), never "loading" under an error.
     const footWait = view.error ? 'no candles yet' : 'loading'
     const termFoot = fitLine(cols, [
-      `READ-ONLY${footRange} · ${dataAt === null ? footWait : `as of ${fmtClock(dataAt)} UTC`} · ${DATA_LINE}`,
-      `READ-ONLY${footRange} · ${dataAt === null ? footWait : `as of ${fmtClock(dataAt)} UTC`} · Hyperliquid`,
-      `READ-ONLY · ${dataAt === null ? footWait : `${fmtClock(dataAt)} UTC`} · Hyperliquid`,
+      `READ-ONLY${footRange} · ${dataAt === null ? footWait : `as of ${fmtClock(dataAt)} UTC`} · ${dataLine(view.coin, view.interval)}`,
+      `READ-ONLY${footRange} · ${dataAt === null ? footWait : `as of ${fmtClock(dataAt)} UTC`} · ${venueOf(view.coin)}`,
+      `READ-ONLY · ${dataAt === null ? footWait : `${fmtClock(dataAt)} UTC`} · ${venueOf(view.coin)}`,
     ])
     const isWalletBeside = isWalletless && termFoot.length + 3 + WALLET_LINE.length <= cols
     const walletRows = isWalletless && !isWalletBeside ? 1 : 0
@@ -12189,7 +12669,7 @@ export const register: Register = (on, rawOptions) => {
     let axis = null
     if (view.candles.length === 0) {
       // The chart's own rows (its time axis too) while the candles load, so the pane does not jump when they come.
-      const isEmptyCoin = !!view.error && /^Hyperliquid sent no candles/.test(view.error)
+      const isEmptyCoin = !!view.error && /^\w+ sent no candles/.test(view.error)
       picture = (
         <Box key="chart-wait" flexDirection="column" rowGap={1} alignItems="flex-start" {...(size ? { height: size.rows + 1 } : {})}>
           <Text dimColor wrap="wrap">
@@ -12439,17 +12919,28 @@ export const register: Register = (on, rawOptions) => {
       const fund = fan ? fundOf(view.coin) : null
       const fundWords = fund ? ` The DaviddTech+ range is read from ${fund.symbol}, ${fund.what}.` : ''
       // Before the first candles come the foot says so: "no prices yet", or "no candles yet" once the header has a price.
-      const footLine = `READ-ONLY. ${dataAt === null ? (headPrice !== null && ctx ? 'Prices from Hyperliquid; no candles yet.' : 'No prices yet from Hyperliquid.') : `Prices from Hyperliquid, updated ${fmtClock(dataAt).slice(0, 5)} UTC.`}${onMarket ? ` ${coinName} trades round the clock here, also when its home market is closed.` : ''}${fundWords}${waitingWords}`
+      const footLine = `READ-ONLY. ${dataAt === null ? (headPrice !== null && ctx ? `Prices from ${venueOf(view.coin)}; no candles yet.` : `No prices yet from ${venueOf(view.coin)}.`) : `Prices from ${venueOf(view.coin)}, updated ${fmtClock(dataAt).slice(0, 5)} UTC.`}${onMarket ? ` ${coinName} trades round the clock here, also when its home market is closed.` : ''}${fundWords}${waitingWords}`
       const setupWords = isNarrow ? 'DaviddTech+ forecast range:' : 'Add the DaviddTech+ forecast range to this chart:'
       const setupLink = isNarrow ? 'Set it up (2 min)' : 'Set it up (2 minutes)'
       // The three pickers. A narrow pane names them in fewer words ("Time 1h", "Show"), so they share a row from 400 px.
+      // The chart's broker, and a coin's name in the Coin picker: beside the Broker picker its pair alone ("BTC/USD").
+      const theirs = brokerParts(view.coin)
+      const coinAt = (c: string): string => {
+        const p = brokerParts(c)
+        return p && p.id === theirs?.id ? `${p.base}/${p.quote}` : nameOf(c)
+      }
+      const coinShown = coinAt(view.coin)
       const ivs = [...new Set<string>([...DESK_INTERVALS, view.interval])]
       const ivName = isNarrow ? 'Time' : 'Timeframe'
       const ivLabel = (iv: string) => (isNarrow ? iv : (IV_WORDS[iv] ?? iv))
       const showName = showPickerLabel(width)
       const showLabel = showOptions.find(o => o.value === setNow)?.label ?? ''
       // From 900 px the timeframes are buttons, one press each, where the row has room for them; else the picker.
-      const { px: ivButtonsPx, isButtons: hasIvButtons } = timeframeRow(width, pickPx('Coin', coinName), pickPx(showName, showLabel), ivs)
+      const { px: ivButtonsPx, isButtons: hasIvButtons } = timeframeRow(width, pickPx('Coin', coinShown), pickPx(showName, showLabel), ivs)
+      const pickerRows = (withBroker: boolean) =>
+        wrapRows([pickPx('Coin', coinShown), ...(withBroker ? [pickPx('Broker', venueOf(view.coin))] : []), hasIvButtons ? ivButtonsPx : pickPx(ivName, ivLabel(view.interval)), pickPx(showName, showLabel)], width ?? 0, 16)
+      // The Broker picker stands beside the coin where it takes no row of its own from the chart; on another broker always, as the way back.
+      const hasBroker = !onMarket && (theirs !== null || width === undefined || pickerRows(true) === pickerRows(false))
       // The chart takes what the pane has left: the px of everything around it, counting the rows that wrap.
       let priceH: number | undefined
       let lowerH: number | undefined
@@ -12464,7 +12955,7 @@ export const register: Register = (on, rawOptions) => {
       const offNow = isDrag ? offSide(held.slice(Math.max(0, held.length - ago - nView), held.length - ago), handAt.lo, handAt.hi) : null
       const rowText = isDrag ? fitLine(rowRoom, rowForms(ago > 0 && viewTo ? viewTo.t : null, isDaily, capAt, handMem.hint ?? 0, isOlderFailed, offNow)) : ''
       if (width !== undefined) {
-        const pickRows = wrapRows([pickPx('Coin', coinName), hasIvButtons ? ivButtonsPx : pickPx(ivName, ivLabel(view.interval)), pickPx(showName, showLabel)], width, 16)
+        const pickRows = pickerRows(hasBroker)
         const buttons: [string, boolean][] =
           replayAt > 0
             ? [['Higher ▲', false], ['Lower ▼', false], ['Next candle', false], ['Quiz me', false], ['Back to live', false]]
@@ -12547,7 +13038,7 @@ export const register: Register = (on, rawOptions) => {
           />
         </Box>
       )
-      const canRetry = source === null && !!view.error && !/^Hyperliquid sent no candles/.test(view.error)
+      const canRetry = source === null && !!view.error && !/^\w+ sent no candles/.test(view.error)
       const chartPic =
         source === null ? (
           <Box key="chart-wait" flexDirection="column">
@@ -12563,7 +13054,7 @@ export const register: Register = (on, rawOptions) => {
           isDrag ? (
           // Moved by hand: the picture alone, no frame of its own that loads anew, and the module over it.
           <Box key="chart-pic" flexDirection="column">
-            <Svg key="chart-still" source={source} alt={deskAlt(view.coin, view.interval, held.slice(0, held.length - ago), fan !== null && ago === 0, list)} {...frame} />
+            <Svg key="chart-still" source={source} alt={deskAlt(view.coin, view.interval, held.slice(0, held.length - ago), fan !== null && ago === 0, list, ago === 0 && replayAt === 0 ? headChange : null)} {...frame} />
             {handle}
           </Box>
           ) : (
@@ -12572,7 +13063,7 @@ export const register: Register = (on, rawOptions) => {
                 320 ms, measured). A still copy of the same picture lies under it, so the chart never blinks. */}
             {isDesktop && <Svg key="chart-still" source={source} alt="The same chart, still" {...frame} />}
             <Box key="chart-live" flexDirection="column" {...(isDesktop ? { position: 'absolute' as const, top: 0, left: 0, width: '100%' } : {})}>
-              <Svg source={source} alt={deskAlt(view.coin, view.interval, held.slice(0, held.length - ago), fan !== null && ago === 0, list)} {...frame} isInteractive />
+              <Svg source={source} alt={deskAlt(view.coin, view.interval, held.slice(0, held.length - ago), fan !== null && ago === 0, list, ago === 0 && replayAt === 0 ? headChange : null)} {...frame} isInteractive />
             </Box>
             {handle}
           </Box>
@@ -12581,14 +13072,17 @@ export const register: Register = (on, rawOptions) => {
       // The Coin menu is a small market board: every other coin with its price and 24h move (the chart's own is in the header).
       // Markets (S&P 500, Gold, NVDA…) follow the coins, the ones Hyperliquid has live.
       const board = await read($, market)
-      const coins = [...new Set([view.coin, ...((await read($, watch)) ?? []), ...COIN_CHOICES, ...MARKET_CHOICES.filter(c => board?.coins[c])])]
+      // On another broker the usual coins are that broker's, in the chart's money (one it does not have says so when picked).
+      const usual = theirs ? COIN_CHOICES.map(c => `${theirs.id}:${c}/${theirs.quote}`) : COIN_CHOICES
+      const coins = [...new Set([view.coin, ...((await read($, watch)) ?? []), ...usual, ...MARKET_CHOICES.filter(c => board?.coins[c])])]
+      const venues = [{ value: 'home', label: HOME }, ...BROKER_IDS.map(id => ({ value: id as string, label: BROKERS[id].name }))]
       const coinLabel = (c: string): string => {
         const x = c === view.coin ? undefined : board?.coins[c]
-        if (!x) return nameOf(c)
+        if (!x) return coinAt(c)
         const ch = changePct(x)
         // Two no-break spaces between the parts: the app folds plain double spaces into one.
         const gap = '\u00a0\u00a0'
-        return `${nameOf(c)}${gap}${fmtPrice(x.price)}${ch === null ? '' : `${gap}${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)}%`}`
+        return `${coinAt(c)}${gap}${fmtPrice(x.price)}${ch === null ? '' : `${gap}${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toFixed(1)}%`}`
       }
       const likeAsk = `When did ${chartWords} last look like it does now, and what came after? Use the Lab desk's history and tell me in plain words.`
       // The Lab's honest test, one press away: Claude offers simple ideas, the person picks, the test says what held.
@@ -12658,7 +13152,8 @@ export const register: Register = (on, rawOptions) => {
             </Text>
           )}
           <Box key="pickers" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
-            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c, label: coinLabel(c) }))} value={view.coin} onSelect={v => void pressTimeframe($, v, view.interval)} />
+            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c, label: coinLabel(c) }))} value={view.coin} onSelect={v => void pressCoin($, v, view.interval)} />
+            {hasBroker && <Select key="broker" label="Broker" options={venues} value={theirs?.id ?? 'home'} onSelect={v => void pressBroker($, v)} />}
             {hasIvButtons ? (
               <Box key="timeframes" flexDirection="row" columnGap={1}>
                 {ivs.map(iv => (

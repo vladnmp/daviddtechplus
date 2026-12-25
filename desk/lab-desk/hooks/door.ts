@@ -12,6 +12,8 @@ import { candleRows, coinListOf } from './data'
 import type { CoinList } from './data'
 import { isPage, readKind } from './kinds'
 import type { SourceAnswer, SourceName } from './kinds'
+import { brokerParts, isBrokerCoin, venueOf } from './venues'
+import type { BrokerId } from './venues'
 import { isMarket, nameOf } from './markets'
 import { rowsIn } from './shape'
 import { openTroubles, trouble, troublesBack } from './troubles'
@@ -119,6 +121,8 @@ export function noteList(raw: unknown, at: number, isXyz = false): void {
  * two whole lists in a row; null when that is not known (no list yet, a list cut short, missing only once).
  */
 export function coinState(coin: string): 'traded' | 'gone' | null {
+  // Hyperliquid's lists say nothing of another broker's coin.
+  if (isBrokerCoin(coin)) return null
   const [now, before] = lists[isMarket(coin) ? 'xyz' : 'main']
   if (!now) return null
   if (now.gone.has(coin)) return 'gone'
@@ -128,6 +132,7 @@ export function coinState(coin: string): 'traded' | 'gone' | null {
 
 /** When the list that would hold a coin was last read (0: never), and whether it was missing there. */
 export function coinLook(coin: string): { at: number; isMissing: boolean } {
+  if (isBrokerCoin(coin)) return { at: 0, isMissing: false }
   const now = lists[isMarket(coin) ? 'xyz' : 'main'][0]
   return { at: now?.at ?? 0, isMissing: now !== undefined && !now.names.has(coin) }
 }
@@ -230,6 +235,12 @@ export async function infoSilent($: EngineInterface, body: string, err: unknown,
 export async function candlesIn($: EngineInterface, raw: unknown, coin: string, at: number): Promise<Candle[]> {
   const got = candleRows(raw)
   const rows = rowsIn(got)
+  // A broker's answer was read and noted at its own door (brokerNote): nothing here is Hyperliquid's.
+  const broker = brokerParts(coin)
+  if (broker) {
+    if (rows === null) throw new DoorError('changed', `${broker.id}.data`, `${venueOf(coin)} sent candles the desk cannot read`)
+    return rows
+  }
   if (rows === null && coinState(coin) === 'gone') throw new DoorError('gone', 'hyperliquid.candles', `Hyperliquid no longer trades ${nameOf(coin)}`)
   if (rows !== null) noteGood('hyperliquid.candles', coin, at)
   if (rows !== null || !isOneCoin('hyperliquid.candles', coin, 'changed', at)) await trouble($, { source: 'hyperliquid.candles', kind: rows === null ? 'changed' : null, at, ...(got.is === 'unreadable' && got.seen ? { seen: got.seen } : {}) })
@@ -241,6 +252,13 @@ export async function candlesIn($: EngineInterface, raw: unknown, coin: string, 
 export async function pricesIn<T>($: EngineInterface, market: T | null, at: number): Promise<T | null> {
   await trouble($, { source: 'hyperliquid.prices', kind: market === null ? 'changed' : null, at })
   return market
+}
+
+/** Notes how a read of one of the other brokers went (hooks/brokers.ts): null a good answer; `isSilent`: none came at all. */
+export async function brokerNote($: EngineInterface, id: BrokerId, kind: TroubleKind | null, at: number, isSilent = false): Promise<void> {
+  const source: SourceName = `${id}.data`
+  noteTry(source, isSilent ? 'silent' : 'answer', at)
+  await noteDoor($, source, kind, at)
 }
 
 // ---- the history sources and the inbox -----------------------------------------------------------------------------

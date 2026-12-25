@@ -329,7 +329,7 @@ test('TradingView alerts: off, on with none, on with some, a dead link, and a sc
   await run('lab-tv', 'link nope')
   // On with nothing fired yet: the score has nothing to say, so the list is next.
   expect(await run('lab-tv', `link ${HOOK}`)).toMatch(/\nOnce a few have fired, \/lab-tv score shows what came after each\.\nNext: \/lab-tv list$/)
-  expect(await run('lab-tv', '')).toMatch(/\nPaste the link into a TradingView alert; it shows here within a minute once it fires\.\nNext: ask Claude "help me set up a TradingView alert with my link"$/)
+  expect(await run('lab-tv', '')).toMatch(/\nPaste the link into a TradingView alert; it shows here within about 10 seconds once it fires\.\nNext: ask Claude "help me set up a TradingView alert with my link"$/)
   await every()
   // Names with a bracket, a verb or a stop word in them: as much of the name as runs whole, and the score finds it by that.
   list = [...fired('Dip (4h) opens', 1), ...fired('Break sets up', 101, { coin: 'ETH', ticker: 'ETHUSDT' })]

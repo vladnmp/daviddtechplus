@@ -22,7 +22,7 @@ test('buttons at 900 and up: the six timeframes, the chart\'s own lit, one press
     // They sit between the Coin and Show pickers, on the pickers' own row.
     const tree = (await pane.drawn()) as Node
     const row = all(tree, n => n.type === 'Box' && n.props.key === 'pickers')[0] as Node
-    expect((row.children as Node[]).map(k => String(k.props.key))).toEqual(['coin', 'timeframes', 'show'])
+    expect((row.children as Node[]).map(k => String(k.props.key))).toEqual(['coin', 'broker', 'timeframes', 'show'])
     expect(rowsOf(tree, 'pickers', pxOf(colsOf(px)))).toBe(1)
     await pane.unmount()
   }

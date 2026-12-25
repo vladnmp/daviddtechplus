@@ -1,4 +1,4 @@
-// /lab-tv and /lab-trades on the engine: the link from DaviddTech+, the feed read every minute, the scorecard, and a
+// /lab-tv and /lab-trades on the engine: the link from DaviddTech+, the feed read every 10 seconds, the scorecard, and a
 // wallet read straight from Hyperliquid (the address never goes to DaviddTech).
 
 import { expect, mock, test } from 'claude-code/testing'
@@ -76,7 +76,7 @@ test('/lab-tv on asks DaviddTech+ for the link, shows how to paste it, and reads
   quiet(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const text = (await $.command.run(typed('lab-tv', 'on'))).text ?? ''
-  expect(text).toMatch(/^TradingView alerts on: the desk reads them every minute/)
+  expect(text).toMatch(/^TradingView alerts on: the desk reads them every 10 seconds/)
   expect(text).toMatch(/12 alerts from the last 30 days came in\./)
   expect(text).toContain(HOOK)
   expect(text).toMatch(/2-step sign-in/)
@@ -86,7 +86,7 @@ test('/lab-tv on asks DaviddTech+ for the link, shows how to paste it, and reads
   expect((store.get('tvAlerts') as unknown[]).length).toBe(12)
   // The status hides the private part of the link.
   const status = (await $.command.run(typed('lab-tv', ''))).text ?? ''
-  expect(status).toMatch(/^TradingView alerts: on, reading https:\/\/vlad-64070--daviddtech-plus-tv\.modal\.run\/tv\/0123456789abcdef0123…\/recent every minute\./)
+  expect(status).toMatch(/^TradingView alerts: on, reading https:\/\/vlad-64070--daviddtech-plus-tv\.modal\.run\/tv\/0123456789abcdef0123…\/recent every 10 seconds\./)
   expect(status).not.toContain(TOKEN)
   expect(status).toMatch(/12 kept on this PC\./)
   expect(status).toMatch(/RSI dip · BTC 1h · long/)

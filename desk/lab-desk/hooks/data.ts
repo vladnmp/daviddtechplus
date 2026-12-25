@@ -2,6 +2,7 @@
 // funding annualisation and the number formats the desk prints. Pure: no `$`.
 
 import type { Candle, CoinCtx, Market } from '../types'
+import { BROKERS, brokerParts, isBrokerCoin } from './venues'
 import { ALIASES, bareWord, feeTimesOf, findMarket, isMarket, marketWords, nameOf, norm, usClosed } from './markets'
 import { readRows } from './shape'
 import type { Answer } from './shape'
@@ -266,8 +267,14 @@ export function statusText(coin: string, ctx: CoinCtx | undefined, dataAt: numbe
   if (!ctx && dataAt !== null && isMarket(coin)) return `${head} · ${freshText(dataAt, checked, periodMs)} · ${name} - · price not read just now`
   if (!ctx || dataAt === null) return `${head} · loading · ${name} -`
   // A market's live funding is noise (it swings to hundreds of %/yr), so it is left out; a US market says when it is shut.
-  const tail = isMarket(coin) ? (usClosed(coin, checked) ? ' · US market closed' : '') : ` · ${fundingText(ctx.funding)}`
+  const tail = isMarket(coin) ? (usClosed(coin, checked) ? ' · US market closed' : '') : ` · ${coinFacts(coin, ctx.funding)}`
   return `${head} · ${freshText(dataAt, checked, periodMs)} · ${name} ${fmtPrice(ctx.price)} ${fmtPct(changePct(ctx), 1)}${tail}`
+}
+
+/** A crypto coin's fact beside its price: its funding on Hyperliquid; at another broker what it is there ("spot on Kraken", "perp on Binance"). */
+export function coinFacts(coin: string, funding: number | null): string {
+  const b = brokerParts(coin)
+  return b ? `${BROKERS[b.id].isPerp ? 'perp' : 'spot'} on ${BROKERS[b.id].name}` : fundingText(funding)
 }
 
 /** The words of /lab-watch: coins, upper-cased, de-duplicated, at most six; a market's name of several words stays one ("S&P 500"). */
@@ -275,7 +282,13 @@ export function watchArgs(args: string, max = MAX_WATCH): string[] {
   const seen = new Set<string>()
   for (const w of args.split(',').flatMap(part => marketWords(part))) {
     // "etc." with its dot is et cetera ("btc, eth, sol, etc."); ETC typed without one is the coin.
-    if (/^etc\.$/i.test(w.trim())) continue
+    // "btc, eth and sol" are three coins: the "and" is none.
+    if (/^(?:etc\.|and|&)$/i.test(w.trim())) continue
+    // Another broker's coin stays as its full name ("kraken:BTC/USD").
+    if (isBrokerCoin(w.trim())) {
+      seen.add(w.trim())
+      continue
+    }
     // "$NVDA" and "sol." are NVDA and SOL.
     const c = bareWord(w).toUpperCase()
     if (c !== '' && (/^[A-Z0-9]{1,12}$/.test(c) || /^XYZ:[A-Z0-9]{1,12}$/.test(c) || ALIASES[norm(c)] !== undefined)) seen.add(c)

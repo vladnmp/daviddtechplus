@@ -116,7 +116,7 @@ test('chart_read after the tour: the since and New-in lines before the CSV', { t
   const csvAt = rows.findIndex(l => /^Last 30 candles:$/.test(l))
   expect(rows.slice(csvAt - 2, csvAt)).toEqual([
     'Since yesterday: last test BTC 1h: rsi < 35 hold 24 (2 tries there so far).',
-    'New in 1.5.8: the DaviddTech+ forecast range and your TradingView link work again in the newest Claude app, also with every DaviddTech add-on installed (/lab-chart BTC 1h). More: /lab new',
+    'New in 1.5.9: pick your broker next to the coin: Kraken, Coinbase, Binance and Bybit beside Hyperliquid, each with its own prices, candles and fee (/lab-chart BTC kraken). More: /lab new',
   ])
   expect(rows.at(-1)).toMatch(/^Market data: /)
 })

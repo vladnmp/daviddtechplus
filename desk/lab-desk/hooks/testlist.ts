@@ -4,6 +4,7 @@
 // trade and Next trade read it, and a pick frames a trade from its own row, wherever it is on the candles at hand.
 // The engine's parts (atoms, the toast, the candle read) are passed in; nothing here holds a pane's state.
 
+import { fileWord } from './markets'
 import type { EngineInterface } from 'claude-code'
 
 import type { Candle, Layer, Mark, PastView, PickedTrade, TestListEntry, TradeInfo } from '../types'
@@ -282,7 +283,7 @@ export function parseListCsv(text: string): { interval: string; rows: TestRow[] 
  */
 export function listFile(word: string, interval: string, layer: string, at: number): string {
   const stamp = new Date(at).toISOString().slice(0, 16).replace('T', '_').replace(':', '')
-  return `lab-charts/${word.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${interval}_${layer.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${stamp}_trades.csv`
+  return `lab-charts/${fileWord(word) || 'test'}_${interval}_${layer.toLowerCase().replace(/[^a-z0-9]/g, '') || 'test'}_${stamp}_trades.csv`
 }
 
 /** What a run's two files add to the name they share: its list's end first, then its picture's. */

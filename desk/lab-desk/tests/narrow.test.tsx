@@ -30,7 +30,7 @@ test('three pickers on one row under 480: "Time" and "Show" name them in fewer w
   await tight.unmount()
   const wide = await mountAt($, 'desktop', colsOf(720), 34)
   const names = all((await wide.drawn()) as Node, n => n.type === 'Select').map(n => String(n.props.label))
-  expect(names).toEqual(['Coin', 'Timeframe', 'Show on chart'])
+  expect(names).toEqual(['Coin', 'Broker', 'Timeframe', 'Show on chart'])
   await wide.unmount()
 })
 

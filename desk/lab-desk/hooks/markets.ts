@@ -2,6 +2,7 @@
 // the clock as perps named `xyz:TICKER` (case-sensitive). Stored state keeps the exact name; everything a person
 // reads says the plain name (Gold, S&P 500, NVDA). Pure helpers: no reads, no clock.
 import type { Market } from '../types'
+import { brokerName } from './venues'
 
 export const XYZ = 'xyz:'
 
@@ -82,7 +83,7 @@ const ticker = (coin: string): string => (isMarket(coin) ? coin.slice(XYZ.length
 
 /** What a person reads for a coin: the plain market name, else the bare ticker; crypto unchanged. */
 export function nameOf(coin: string): string {
-  if (!isMarket(coin)) return coin
+  if (!isMarket(coin)) return brokerName(coin) ?? coin
   const t = ticker(coin)
   return NAMES[t]?.[0] ?? t
 }
@@ -138,7 +139,9 @@ export function fundOf(coin: string): { symbol: string; what: string } | null {
 }
 
 /** A typed name without a leading $ or closing punctuation: "$NVDA" -> "NVDA", "sol." -> "sol", "btc," -> "btc". */
-export const bareWord = (typed: string): string => typed.trim().replace(/^[$](?=[A-Za-z])/, '').replace(/[.,;:!?]+$/, '')
+/** A coin's part of a file name: "btc", "nvda", "kraken_btcusd". */
+export const fileWord = (coin: string): string => coin.toLowerCase().replace(/^(kraken|coinbase|binance|bybit):/, '$1_').replace(/[^a-z0-9_]/g, '')
+export const bareWord = (typed: string): string => typed.trim().replace(/^hyperliquid:/i, '').replace(/^[$](?=[A-Za-z])/, '').replace(/[.,;:!?]+$/, '')
 
 /**
  * Everyday words that are also a ticker on the markets list (NOW, COIN, BE, NET, COST...). Typed in lower case next to
@@ -198,8 +201,22 @@ export function marketWords(text: string): string[] {
  * starts with a letter and the name stands on its own, so a host and port ("api.hyperliquid.xyz:443") stays.
  */
 export function plain(text: string): string {
-  return text.replace(/(?<![\w.])xyz:([A-Z][A-Z0-9]{0,11})\b/g, (_, t: string) => nameOf(XYZ + t))
+  // "BTC/USD Kraken 1h on Kraken" says it twice: the broker once.
+  const said = text.replace(/\bhyperliquid:(?=[A-Za-z])/g, '').replace(/(?<![\w.])xyz:([A-Z][A-Z0-9]{0,11})\b/g, (_, t: string) => nameOf(XYZ + t))
+  if (!/\b(?:kraken|coinbase|binance|bybit):[A-Z0-9.]+\//.test(said)) return said
+  // A broker's coin reads "BTC/USD Kraken"; in a command to type ("/lab-chart kraken:BTC/USD 1h") its exact name stays, one word.
+  return said
+    .split('\n')
+    .map(line => {
+      const at = line.search(/\/(?:lab|pv)\b/)
+      const words = (s: string) => s.replace(/\b(?:kraken|coinbase|binance|bybit):[A-Z0-9.]{1,20}\/[A-Z]{3,4}\b/g, c => nameOf(c))
+      return at < 0 ? words(line) : words(line.slice(0, at)) + line.slice(at)
+    })
+    .join('\n')
 }
+
+/** Whether a text still holds an exact name (xyz:GOLD, kraken:BTC/USD) for plain to say in words. */
+export const hasExact = (text: string): boolean => text.includes('xyz:') || /\b(?:kraken|coinbase|binance|bybit):[A-Z0-9.]+\//.test(text)
 
 /** The belt outside code: a fenced block (the Python export's COIN, which must stay exact) is left as written. */
 export function plainOutsideCode(text: string): string {

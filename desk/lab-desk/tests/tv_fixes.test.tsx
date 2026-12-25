@@ -120,7 +120,7 @@ test('a link the server does not know: the reply says nothing is being read, and
   const typedSays = await tv($, `link ${HOOK}`)
   const toolSays = await alertsTool($, { action: 'on', link: HOOK })
   for (const t of [typedSays, toolSays]) {
-    expect(t).not.toMatch(/alerts on|every minute/)
+    expect(t).not.toMatch(/alerts on|every 10 seconds/)
     expect(t).toMatch(/^TradingView alerts: that link no longer works, so nothing is being read\. \/lab-tv on asks DaviddTech\+ for the new one\.\nNext: \/lab-tv on$/)
     expect(t).not.toMatch(banned)
   }
@@ -129,10 +129,10 @@ test('a link the server does not know: the reply says nothing is being read, and
   expect(w.fetches.filter(f => f.includes('/tv/'))).toHaveLength(reads)
   const status = await tv($, '')
   expect(status).toMatch(/^TradingView alerts: stopped\. The link was renewed, so nothing is being read: \/lab-tv on picks up the new one\.\n/)
-  expect(status).not.toMatch(/every minute/)
+  expect(status).not.toMatch(/every 10 seconds/)
   // A link that works is on again, in the same words as ever.
   isGone = false
-  expect(await tv($, `link ${HOOK}`)).toMatch(/^TradingView alerts on: the desk reads them every minute/)
+  expect(await tv($, `link ${HOOK}`)).toMatch(/^TradingView alerts on: the desk reads them every 10 seconds/)
   expect(await tv($, '')).toMatch(/^TradingView alerts: on, reading https:/)
 })
 

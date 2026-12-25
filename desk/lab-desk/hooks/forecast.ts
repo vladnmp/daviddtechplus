@@ -4,6 +4,7 @@
 
 import type { Fan, FanPoint } from '../types'
 import { fundOf, isMarket, marketSymbol, nameOf } from './markets'
+import { dollarBase, isBrokerCoin } from './venues'
 
 export const CONNECTOR_URL = 'https://vlad-64070--daviddtech-plus.modal.run/mcp'
 export const SOURCE_LINE = 'Source: DaviddTech+ (skool.com/daviddtech/about)'
@@ -62,6 +63,7 @@ export function serverCandidates(tools: readonly { name: string }[]): string[] {
  */
 export function symbolFor(coin: string): string | null {
   if (isMarket(coin)) return marketSymbol(coin)
+  if (isBrokerCoin(coin)) return dollarBase(coin) === null ? null : `${dollarBase(coin)}/USD`
   const base = /^k[A-Z]/.test(coin) ? coin.slice(1) : coin
   return `${base.toUpperCase()}/USD`
 }

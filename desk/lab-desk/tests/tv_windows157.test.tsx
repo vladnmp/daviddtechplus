@@ -16,7 +16,7 @@ const ok = (alerts: unknown[] = []) => ({ status: 200, body: { ok: true, alerts 
 
 test('switched off in the other window before this one has read once: it never reads', LONG, async ($, on) => {
   const r = await started($, on, { feed: () => ok() }, { tvFeed: FEED, tvAlerts: [tvAlert('1', NOW - H, 'OLD')] })
-  await r.clock.advance(10_000)
+  await r.clock.advance(9_000)
   r.store.set('tvFeed', '')
   await r.beats(8)
   expect(r.w.tally.feed ?? []).toEqual([])
@@ -25,7 +25,7 @@ test('switched off in the other window before this one has read once: it never r
 
 test('renewed and set again in the other window before this one has read once: it goes over to the new link without a word', LONG, async ($, on) => {
   const r = await started($, on, { feed: url => (url.includes('/tv/9999') ? ok([tvAlert('5', NOW + 5 * 60_000, 'NEW')]) : UNKNOWN_LINK) }, { tvFeed: FEED, tvAlerts: [tvAlert('1', NOW - H, 'OLD')] })
-  await r.clock.advance(10_000)
+  await r.clock.advance(9_000)
   r.store.set('tvFeed', OTHER)
   await r.beats(8)
   await r.clock.advance(2_000)

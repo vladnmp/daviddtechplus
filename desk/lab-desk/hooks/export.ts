@@ -9,7 +9,10 @@ import { LAB_SERIES, PY_FORMULA_HELPERS, parseFormula, printFormula, pythonFormu
 import type { Condition } from './history'
 import { paneOf, specLabel, specsOf, warmup } from './indicators'
 import { fibPrices } from './marks'
-import { cmdOf, nameOf } from './markets'
+import { symbolAt } from './brokers'
+import { cmdOf, fileWord, nameOf } from './markets'
+import { BROKERS, brokerParts } from './venues'
+import type { BrokerId } from './venues'
 import type { Scan } from './scan'
 import { INK_SLOTS, INKS } from './svg'
 
@@ -514,6 +517,60 @@ function pyLines(s: Spec): string[] {
   }
 }
 
+/** What replaces fetch()'s reading of Hyperliquid for another broker's coin: one page of its public candles, as [time ms, open, high, low, close, volume]. */
+const PY_PAGE: Record<BrokerId, { size: number; body: string }> = {
+  // Kraken gives its newest 720, whatever is asked.
+  kraken: { size: 0, body: `    d = get(f"https://api.kraken.com/0/public/OHLC?pair={coin}&interval={step // 60_000}")
+    if d["error"]:
+        raise SystemExit(d["error"][0])
+    rows = next(v for k, v in d["result"].items() if k != "last")
+    return [[x[0] * 1000, x[1], x[2], x[3], x[4], x[6]] for x in rows]` },
+  // Coinbase has no 4h and no 1w: they are made from its 1h and 1d candles.
+  coinbase: { size: 300, body: `    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t / 1000))
+    rows = get(f"https://api.exchange.coinbase.com/products/{coin}/candles?granularity={step // 1000}&start={iso(start)}&end={iso(stop - 1)}")
+    time.sleep(0.15)
+    return [[x[0] * 1000, x[3], x[2], x[1], x[4], x[5]] for x in rows]` },
+  binance: { size: 1500, body: `    rows = get(f"https://fapi.binance.com/fapi/v1/klines?symbol={coin}&interval={interval}&startTime={start}&endTime={stop - 1}&limit=1500")
+    return [x[:6] for x in rows]` },
+  bybit: { size: 1000, body: `    name = {"1d": "D", "1w": "W"}.get(interval, step // 60_000)
+    d = get(f"https://api.bybit.com/v5/market/kline?category=linear&symbol={coin}&interval={name}&start={start}&end={stop - 1}&limit=1000")
+    return [[int(x[0]), *x[1:6]] for x in d["result"]["list"]]` },
+}
+
+/** fetch() for a broker's coin, in place of the one that reads Hyperliquid. */
+function pyFetch(id: BrokerId, interval: string): string {
+  const p = PY_PAGE[id]
+  const from = id === 'coinbase' ? { '4h': '1h', '1w': '1d' }[interval] : undefined
+  const all = p.size === 0
+    ? '    rows = page(coin, interval, 0, end)'
+    : `    step = MS[${from ? `"${from}"` : 'interval'}]
+    start, rows = (end - n * MS[interval]) // step * step, []
+    while start < end:
+        rows += page(coin, ${from ? `"${from}"` : 'interval'}, start, start + ${p.size} * step)
+        start += ${p.size} * step`
+  return `def get(url):
+    r = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    return json.load(urllib.request.urlopen(r, timeout=20))
+
+
+def page(coin, interval, start, stop):
+    """One page of ${BROKERS[id].name}'s public candles: time (ms), open, high, low, close, volume."""
+    step = MS[interval]
+${p.body}
+
+
+def fetch(coin=COIN, interval=INTERVAL, n=CANDLES):
+    """The last n candles as a DataFrame indexed by UTC open time${p.size === 0 ? ` (${BROKERS[id].name} gives its newest 720)` : ''}."""
+    end = int(time.time() * 1000)
+${all}
+    rows = sorted({int(x[0]): x for x in rows}.values(), key=lambda x: int(x[0]))
+    df = pd.DataFrame([[float(v) for v in x[1:6]] for x in rows], columns=["open", "high", "low", "close", "volume"], index=pd.to_datetime([int(x[0]) for x in rows], unit="ms", utc=True))
+${from ? `    df = df.resample(${interval === '1w' ? '"W-MON", label="left", closed="left"' : '"4h"'}).agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
+` : ''}    df.index.name = "time"
+    return df.tail(n)
+`
+}
+
 /** Hyperliquid hands out at most this many candles in one read. */
 const PY_MAX_CANDLES = 5000
 
@@ -523,20 +580,23 @@ const PY_MAX_CANDLES = 5000
  */
 export function pythonScript(ids: readonly string[], coin: string, interval: string): string {
   const specs = specsOf(ids)
-  const file = `lab_${cmdOf(coin).toLowerCase().replace(/[^a-z0-9]/g, '')}_${interval}`
+  const file = `lab_${fileWord(cmdOf(coin))}_${interval}`
   const body = specs.length > 0 ? specs.flatMap(pyLines).map(l => '    ' + l).join('\n') : '    pass  # no indicators on the chart yet: /lab-ind ema 50, rsi'
   const candles = Math.min(PY_MAX_CANDLES, Math.max(1000, CANDLES_WANTED + Math.max(0, ...specs.map(s => warmup(s, interval)))))
-  return PY_HEAD.replaceAll('{file}', `${file}.py`)
-    .replaceAll('{coin}', coin)
+  const b = brokerParts(coin)
+  const text = PY_HEAD.replaceAll('{file}', `${file}.py`)
+    .replaceAll('{coin}', b ? symbolAt(b) : coin)
     .replaceAll('{interval}', interval)
     .replaceAll('{csv}', `${file}.csv`)
     .replace('{candles}', String(candles))
     .replace('{body}', body)
+  // Another broker's coin: its own public candles, the rest of the file as it is.
+  return b ? text.replace(/def fetch\([\s\S]*?\n    return df\n/, () => pyFetch(b.id, interval)).replace('Candles: Hyperliquid public API', () => `Candles: ${BROKERS[b.id].name} public API`) : text
 }
 
 /** The file name a person would save it as. */
 export function exportFile(lang: ExportLang, coin: string, interval: string): string {
-  return `lab_${cmdOf(coin).toLowerCase().replace(/[^a-z0-9]/g, '')}_${interval}.${lang === 'pine' ? 'pine' : 'py'}`
+  return `lab_${fileWord(cmdOf(coin))}_${interval}.${lang === 'pine' ? 'pine' : 'py'}`
 }
 
 /** Does a formula read a series only the desk has (funding, open interest, the fear gauges)? */

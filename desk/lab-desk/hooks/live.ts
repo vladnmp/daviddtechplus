@@ -12,8 +12,12 @@ import type { Spread } from './history'
 
 /** Alerts kept on this PC (the server keeps 30 days; the scorecard needs longer). */
 export const MAX_KEPT = 2000
-/** How often the desk asks for new alerts. */
-export const FEED_MS = 60_000
+/** How often the desk asks for new alerts: an alert shows within about this long. */
+export const FEED_MS = 10_000
+/** How often a window that reads no link looks, on this PC only, whether another window has set one. */
+export const REST_MS = 60_000
+/** The feed without an answer for this long is said as not read; a shorter gap is nobody's worry. */
+export const FEED_DUE_MS = 180_000
 /** A read of the feed that takes longer hangs: the next one passes it over. */
 export const FEED_HUNG_MS = 15_000
 /** Candles after an alert the scorecard looks at. */

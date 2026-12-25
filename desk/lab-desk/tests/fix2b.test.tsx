@@ -138,13 +138,13 @@ test('chart_read new is /lab new for the member\'s AI: the same words, nothing o
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const before = JSON.stringify([...m.entries()])
   const said = await call($, READ_TOOL_NAME, { new: true })
-  expect(said).toMatch(/^What's new on the Lab desk:\n· 1\.5\.7: /)
+  expect(said).toMatch(/^What's new on the Lab desk:\n· 1\.5\.8: /)
   // The newest release in five lines at most, the two before it in one each, and one next step.
   const lines = said.split('\n')
-  const newest = lines.slice(1, lines.findIndex(l => l.startsWith('· 1.5.6: ')))
+  const newest = lines.slice(1, lines.findIndex(l => l.startsWith('· 1.5.7: ')))
   expect(newest.length).toBeLessThanOrEqual(5)
   expect(newest.slice(1).every(l => l.startsWith('  · '))).toBe(true)
-  expect(lines.slice(1 + newest.length).map(l => l.slice(0, 9))).toEqual(['· 1.5.6: ', '· 1.5.5: ', 'Next: /la'])
+  expect(lines.slice(1 + newest.length).map(l => l.slice(0, 9))).toEqual(['· 1.5.7: ', '· 1.5.6: ', 'Next: /la'])
   expect(said).not.toMatch(BANNED)
   // What the new try count means, with its cost and no rate.
   expect(said).toContain('the same rule tried on more timeframes now needs more to beat luck')

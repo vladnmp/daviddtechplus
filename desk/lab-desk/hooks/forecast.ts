@@ -19,6 +19,25 @@ export const FORECAST_TTL_MS = 6 * 60 * 60 * 1000
 
 const ANALYZE = /^mcp__(.+)__analyze_asset$/
 
+/**
+ * The data of a connected service's answer. When another add-on listens to tool calls, newer versions of the app leave
+ * out `structuredContent` and give the same data as JSON in the last text block; undefined when there is none.
+ */
+export function dataOf(answer: { content?: unknown; structuredContent?: unknown }): unknown {
+  if (answer.structuredContent !== undefined && answer.structuredContent !== null) return answer.structuredContent
+  const blocks: unknown[] = Array.isArray(answer.content) ? answer.content : []
+  for (const block of [...blocks].reverse()) {
+    const text = (block as { text?: unknown } | null)?.text
+    if (typeof text !== 'string' || !text.trimStart().startsWith('{')) continue
+    try {
+      return JSON.parse(text)
+    } catch {
+      // Words that only start like data.
+    }
+  }
+  return undefined
+}
+
 /** Servers whose analyze_asset tool the session lists and whose name holds "daviddtech". */
 export function serversFromTools(tools: readonly { name: string }[]): string[] {
   const found: string[] = []

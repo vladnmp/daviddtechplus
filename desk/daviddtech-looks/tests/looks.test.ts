@@ -135,6 +135,18 @@ test('the weather look reads the free market_backdrop tool once when no reading 
   expect(calls.length).toBe(1)
 })
 
+test('the weather look reads an answer that carries its data as JSON text (newer versions of the app)', async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: 1_000_000 })
+  engine(on)
+  const row = (symbol: string) => ({ symbol, volatility_regime: 'stressed', change_20_pct: -12, swing_5d: { storm_level: 5 } })
+  const data = JSON.stringify({ markets: ['SPY', 'QQQ', 'BTC/USD'].map(row), source: 'Source: DaviddTech+ (skool.com/daviddtech/about)' })
+  on('tool.list', () => ({ value: [{ name: BACKDROP_TOOL }] as never }))
+  on('mcp.call', () => ({ value: { content: [{ type: 'text', text: data }], isError: false } }))
+  await $.session.start(START)
+  expect((await $.command.run(command('weather'))).text).toContain('stormy')
+})
+
 test('in a terminal-only session the weather look says the new mood in a toast', async ($, on) => {
   mock.store(on, { look: 'weather' })
   mock.clock(on)

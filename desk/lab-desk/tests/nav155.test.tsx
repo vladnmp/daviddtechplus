@@ -121,12 +121,12 @@ test('the return line: where the member left it, said once what is new, and last
   const first = await run($, 'lab', '')
   const lines = first.split('\n')
   expect(lines[0]).toBe('Lab desk is open: ETH 4 hours, where you left it, live prices, read-only.')
-  expect(lines.filter(l => /^New in 1\.5\.7: /.test(l)).length).toBe(1)
+  expect(lines.filter(l => /^New in 1\.5\.8: /.test(l)).length).toBe(1)
   // Fix 2b: one "More:" line; the New-in line's own pointer (/lab new) joins it while that line is said.
   expect(lines).toContain('More: /lab help · /lab tour · /lab new')
   expect(lines.filter(l => /More: /.test(l)).length).toBe(1)
   expect(lines.at(-1)).toBe('Next: ask Claude "explain this chart"')
-  expect(store.get('newSeen')).toBe('1.5.7')
+  expect(store.get('newSeen')).toBe('1.5.8')
   // Said once: the next /lab has no "New in" line.
   expect(await run($, 'lab', '')).not.toMatch(/New in /)
   // Closing the pane keeps where it was left, in a few bytes.

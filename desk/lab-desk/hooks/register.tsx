@@ -153,7 +153,7 @@ import { isDeadAlert } from './alerts'
 import type { DeadAlert } from './alerts'
 import { bellNote } from './bellstore'
 import type { BellEvent, BellSaid } from './bellstore'
-import { serversFromTools } from './forecast'
+import { dataOf, serversFromTools } from './forecast'
 import { troubleText } from './kinds'
 import { openTroubles, trouble } from './troubles'
 import type { TroubleKind } from '../types'
@@ -4632,6 +4632,15 @@ const NAV_KEYS = new Set([TOUR_KEY, 'lastVisit', 'context', 'newSeen', 'tips', D
 /** The releases, newest first: the "New in" line on /lab says the first once, /lab new the three, the newest with all it brings. */
 export const RELEASES: readonly Release[] = [
   {
+    v: '1.5.8',
+    line: 'the DaviddTech+ forecast range and your TradingView link work again in the newest Claude app, also with every DaviddTech add-on installed',
+    tryIt: `/${CHART_COMMAND} BTC 1h`,
+    more: [
+      'After you connect DaviddTech+, open a new session once: only then does the desk see it. /lab-tv on says so too.',
+      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule is a first try.',
+    ],
+  },
+  {
     v: '1.5.7',
     line: 'in the desktop app you move the chart with the mouse: drag it sideways to go back in time, drag the dates or the prices to zoom, or ask Claude for any day',
     tryIt: `/${CHART_COMMAND} BTC 1h`,
@@ -6072,7 +6081,7 @@ async function aidCheck($: EngineInterface, pine: string): Promise<string> {
   const scores: string[] = []
   for (const code of scripts) {
     const r = await $.mcp.call(server, 'check_pine', { code }).catch(() => null)
-    const sc = r && !r.isError ? (r.structuredContent as { score?: unknown; counts?: { red?: unknown; orange?: unknown } } | undefined) : undefined
+    const sc = r && !r.isError ? (dataOf(r) as { score?: unknown; counts?: { red?: unknown; orange?: unknown } } | undefined) : undefined
     if (typeof sc?.score !== 'number') return 'DaviddTech Aid could not check it right now.'
     const red = Number(sc.counts?.red ?? 0)
     const orange = Number(sc.counts?.orange ?? 0)
@@ -6767,7 +6776,7 @@ async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boole
     if (!isAsked) {
       // get_usage is free; only its tier and counts are read. No answer or no tier: as for a member.
       const usage = await $.mcp.call(server, 'get_usage', {}).catch(() => null)
-      const tier = usage && !usage.isError ? tierFrom(usage.structuredContent) : null
+      const tier = usage && !usage.isError ? tierFrom(dataOf(usage)) : null
       if (tier?.tier === 'guest') {
         const isOut = tier.left !== null && tier.left <= 0
         view = { coin, horizon, at: now, status: isOut ? 'error' : 'ask', fan: null, note: guestNote(tier) }
@@ -6791,7 +6800,7 @@ async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boole
       await trouble($, { source: 'daviddtech.connector', kind: null, at: now })
       break
     }
-    const got = fanFrom(answer.structuredContent)
+    const got = fanFrom(dataOf(answer))
     // A fund's own close is never the market's price (SLV is about 0.92 of silver), so its range starts at the live price.
     const fan = got && fundOf(coin) ? { ...got, referencePrice: null } : got
     view = fan
@@ -7793,12 +7802,12 @@ async function tvLinkFromDplus($: EngineInterface): Promise<{ feed: string; webh
       continue
     }
     if (answer.isError) continue
-    const s = (answer.structuredContent ?? {}) as Record<string, unknown>
+    const s = (dataOf(answer) ?? {}) as Record<string, unknown>
     if (typeof s.feed_url === 'string' && typeof s.webhook_url === 'string') return { feed: s.feed_url, webhook: s.webhook_url, message: String(s.message ?? ''), strategy: String(s.strategy_message ?? '') }
   }
   // Connected, but no answer: nobody is told to connect what is there.
   if (isListed) return { error: `DaviddTech+ is connected but did not answer with your TradingView link just now, so nothing changed. Try again in a minute; if your AI already gave you the link, paste it: /${TV_COMMAND} link <link>.\nNext: /${TV_COMMAND} on` }
-  return { error: `DaviddTech+ did not answer with a TradingView link. Connect DaviddTech+ (davidd.link/daviddtechplus); if your AI already gave you the link, paste it: /${TV_COMMAND} link <link>.` }
+  return { error: `DaviddTech+ did not answer with a TradingView link. Connect DaviddTech+ (davidd.link/daviddtechplus). Just connected it? Open a new session first, then /${TV_COMMAND} on. If your AI already gave you the link, paste it: /${TV_COMMAND} link <link>.` }
 }
 
 async function tvOn($: EngineInterface, link: string | null): Promise<string> {

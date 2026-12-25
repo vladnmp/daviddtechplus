@@ -121,7 +121,10 @@ async function refreshWeather($: EngineInterface): Promise<WeatherRecord | null>
         continue
       }
       const structured = marketsOf(answer.structuredContent)
-      const markets = structured.length > 0 ? structured : marketsOfText(textOf(answer))
+      // Newer versions of the app may give the data as JSON text instead of the structured part.
+      const text = textOf(answer)
+      const fromText = structured.length > 0 ? structured : marketsOfText(text)
+      const markets = fromText.length > 0 ? fromText : marketsOf(parseJson(text))
       const found = moodOfMarkets(markets)
       if (found !== null) {
         return (await keepWeather($, found, levelsOfMarkets(markets))).record

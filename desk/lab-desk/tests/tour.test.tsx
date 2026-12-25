@@ -70,7 +70,7 @@ test('a new member: /lab opens BTC 1h on Tour 1 of 3; explain, practice and a re
   expect((await $.command.run(typed('lab-ind', 'ema 20'))).text).not.toMatch(/Tour/)
   const back = (await $.command.run(typed('lab', ''))).text ?? ''
   expect(back).not.toMatch(/Tour \d/)
-  expect(back).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\.\nOn the chart: EMA 20\.\nSince last time: last test BTC 1h: rsi < 35 hold 24 stop 2% take profit 3% \(1 try there so far\)\.\nNew in 1\.5\.7: /)
+  expect(back).toMatch(/^Lab desk is open: BTC 1 hour, live prices, read-only\.\nOn the chart: EMA 20\.\nSince last time: last test BTC 1h: rsi < 35 hold 24 stop 2% take profit 3% \(1 try there so far\)\.\nNew in 1\.5\.8: /)
   for (const t of said) expect(t).not.toMatch(banned)
 })
 

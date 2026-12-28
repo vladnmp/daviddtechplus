@@ -41,6 +41,14 @@ export function brokerParts(coin: string | null | undefined): BrokerCoin | null 
 }
 export const isBrokerCoin = (coin: string | null | undefined): boolean => brokerParts(coin) !== null
 export const brokerKey = (c: BrokerCoin): string => `${c.id}:${c.base}/${c.quote}`
+/**
+ * A coin at a broker written in full ("kraken:ETH/USD"), as the Lab itself writes it after asking there; else null. It is
+ * that coin whether its price was read just now or not: taken for an unknown word, an alert on it lands on another coin.
+ */
+export const fullName = (word: string): string | null => {
+  const b = brokerParts(word)
+  return b === null ? null : brokerKey(b)
+}
 
 /** Where a coin's candles come from, as a person reads it. */
 export const venueOf = (coin: string | null | undefined): string => {
@@ -54,16 +62,42 @@ export function brokerName(coin: string): string | null {
   return b ? `${b.base}/${b.quote} ${BROKERS[b.id].name}` : null
 }
 
-/** The same coin on Hyperliquid ("kraken:DOGE/EUR" -> "DOGE"; Bybit's and Binance's 1000PEPE is kPEPE there). */
+/**
+ * The coins Hyperliquid counts by the thousand (PEPE is kPEPE there) and their names on the perps brokers; the spot ones
+ * use the plain name. Read from the five exchanges' own lists on 26 Dec 2026.
+ */
+const THOUSANDS: Readonly<Record<string, { binance: string; bybit: string }>> = {
+  PEPE: { binance: '1000PEPE', bybit: '1000PEPE' },
+  SHIB: { binance: '1000SHIB', bybit: 'SHIB1000' },
+  BONK: { binance: '1000BONK', bybit: '1000BONK' },
+  LUNC: { binance: '1000LUNC', bybit: '1000LUNC' },
+  FLOKI: { binance: '1000FLOKI', bybit: '1000FLOKI' },
+  DOGS: { binance: 'DOGS', bybit: '1000DOGS' },
+  NEIRO: { binance: 'NEIRO', bybit: '1000NEIROCTO' },
+}
+/** One of those coins by any of its names (kPEPE, 1000PEPE, SHIB1000, pepe) as its plain one; null for every other coin. */
+function thousandOf(name: string): string | null {
+  const up = name.toUpperCase()
+  for (const plain of [up, up.replace(/^1000|^K|1000$/, '').replace(/^NEIROCTO$/, 'NEIRO')]) if (Object.hasOwn(THOUSANDS, plain)) return plain
+  return null
+}
+/** How many coins one unit of a broker's name is: 1000 for 1000PEPE and SHIB1000. */
+export const unitsOf = (base: string): number => (/^1000(?=[A-Z])|[A-Z]1000$/.test(base) ? 1000 : 1)
+
+/** The same coin on Hyperliquid ("kraken:DOGE/EUR" -> "DOGE"; PEPE at every broker is kPEPE there): one name for one coin, so its tries are counted together. */
 export function homeCoin(coin: string): string {
   const b = brokerParts(coin)
   if (!b) return coin
+  const plain = thousandOf(b.base)
+  if (plain !== null) return `k${plain}`
   const k = /^1000([A-Z]+)$/.exec(b.base)
   return k ? `k${k[1]}` : b.base
 }
 
 /** A coin's name at a broker: Hyperliquid's kPEPE is 1000PEPE on the perps brokers and plain PEPE on the spot ones. */
 export function baseAt(id: BrokerId, typed: string): string {
+  const plain = thousandOf(typed)
+  if (plain !== null) return id === 'binance' || id === 'bybit' ? (THOUSANDS[plain] as { binance: string; bybit: string })[id] : plain
   const home = /^k([A-Z0-9]+)$/.exec(typed)
   const up = typed.toUpperCase()
   if (home) return BROKERS[id].isPerp ? `1000${home[1]}` : (home[1] as string)
@@ -85,7 +119,7 @@ const TF = /^\d{1,2}[mhdwM]$/
 /** A pair as typed: BTC, btc/eur, BTC-USD, BTCUSDT.P, XBT/USD, $sol. */
 const PAIR = /^\$?[A-Za-z0-9.]{2,20}(?:[/-][A-Za-z]{3,4})?$/
 /** Words that never are the coin next to a broker's name. */
-const NOT_A_COIN = /^(?:on|at|in|from|to|with|and|or|the|a|an|for|of|my|me|now|vs|here|chart|test|off|over|under|above|below|next|by|is|was|deep|fill|live|size|fee|exit|enter|hold|long|short|stop|take|across|compare|candles?|data|price|prices|account|perps?|spot|futures|pro|advanced|show|open|switch|to|did|do|does|what|how|when|then|it|this|that|crosses|rsi|ema|sma|atr|macd|vwap|close|high|low|volume|funding|\d+(?:\.\d+)?|\d{1,2}[mhdwM])$/i
+const NOT_A_COIN = /^(?:tell|let|know|alert|notify|oversold|overbought|uptrend|downtrend|upper|lower|avg|hist|signal|on|at|in|from|to|with|and|or|the|a|an|for|of|my|me|now|vs|here|chart|test|off|over|under|above|below|next|by|is|was|deep|fill|live|size|fee|exit|enter|hold|long|short|stop|take|across|compare|candles?|data|price|prices|hits?|reach(?:es)?|touch(?:es)?|gets|goes|drops|falls|rises|breaks|account|perps?|spot|futures|pro|advanced|show|open|switch|to|did|do|does|what|how|when|then|it|this|that|crosses|rsi|ema|sma|atr|macd|vwap|close|high|low|volume|funding|\d+(?:\.\d+)?k?|\d{1,2}[mhdwM])$/i
 
 export type Asked = { id: BrokerId | 'home'; /** The coin as typed, or null: the one on the chart. */ coin: string | null; /** Taken along from a list of words beside the coin ("btc eth sol on kraken"): it stays as typed when the broker has no such coin. */ isListed?: boolean }
 
@@ -105,7 +139,8 @@ type Word = { gap: string; head: string; body: string; tail: string }
  * 1h", "btc/eur on kraken", "btc 1h kraken", "KRAKEN:BTCUSD", or the broker alone ("kraken 4h": the coin on the chart).
  */
 export function brokerWords(text: string): { asked: Asked[]; fill: (names: readonly string[]) => string } {
-  const words: Word[] = [...text.replace(new RegExp(`\\b(${NAMES_RE}):\\s+(?=[A-Za-z$])`, 'gi'), '$1 ').matchAll(/(\s*)([("'[]*)([^\s]*?)((?:'s)?[)\]"',;!?.]*)(?=\s|$)/g)]
+  // "kraken: btc" is the broker and its coin; "btc 1h kraken: rsi < 30 hold 5" ends the coin there and its colon stays.
+  const words: Word[] = [...text.replace(new RegExp(`^(\\s*(?:${NAMES_RE})):\\s+(?=[A-Za-z$])`, 'i'), '$1 ').matchAll(/(\s*)([("'[]*)([^\s]*?)((?:'s)?[)\]"',;:!?.]*)(?=\s|$)/g)]
     .filter(m => m[0] !== '')
     .map(m => ({ gap: m[1] ?? '', head: m[2] ?? '', body: m[3] ?? '', tail: m[4] ?? '' }))
   const asked: Asked[] = []
@@ -113,6 +148,8 @@ export function brokerWords(text: string): { asked: Asked[]; fill: (names: reado
   const now = new Map<number, number | 'gone'>()
   const isCoin = (i: number): boolean => {
     const w = words[i]
+    // "golden cross on kraken" is a rule, not the coin CROSS.
+    if (/^cross$/i.test(w?.body ?? '') && /^(?:golden|death)$/i.test(words[i - 1]?.body ?? '')) return false
     return w !== undefined && !now.has(i) && PAIR.test(w.body) && !NOT_A_COIN.test(w.body) && !NAME.test(w.body)
   }
   const idOf = (w: string): Asked['id'] => WORD[w.toLowerCase()] as Asked['id']

@@ -228,7 +228,7 @@ test('an alert whose notification went out is not kept as said on this PC only',
 })
 
 test('alert checks the desk held back (its own reads past 1,000 a minute) are misses too, and say so', { options: { forecast: 'off' }, timeoutMs: 90_000 }, async ($, on) => {
-  const heavy = candlesFixture(10_000)
+  const heavy = candlesFixture(5_000)
   const w = engine(on, { now: () => clock.now(), candles: coin => (coin === 'BTC' ? candlesFixture(60) : heavy) })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
@@ -237,9 +237,9 @@ test('alert checks the desk held back (its own reads past 1,000 a minute) are mi
   await $.session.start(START)
   await $.command.run(typed('lab-alert', `BTC above ${Math.round(w.price('BTC') + 5000)}`))
   await clock.advance(30_000)
-  // Three rounds of the AI looking through eight charts of 10,000 candles (asked, never held back): over 1,000 a minute.
+  // Three rounds of the AI looking through twelve charts of 5,000 candles (asked, never held back): over 1,000 a minute.
   for (let round = 0; round < 3; round++) {
-    for (const coin of ['ETH', 'SOL', 'HYPE', 'kPEPE', 'ETH', 'SOL', 'HYPE', 'kPEPE']) await $.tool.call({ tool: CHART_TOOL_NAME, coin, interval: '1h' } as never)
+    for (const coin of ['ETH', 'SOL', 'HYPE', 'kPEPE', 'ETH', 'SOL', 'HYPE', 'kPEPE', 'ETH', 'SOL', 'HYPE', 'kPEPE']) await $.tool.call({ tool: CHART_TOOL_NAME, coin, interval: '1h' } as never)
     await clock.advance(30_000)
   }
   expect(w.statuses.at(-1)).toMatch(/^Lab desk READ-ONLY · Alerts not checked since 12:00 UTC · /)

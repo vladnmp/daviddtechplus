@@ -7,7 +7,7 @@ import type { Candle } from '../types'
 import { INTERVALS } from './data'
 import { day, pct, spread, wilson, MIN_CASES } from './history'
 import type { TvAlert } from './live'
-import { alertInterval, isBefore } from './live'
+import { actedAt, alertInterval, isBefore } from './live'
 import { readRows } from './shape'
 import type { Answer } from './shape'
 
@@ -421,8 +421,9 @@ export function tripList(trips: readonly Trip[], n = 8): string {
 
 /** The move 20 candles on from the first candle opening after the alert, in its direction (no funding: a quick read). */
 export function moveAfter(a: TvAlert, candles: readonly Candle[], k = 20): number | null {
-  if (isBefore(candles, a.at, INTERVALS[alertInterval(a)] ?? 3_600_000)) return null
-  let i = candles.findIndex(c => c.t >= a.at)
+  const step = INTERVALS[alertInterval(a)] ?? 3_600_000
+  if (isBefore(candles, a.at, step)) return null
+  let i = actedAt(a, candles, step)
   if (i < 0 || i + k - 1 >= candles.length) return null
   const o = (candles[i] as Candle).o
   const c = (candles[i + k - 1] as Candle).c

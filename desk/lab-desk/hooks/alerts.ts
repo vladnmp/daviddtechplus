@@ -3,6 +3,7 @@
 // was not checking (Claude Code closed, practice) is found on candles and told once the same way. Condition alerts
 // ("/lab-alert SOL rsi < 30") are judged at each candle close, or on the forming candle when asked. Pure: no `$`.
 
+import { fullName } from './venues'
 import type { Candle, Market, PriceAlert } from '../types'
 import { INTERVALS, resolveCoin } from './data'
 import { ALIASES, MARKETS_AWAITED, awaitedNames, cmdOf, findMarket, marketAwaited, marketKeyOf, marketWords, nameOf, norm } from './markets'
@@ -38,6 +39,9 @@ export function parseWhenAlert(text: string, market: Market | null, chartCoin: s
   const a = parseCondition(isForming ? text.replace(FORMING_WORD, ' ') : text, market, chartCoin, chartInterval, now)
   return isForming && a !== null && !('error' in a) ? { ...a, forming: true } : a
 }
+
+/** Words a condition begins with ("rsi", "close", "golden cross"): no coin's name stands there. */
+export const isRuleStart = (w: string): boolean => CONDITION_WORDS.test(w) || SCAN_WORDS.test(w)
 
 function parseCondition(text: string, market: Market | null, chartCoin: string | null, chartInterval: string | null, now: number): PriceAlert | { error: string } | null {
   const words = marketWords(text.trim())
@@ -151,14 +155,16 @@ export function parseAlert(text: string, market: Market | null, chartCoin: strin
   let priceWord = ''
   for (const w of words) {
     const lw = w.toLowerCase()
-    if (price === null && priceOf(w) !== null) {
+    // A coin at a broker in full: that is the coin, wherever it stands before the price.
+    if (price === null && fullName(w) !== null) coin = w
+    else if (price === null && priceOf(w) !== null) {
       price = priceOf(w)
       priceWord = w
     }
     else if (dir === null && ['above', 'over', '>', 'crosses-above'].includes(lw)) dir = 'above'
     else if (dir === null && ['below', 'under', '<', 'crosses-below'].includes(lw)) dir = 'below'
     // "price is over 65k", "BTC goes above 66000": the words before the price are not a coin or a note.
-    else if (price === null && /^(?:price|close|is|goes|gets|crosses|when|if|once)$/i.test(w) && (coin !== null || !resolveCoin(market, w))) continue
+    else if (price === null && /^(?:price|close|is|goes|gets|crosses|drops|falls|rises|climbs|hits?|reach(?:es)?|touch(?:es)?|to|at|when|if|once)$/i.test(w) && (coin !== null || !resolveCoin(market, w))) continue
     // First, a coin or market as typed: "$NVDA", "nvda." and "btc," too.
     else if (coin === null && price === null && (/^[a-z0-9]{1,12}$/i.test(w) || ALIASES[norm(w)] !== undefined || /^xyz:[a-z0-9]{1,12}$/i.test(w) || (rest.length === 0 && (/^[a-z0-9]{1,12}[-/][a-z0-9]{1,12}$/i.test(w) || findMarket(market, w) !== null || marketAwaited(market, w))))) coin = w
     else rest.push(w)

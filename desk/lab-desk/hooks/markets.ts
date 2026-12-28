@@ -2,7 +2,7 @@
 // the clock as perps named `xyz:TICKER` (case-sensitive). Stored state keeps the exact name; everything a person
 // reads says the plain name (Gold, S&P 500, NVDA). Pure helpers: no reads, no clock.
 import type { Market } from '../types'
-import { brokerName } from './venues'
+import { fullName, brokerName } from './venues'
 
 export const XYZ = 'xyz:'
 
@@ -171,6 +171,8 @@ function strict(m: Market, typed: string): string | null {
 export function findMarket(m: Market | null, typed: string): string | null {
   // "$sol", "nvda." and "btc," are SOL, NVDA and BTC, a crypto coin as a market.
   const want = bareWord(typed)
+  const there = fullName(want)
+  if (there !== null) return there
   if (!m || want === '') return null
   const hit = strict(m, want)
   if (hit) return hit

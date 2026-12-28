@@ -3,7 +3,6 @@
 // Pure: no `$`, no clock; the reads come in as `get`. The names are in hooks/venues.ts.
 
 import type { Candle, CoinCtx } from '../types'
-import { hourlyFunding } from './deep'
 import { BROKERS, brokerKey } from './venues'
 import type { BrokerCoin, BrokerId } from './venues'
 
@@ -41,7 +40,9 @@ export function answerOf(id: BrokerId, status: number, text: string): unknown {
   const o = (raw ?? {}) as { error?: unknown; code?: unknown; msg?: unknown; message?: unknown; retCode?: unknown; retMsg?: unknown }
   const said = Array.isArray(o.error) ? o.error.map(String).join(' ') : ''
   if (id === 'kraken' && said !== '') throw new BrokerError(/unknown asset pair/i.test(said) ? 'gone' : /rate limit|too many/i.test(said) ? 'busy' : /unavailable|busy|internal/i.test(said) ? 'down' : 'changed', `Kraken: ${said.slice(0, 80)}`)
-  if (id === 'coinbase' && status >= 400) throw new BrokerError(status === 404 ? 'gone' : status >= 500 ? 'down' : 'changed', `Coinbase: ${String(o.message ?? status).slice(0, 80)}`)
+  // A coin it dropped: Coinbase says so with a 400, Binance answers {} (both read 26 Dec 2026).
+  if (id === 'binance' && status < 400 && !Array.isArray(raw) && Object.keys(o).length === 0) throw new BrokerError('gone', 'Binance no longer trades it')
+  if (id === 'coinbase' && status >= 400) throw new BrokerError(status === 404 || /delisted/i.test(String(o.message)) ? 'gone' : status >= 500 ? 'down' : 'changed', `Coinbase: ${String(o.message ?? status).slice(0, 80)}`)
   if (id === 'binance' && status >= 400) throw new BrokerError(o.code === -1121 ? 'gone' : status >= 500 ? 'down' : 'changed', `Binance: ${String(o.msg ?? status).slice(0, 80)}`)
   if (id === 'bybit' && o.retCode !== 0) throw new BrokerError(o.retCode === 10001 && /symbol/i.test(String(o.retMsg)) ? 'gone' : o.retCode === 10006 || o.retCode === 10018 ? 'busy' : status >= 500 ? 'down' : 'changed', `Bybit: ${String(o.retMsg ?? status).slice(0, 80)}`)
   if (status >= 400) throw new BrokerError('down', `${name} answered ${status}`)
@@ -54,8 +55,11 @@ const firstOf = (raw: unknown): unknown => {
   return Object.entries(r).find(([k]) => k !== 'last')?.[1]
 }
 
-/** Candles of a shorter timeframe put together into a longer one, whole ones only at the start; weeks begin on Monday. */
-export function gather(rows: readonly Candle[], step: number): Candle[] {
+/**
+ * Candles of a shorter timeframe put together into a longer one, read from `from` on: the first goes when the read began
+ * inside it (an hour without a trade at its start is no reason); weeks begin on Monday.
+ */
+export function gather(rows: readonly Candle[], step: number, from: number): Candle[] {
   const shift = step === 7 * DAY ? 4 * DAY : 0
   const at = (t: number) => Math.floor((t - shift) / step) * step + shift
   const out: Candle[] = []
@@ -65,8 +69,7 @@ export function gather(rows: readonly Candle[], step: number): Candle[] {
     if (last && last.t === t) Object.assign(last, { h: Math.max(last.h, c.h), l: Math.min(last.l, c.l), c: c.c, v: last.v + c.v })
     else out.push({ ...c, t })
   }
-  const first = rows[0]
-  return first && out[0] && out[0].t !== first.t ? out.slice(1) : out
+  return out[0] && out[0].t < from ? out.slice(1) : out
 }
 
 /** Coinbase has no 4h, 30m or weekly candles: these are put together from the ones it has. */
@@ -145,7 +148,7 @@ export async function brokerCandles(get: BrokerGet, c: BrokerCoin, interval: str
     return (rows as unknown[][]).map(r => ({ t: n(r[0]), o: n(r[1]), h: n(r[2]), l: n(r[3]), c: n(r[4]), v: n(r[5]) || 0 }))
   }, c.id === 'coinbase' ? () => rest(300) : undefined)
   const rows = byTime(pages)
-  return (readIv === interval ? rows : gather(rows, step)).filter(x => x.t + step > from && x.t <= to)
+  return (readIv === interval ? rows : gather(rows, step, first)).filter(x => x.t + step > from && x.t <= to)
 }
 
 /** The close may be this far off, in %, on 95 of 100 shared candles for another broker's candles to stand in for older ones. */
@@ -192,6 +195,7 @@ export async function brokerPrice(get: BrokerGet, c: BrokerCoin, dayAgo: number 
     row = { coin, price: n(x.lastPrice), prevDay: n(x.openPrice), funding: null, openInterest: null, dayVolume: n(x.quoteVolume) }
   } else {
     const x = ((await ask(`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${sym}`)) as { result?: { list?: Record<string, unknown>[] } }).result?.list?.[0]
+    if (x === undefined) throw new BrokerError('gone', 'Bybit no longer trades it')
     row = { coin, price: n(x?.lastPrice), prevDay: n(x?.prevPrice24h), funding: null, openInterest: n(x?.openInterest), dayVolume: n(x?.turnover24h) }
   }
   if (!(row.price > 0)) throw new BrokerError('changed', `${BROKERS[c.id].name} sent a price the desk cannot read`)
@@ -216,7 +220,7 @@ export async function brokerBook(get: BrokerGet, c: BrokerCoin): Promise<{ level
   return { levels: [side(bids), side(asks)] }
 }
 
-/** Funding from `from` on as Hyperliquid's hourly rows; none for a spot pair. Settled every few hours there, spread over the hours before. */
+/** Funding from `from` on, each settlement as the broker gives it (every 8, 4 or 1 hours); none for a spot pair. */
 export async function brokerFunding(get: BrokerGet, c: BrokerCoin, from: number, to: number): Promise<{ time: number; fundingRate: string }[]> {
   if (!BROKERS[c.id].isPerp) return []
   const sym = encodeURIComponent(symbolAt(c))
@@ -244,5 +248,5 @@ export async function brokerFunding(get: BrokerGet, c: BrokerCoin, from: number,
     }
   }
   const sorted = [...new Map(rows.map(x => [x.t, x])).values()].sort((a, b) => a.t - b.t)
-  return hourlyFunding(sorted).filter(x => x.t >= from).map(x => ({ time: x.t, fundingRate: String(x.rate) }))
+  return sorted.filter(x => x.t >= from).map(x => ({ time: x.t, fundingRate: String(x.rate) }))
 }

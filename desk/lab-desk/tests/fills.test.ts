@@ -104,8 +104,15 @@ test('alerts taken or skipped: a trip its way within 3 of its candles', () => {
 
 test('the move after an alert, in its direction', () => {
   const c: Candle[] = Array.from({ length: 30 }, (_, i) => ({ t: T0 + i * H, o: 100 + i, h: 101 + i, l: 99 + i, c: 101 + i, v: 1 }))
-  const a: TvAlert = { id: '1', at: T0 + 1, side: 'short' }
+  // Two minutes into a candle: from the next one. In a candle's first minute with the price of the close just before, it was sent at that close: from that candle.
+  const a: TvAlert = { id: '1', at: T0 + 120_000, side: 'short' }
   expect(Math.abs((moveAfter(a, c, 5) ?? NaN) - (-(106 / 101 - 1))) < 1e-9).toBe(true)
+  // Candle 5 opens at 105; the one before closed at 105. From candle 5: 105 -> 110; from candle 6: 106 -> 111.
+  const from5 = -(110 / 105 - 1), from6 = -(111 / 106 - 1)
+  const move = (late: number, price?: number) => moveAfter({ ...a, at: T0 + 5 * H + late, ...(price === undefined ? {} : { price }) }, c, 5) ?? NaN
+  for (const late of [0, 1, 2_000, 60_000]) expect(Math.abs(move(late, 105) - from5) < 1e-9).toBe(true)
+  expect(Math.abs(move(2_000, 105.1) - from5) < 1e-9).toBe(true)
+  for (const [late, price] of [[60_001, 105], [2_000, 105.2], [2_000, 104], [2_000, undefined]] as const) expect(Math.abs(move(late, price) - from6) < 1e-9).toBe(true)
   expect(moveAfter({ ...a, at: T0 + 28 * H }, c, 5)).toBeNull()
 })
 

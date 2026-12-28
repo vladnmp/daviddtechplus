@@ -101,10 +101,24 @@ export function alertCoin(a: TvAlert, market: Market | null): string | null {
   return market ? resolveCoin(market, a.coin) : a.coin
 }
 
-/** An alert's interval as the desk spells it, defaulting to 1h. */
-export function alertInterval(a: TvAlert): string {
-  return a.interval && INTERVALS[a.interval] ? a.interval : '1h'
+/** How long a candle of an interval as typed is ("45m", "3h", "2d", "1M"), or null. */
+function lengthOf(interval: string): number | null {
+  const m = /^(\d{1,4})([mhdwM])$/.exec(interval)
+  const unit = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000, M: 30 * 86_400_000 }[m?.[2] ?? '']
+  return m && unit !== undefined && Number(m[1]) > 0 ? Number(m[1]) * unit : null
 }
+
+/** The interval whose candles an alert is graded on: its own, or the nearest there is ("3h" on 4h, "45m" on 1h); 1h when it says none. */
+export function alertInterval(a: TvAlert): string {
+  if (a.interval && INTERVALS[a.interval]) return a.interval
+  const own = a.interval ? lengthOf(a.interval) : null
+  if (own === null) return '1h'
+  const far = (iv: string) => Math.abs(Math.log((INTERVALS[iv] as number) / own))
+  return Object.keys(INTERVALS).reduce((best, iv) => (far(iv) < far(best) ? iv : best), '1h')
+}
+
+/** The chart an alert came from, when the Lab has no candles of its length: "3h"; else null. */
+const otherChart = (a: TvAlert): string | null => (a.interval && !INTERVALS[a.interval] && lengthOf(a.interval) !== null ? a.interval : null)
 
 const SIDE_WORD = { long: 'long', short: 'short', close: 'close' } as const
 
@@ -156,7 +170,7 @@ export function alertPins(kept: readonly TvAlert[], coin: string, interval: stri
  * null when they differ or none says one; `rule`: the first one an entry carries (a close's rule is the way out), and
  * `ruleSide` that entry's side.
  */
-export type Group = { key: string; name: string; coin: string | null; interval: string; side: 'long' | 'short' | 'close' | null; rule: string | null; ruleSide: 'long' | 'short' | null; alerts: TvAlert[] }
+export type Group = { key: string; name: string; coin: string | null; interval: string; /** The chart it came from, when that is another than the one it is graded on ("3h"). */ chart?: string; side: 'long' | 'short' | 'close' | null; rule: string | null; ruleSide: 'long' | 'short' | null; alerts: TvAlert[] }
 
 export function groupAlerts(kept: readonly TvAlert[], market: Market | null): Group[] {
   const by = new Map<string, Group>()
@@ -164,8 +178,9 @@ export function groupAlerts(kept: readonly TvAlert[], market: Market | null): Gr
     const coin = alertCoin(a, market)
     const interval = alertInterval(a)
     const name = a.name ?? a.rule ?? 'alert'
-    const key = `${name.toLowerCase()}|${coin ?? a.ticker ?? '?'}|${interval}`
-    const g = by.get(key) ?? { key, name, coin, interval, side: null, rule: null, ruleSide: null, alerts: [] }
+    const chart = otherChart(a)
+    const key = `${name.toLowerCase()}|${coin ?? a.ticker ?? '?'}|${chart ?? interval}`
+    const g = by.get(key) ?? { key, name, coin, interval, ...(chart !== null ? { chart } : {}), side: null, rule: null, ruleSide: null, alerts: [] }
     g.alerts.push(a)
     if (a.rule && a.side !== 'close' && !g.rule) {
       g.rule = a.rule
@@ -193,6 +208,24 @@ export function firstOpenAfter(candles: readonly Candle[], t: number): number {
     else hi = mid
   }
   return lo < candles.length ? lo : -1
+}
+
+/** How far an alert's price may stand from the last close and still be that close: another exchange's price differs a little. */
+const SAME_CLOSE = 0.001
+/**
+ * The candle an alert is graded from, -1 when none has opened yet: the first that opens after it arrived. One sent at a
+ * close arrives a moment later, in the first minute of the next candle (a tenth of it, on short ones), and its price is
+ * still that close: the candle just opened is the first it could be acted on. Without this an alert of a daily close, two
+ * seconds late, would be graded from the next day. A price that has moved already, or none said, is no proof of a close:
+ * graded from that candle's open it would be given a move that came before it.
+ */
+export function actedAt(a: Pick<TvAlert, 'at' | 'price'>, candles: readonly Candle[], step: number): number {
+  const i = firstOpenAfter(candles, a.at)
+  const n = i < 0 ? candles.length : i
+  const open = candles[n - 1]
+  const before = candles[n - 2]
+  const isAtClose = a.price !== undefined && open !== undefined && before !== undefined && open.t - before.t === step && a.at - open.t <= Math.min(60_000, step / 10) && Math.abs(a.price / before.c - 1) <= SAME_CLOSE
+  return isAtClose ? n - 1 : i
 }
 
 /** An alert that came before the candle it would be graded from is held (`step`: a candle's length): too old to grade. */
@@ -233,7 +266,7 @@ export type Score = { group: Group; count: number; left: string; side: string; w
 
 /**
  * The scorecard of one group on its coin's closed candles: for each of STEPS, every alert graded from the first
- * candle that opens after it arrived, alerts at least k candles apart (five alerts in a row count as one), the move
+ * candle it could be acted on (actedAt), alerts at least k candles apart (five alerts in a row count as one), the move
  * in the alert's direction with funding; and the same for any candle in the same stretch, with the same share of longs
  * and shorts as the cases. Closes are ways out, not entries: they are left out of both, and so are alerts from before
  * the candles held.
@@ -256,7 +289,7 @@ export function scoreGroup(g: Group, candles: readonly Candle[], funding: readon
     let open = 0
     let next = 0
     for (const a of sorted) {
-      const i = firstOpenAfter(candles, a.at)
+      const i = actedAt(a, candles, step)
       if (i < 0 || i + k - 1 >= candles.length) {
         open++
         continue
@@ -271,7 +304,7 @@ export function scoreGroup(g: Group, candles: readonly Candle[], funding: readon
     graded = Math.max(graded, cases.length)
     // Any candle over the stretch the alerts cover (from a week before the first, to the last): the yardstick.
     const i0 = Math.max(0, firstOpenAfter(candles, (sorted[0]?.at ?? 0) - 7 * 86_400_000))
-    const last = firstOpenAfter(candles, sorted.at(-1)?.at ?? 0)
+    const last = actedAt(sorted.at(-1) ?? { at: 0 }, candles, step)
     const anyMove = (sign: number) => {
       const base: number[] = []
       for (let i = i0; i + k - 1 < candles.length && (last < 0 || i <= last); i++) {
@@ -308,7 +341,7 @@ function dplusSplit(sorted: readonly TvAlert[], candles: readonly Candle[], fund
   const against: number[] = []
   let next = 0
   for (const a of sorted) {
-    const i = firstOpenAfter(candles, a.at)
+    const i = actedAt(a, candles, step)
     if (i < next || i + k - 1 >= candles.length) continue
     const m = moveAt(candles, funding, i, k, signOf(a), step)
     if (m === null) continue
@@ -353,13 +386,16 @@ export function scoreVerdict(sc: Score): string | null {
   return `At ${s.k} on it is not yet apart from any candle: could be chance so far.`
 }
 
+/** "4h", or "3h, graded on 4h candles". */
+const frameWords = (g: Group): string => (g.chart ? `${g.chart} (graded on ${g.interval} candles)` : g.interval)
+
 /** The scorecard of one group, in full. */
 export function scoreText(sc: Score): string {
   const g = sc.group
   const dirWord = sc.way
-  if (sc.count === 0) return `${g.name} · ${g.coin} ${g.interval}: nothing to grade${leftOut(sc)}.`
+  if (sc.count === 0) return `${g.name} · ${g.coin} ${frameWords(g)}: nothing to grade${leftOut(sc)}.`
   const fund = sc.isFundingPart ? 'Hyperliquid was busy, so not all funding is counted' : 'funding counted'
-  const lines = [`${g.name} · ${g.coin} ${g.interval}${sc.side ? ` · ${sc.side}` : ''}: ${sc.count} alert${sc.count === 1 ? '' : 's'} from ${day(sc.from)} to ${day(sc.to)} UTC${leftOut(sc)}, ${sc.graded} graded (at each step, alerts closer together than that count once; ${fund}, no fees${dirWord === 'their way' && sc.steps.some(s => s.stats) ? '; any candle here has the same share of longs and shorts' : ''}).`]
+  const lines = [`${g.name} · ${g.coin} ${frameWords(g)}${sc.side ? ` · ${sc.side}` : ''}: ${sc.count} alert${sc.count === 1 ? '' : 's'} from ${day(sc.from)} to ${day(sc.to)} UTC${leftOut(sc)}, ${sc.graded} graded (at each step, alerts closer together than that count once; ${fund}, no fees${dirWord === 'their way' && sc.steps.some(s => s.stats) ? '; any candle here has the same share of longs and shorts' : ''}).`]
   for (const s of sc.steps) lines.push(stepRow(s, dirWord))
   const v = scoreVerdict(sc)
   if (v) lines.push(`  ${v}`)
@@ -388,8 +424,8 @@ export function scoreText(sc: Score): string {
 export function scoreRow(sc: Score): string {
   const g = sc.group
   const s = sc.steps.find(x => x.k === 20)
-  if (sc.count === 0) return `${g.name} · ${g.coin} ${g.interval}: nothing to grade${leftOut(sc)}`
-  const head = `${g.name} · ${g.coin} ${g.interval}: ${sc.count} fired${leftOut(sc)}`
+  if (sc.count === 0) return `${g.name} · ${g.coin} ${frameWords(g)}: nothing to grade${leftOut(sc)}`
+  const head = `${g.name} · ${g.coin} ${frameWords(g)}: ${sc.count} fired${leftOut(sc)}`
   const n = s?.cases.length ?? 0
   if (!s?.stats) return `${head}, ${n} case${n === 1 ? '' : 's'} 20 on: no numbers under ${MIN_CASES}`
   return `${head}, 20 on: median ${pct(s.stats.median, 1)}, ${sc.way} ${share(s.stats.up)} vs ${anyOf(sc)} ${share(s.base.up)}`

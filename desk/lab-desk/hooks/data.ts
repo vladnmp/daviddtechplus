@@ -2,7 +2,7 @@
 // funding annualisation and the number formats the desk prints. Pure: no `$`.
 
 import type { Candle, CoinCtx, Market } from '../types'
-import { BROKERS, brokerParts, isBrokerCoin } from './venues'
+import { fullName, BROKERS, brokerParts, isBrokerCoin } from './venues'
 import { ALIASES, bareWord, feeTimesOf, findMarket, isMarket, marketWords, nameOf, norm, usClosed } from './markets'
 import { readRows } from './shape'
 import type { Answer } from './shape'
@@ -91,7 +91,8 @@ export function parseCandles(raw: unknown): Candle[] {
 /** The same with its three ways told apart: candles, none (a coin that did not trade), or an answer that cannot be read. */
 export function candleRows(raw: unknown): Answer<Candle> {
   const got = readRows('hyperliquid.candles', raw, candleOf, ['t', 'o', 'h', 'l', 'c', 'v'])
-  return got.is === 'rows' ? { ...got, rows: got.rows.sort((a, b) => a.t - b.t) } : got
+  // One that came twice is one candle, the later answer.
+  return got.is === 'rows' ? { ...got, rows: got.rows.sort((a, b) => a.t - b.t).filter((c, i, all) => all[i + 1]?.t !== c.t) } : got
 }
 
 /** One list of coins as Hyperliquid sent it: every name on it, those it marks as no longer traded, and whether it is the whole list. */
@@ -143,6 +144,8 @@ export function parseMarket(raw: unknown, at: number, keep?: (u: { name?: unknow
 /** The perp's exact name on Hyperliquid for what a person typed (any case), or null. */
 export function resolveCoin(market: Market | null, typed: string): string | null {
   const want = typed.trim()
+  const there = fullName(want)
+  if (there !== null) return there
   if (!market || want === '') return null
   if (market.coins[want]) return want
   const lower = want.toLowerCase()

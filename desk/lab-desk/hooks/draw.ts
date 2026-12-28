@@ -200,7 +200,11 @@ export type AnchorKind = 'close' | 'inside' | 'moment'
  * Only the candles given are read, so bar replay hides what it hides.
  */
 export function anchorIndex(candles: readonly Candle[], t: number, srcStep: number | undefined, kind: AnchorKind, price?: number, chartStep = candleStep(candles)): number {
-  if (kind === 'moment' || !srcStep || !(srcStep > 0) || !(chartStep > 0) || srcStep <= chartStep) return candleIndexAt(candles, t, chartStep)
+  if (kind === 'moment' || !srcStep || !(srcStep > 0) || !(chartStep > 0) || srcStep <= chartStep) {
+    const i = candleIndexAt(candles, t, chartStep)
+    // Weeks that open on another day than the chart's (a Binance test on a Hyperliquid chart): the one it closed in.
+    return kind === 'close' && srcStep === chartStep && i >= 0 && (candles[i] as Candle).t !== t ? candleIndexAt(candles, t + srcStep - 1, chartStep) : i
+  }
   const end = candleIndexAt(candles, t + srcStep - 1, chartStep)
   if (kind === 'close' || price === undefined || end < 0) return end
   let from = end

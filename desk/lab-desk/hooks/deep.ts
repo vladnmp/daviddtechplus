@@ -4,7 +4,7 @@
 // nothing is sent anywhere else. Pure parsing and merging here; the reads go through the `get` handed in.
 import type { Candle } from '../types'
 import type { Funding } from './honest'
-import { homeCoin } from './venues'
+import { baseAt, brokerParts, homeCoin, unitsOf } from './venues'
 
 /** Most candles kept per coin and interval: 1h, 4h and 1d reach back to 2019. */
 export const DEEP_MAX = 65_000
@@ -17,32 +17,19 @@ const HOUR = 3_600_000
 const DAY = 86_400_000
 export const DEEP_STEP: Record<string, number> = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': HOUR, '4h': 4 * HOUR, '1d': DAY, '1w': 7 * DAY }
 
-/** Hyperliquid coins whose Binance perp is not 1000<NAME>USDT, and how many of its units make one Hyperliquid unit. */
-const BINANCE_ODD: Record<string, { symbol: string; per: number }> = { kNEIRO: { symbol: 'NEIROUSDT', per: 1000 } }
-/** Hyperliquid coins whose Bybit perp is not named like Binance's. */
-const BYBIT_ODD: Record<string, string> = { kSHIB: 'SHIB1000USDT', kNEIRO: '1000NEIROCTOUSDT' }
+/** Hyperliquid's name, or another broker's, as Binance's USDT perp: BTC → BTCUSDT, kPEPE and Kraken's PEPE → 1000PEPEUSDT, kNEIRO → NEIROUSDT. */
+export const binanceSymbol = (named: string): string => `${baseAt('binance', homeCoin(named))}USDT`
 
-/** Hyperliquid's name as Binance's USDT perp: BTC → BTCUSDT, kPEPE → 1000PEPEUSDT, kNEIRO → NEIROUSDT. */
-export function binanceSymbol(named: string): string {
-  const coin = homeCoin(named)
-  const odd = BINANCE_ODD[coin]
-  if (odd) return odd.symbol
-  const k = /^k([A-Z0-9]+)$/.exec(coin)
-  return k ? `1000${k[1]}USDT` : `${coin.toUpperCase()}USDT`
-}
-
-/** Binance's candles in Hyperliquid's units (kNEIRO is 1000 NEIRO): prices times the factor, volume divided by it. */
+/** Binance's candles in the coin's own units (kNEIRO is 1000 NEIRO, Kraken's PEPE one of Binance's 1000): prices times the factor, volume divided by it. */
 export function toCoinUnits(coin: string, rows: Candle[]): Candle[] {
-  const per = BINANCE_ODD[coin]?.per ?? 1
+  const b = brokerParts(coin)
+  const own = b ? unitsOf(b.base) : /^k[A-Z0-9]+$/.test(coin) ? 1000 : 1
+  const per = own / unitsOf(baseAt('binance', homeCoin(coin)))
   return per === 1 ? rows : rows.map(c => ({ ...c, o: c.o * per, h: c.h * per, l: c.l * per, c: c.c * per, v: c.v / per }))
 }
 
-/** Hyperliquid's name as Bybit's USDT perp (open interest). */
-export function bybitSymbol(named: string): string {
-  const coin = homeCoin(named)
-  const k = /^k([A-Z0-9]+)$/.exec(coin)
-  return BYBIT_ODD[coin] ?? (k ? `1000${k[1]}USDT` : `${coin.toUpperCase()}USDT`)
-}
+/** Hyperliquid's name, or another broker's, as Bybit's USDT perp (open interest). */
+export const bybitSymbol = (named: string): string => `${baseAt('bybit', homeCoin(named))}USDT`
 
 export function klinesUrl(symbol: string, interval: string, from: number): string {
   return `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&startTime=${from}&limit=1500`

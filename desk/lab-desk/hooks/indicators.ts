@@ -84,11 +84,23 @@ export const COMPARE_INK = '#29b6f6'
 
 /**
  * TradingView's Compare: another coin's closes laid over the chart from the first candle at or after `from` (ms), scaled
- * so both start at the same point; the legend reads it as % change. Candles are matched by time; gaps stay empty. One
+ * so both start at the same point; the legend reads it as % change. Candles are matched by time; gaps stay empty. Two
+ * brokers whose weeks open on different days share no time at all: there each candle takes the other coin's last one
+ * that had closed by then, and the newest candle its newest. One
  * anchor time for every view, so the pane, the terminal and Claude's sentence give the same numbers.
  */
 export function compareStudy(coin: string, base: readonly Candle[], other: readonly Candle[], from: number): Study | null {
-  const byT = new Map(other.map(c => [c.t, c.c]))
+  let byT = new Map(other.map(c => [c.t, c.c]))
+  const week = 7 * 86_400_000
+  if (base.length > 1 && (base[1] as Candle).t - (base[0] as Candle).t === week && !base.some(c => byT.has(c.t))) {
+    const newest = other.at(-1)
+    const last = base.at(-1) as Candle
+    const pairs = base.flatMap((c): [number, number][] => {
+      const o = c === last && newest && newest.t > c.t && newest.t < c.t + week ? newest : other.findLast(x => x.t <= c.t)
+      return o && o.t > c.t - week ? [[c.t, o.c]] : []
+    })
+    byT = new Map(pairs)
+  }
   let k = base.findIndex(c => c.t >= from)
   if (k < 0) return null
   while (k < base.length && !byT.get((base[k] as Candle).t)) k++

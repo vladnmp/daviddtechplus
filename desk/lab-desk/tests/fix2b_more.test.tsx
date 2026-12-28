@@ -116,7 +116,7 @@ test('chart_read after the tour: the since and New-in lines before the CSV', { t
   const csvAt = rows.findIndex(l => /^Last 30 candles:$/.test(l))
   expect(rows.slice(csvAt - 2, csvAt)).toEqual([
     'Since yesterday: last test BTC 1h: rsi < 35 hold 24 (2 tries there so far).',
-    'New in 1.5.9: pick your broker next to the coin: Kraken, Coinbase, Binance and Bybit beside Hyperliquid, each with its own prices, candles and fee (/lab-chart BTC kraken). More: /lab new',
+    'New in 1.5.10: coins of Kraken, Coinbase, Binance and Bybit work right in tests, alerts and lists (/lab-test btc bybit funding < 0 hold 8 on 1h). More: /lab new',
   ])
   expect(rows.at(-1)).toMatch(/^Market data: /)
 })

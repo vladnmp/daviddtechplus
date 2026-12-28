@@ -10,18 +10,22 @@ import type { Candle, CoinCtx, Market, TroubleKind } from '../types'
 import { BrokerError, answerOf, brokerBook, brokerCandles, brokerFunding, brokerPrice, glue } from './brokers'
 import type { BrokerGet, Seam } from './brokers'
 import { INTERVALS } from './data'
-import { DoorError, brokerNote, kindOfError } from './door'
-import { BROKERS, brokerKey, brokerName, brokerParts, brokerWords, homeCoin, baseAt, pairOf } from './venues'
+import { DoorError, brokerNote, inTime, kindOfError } from './door'
+import { BROKERS, brokerKey, brokerName, brokerParts, brokerWords, homeCoin, baseAt, pairOf, unitsOf } from './venues'
 import type { BrokerCoin, BrokerId } from './venues'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 
+/** A broker's answer is waited for this long: one that never comes would hold up every later read of that coin. */
+const ANSWER_MS = 20_000
+
 /** One read of a broker's address, its text as it came. */
 function getOf($: EngineInterface): BrokerGet {
-  return async (_id, url) => {
-    const r = await $.http.fetch(url, { method: 'GET' })
-    return { status: r.status, text: r.text }
+  return async (id, url) => {
+    const got = await inTime($, $.http.fetch(url, { method: 'GET' }), ANSWER_MS)
+    if (got === null) throw new Error(`${BROKERS[id].name} did not answer in time`)
+    return { status: got.value.status, text: got.value.text }
   }
 }
 
@@ -43,13 +47,15 @@ async function noted<T>($: EngineInterface, id: BrokerId, run: () => Promise<T>)
 // ---- candles --------------------------------------------------------------------------------------------------------
 
 /** What is kept of one coin and timeframe: the broker's own candles since `from`, and the older ones another broker gave. */
-type Kept = { own: Candle[]; from: number; readAt: number; older: Candle[]; olderFrom: number; seam: Seam | null; /** Looked for older ones up to here and found none that agree. */ noneAt: number | null }
+type Kept = { own: Candle[]; from: number; readAt: number; older: Candle[]; olderFrom: number; seam: Seam | null; /** Looked for older ones up to here and found none that agree. */ noneAt: number | null; /** Another broker did not answer then: asked again a minute later. */ failedAt: number | null }
 const kept = new Map<string, Kept>()
 const KEEP = 16
 /** One read of a coin and timeframe at a time: the next asker waits and finds it topped up. */
 const flights = new Map<string, Promise<unknown>>()
 /** Read this lately, the candles are not asked for again. */
 const FRESH_MS = 2_500
+/** A broker that could not be asked for the older candles is asked again after this long. */
+const AGAIN_MS = 60_000
 /** Shared candles compared before another broker's candles may stand in for older ones. */
 const SHARED = 400
 /** More candles than this asked at once is a test's history: it waits for the older ones; a chart draws first and gets them at its next read. */
@@ -69,9 +75,16 @@ async function fillOlder($: EngineInterface, c: BrokerCoin, interval: string, st
   const first = k.own[0]
   if (!first) return
   const to = (k.own[Math.min(SHARED, k.own.length - 1)] as Candle).t
+  let isAnswered = true
+  k.failedAt = null
   for (const twin of twinsOf(c)) {
-    const rows = await noted($, twin.id, () => brokerCandles(getOf($), twin, interval, from, to, ms => $.clock.sleep(ms).catch(() => undefined))).catch(() => [])
-    const got = glue(k.own, rows, brokerName(brokerKey(twin)) ?? '')
+    const rows = await noted($, twin.id, () => brokerCandles(getOf($), twin, interval, from, to, ms => $.clock.sleep(ms).catch(() => undefined))).catch((err: unknown) => {
+      if (!(err instanceof DoorError && err.kind === 'gone')) isAnswered = false
+      return []
+    })
+    // Binance counts PEPE by the thousand, Kraken one by one.
+    const per = unitsOf(c.base) / unitsOf(twin.base)
+    const got = glue(k.own, per === 1 ? rows : rows.map(x => ({ ...x, o: x.o * per, h: x.h * per, l: x.l * per, c: x.c * per, v: x.v / per })), brokerName(brokerKey(twin)) ?? '')
     if (!got.seam) continue
     k.older = got.rows.filter(x => x.t < first.t && x.t + step > from)
     k.olderFrom = from
@@ -79,7 +92,8 @@ async function fillOlder($: EngineInterface, c: BrokerCoin, interval: string, st
     k.noneAt = null
     return
   }
-  k.noneAt = from
+  if (isAnswered) k.noneAt = from
+  else k.failedAt = await $.clock.now()
 }
 
 /** A broker's candles between two times, kept and topped up; older ones from another broker in front where it gives none itself. */
@@ -94,7 +108,7 @@ async function candlesOf($: EngineInterface, c: BrokerCoin, interval: string, fr
     const ask = (a: number, b: number) => noted($, c.id, () => brokerCandles(getOf($), c, interval, a, b, ms => $.clock.sleep(ms).catch(() => undefined)))
     if (!k) {
       // Kraken gives its newest 720 whatever is asked: all of them are kept.
-      k = { own: await ask(c.id === 'kraken' ? 0 : from, Math.max(to, now)), from, readAt: now, older: [], olderFrom: Infinity, seam: null, noneAt: null }
+      k = { own: await ask(c.id === 'kraken' ? 0 : from, Math.max(to, now)), from, readAt: now, older: [], olderFrom: Infinity, seam: null, noneAt: null, failedAt: null }
     } else {
       if (now - k.readAt > FRESH_MS && to > k.readAt - step) {
         const last = k.own.at(-1)
@@ -103,7 +117,7 @@ async function candlesOf($: EngineInterface, c: BrokerCoin, interval: string, fr
         // Away for long (the PC slept), what came may not reach what is kept: then it starts anew, never with a hole.
         const isJoined = !last || (start !== undefined && start.t <= last.t + step)
         if (start !== undefined && isJoined) k.own = [...k.own.filter(x => x.t < start.t), ...add]
-        else if (start !== undefined) k = { own: add, from: start.t, readAt: now, older: [], olderFrom: Infinity, seam: null, noneAt: null }
+        else if (start !== undefined) k = { own: add, from: start.t, readAt: now, older: [], olderFrom: Infinity, seam: null, noneAt: null, failedAt: null }
         k.readAt = now
       }
       if (from < k.from && c.id !== 'kraken') {
@@ -129,8 +143,10 @@ async function candlesOf($: EngineInterface, c: BrokerCoin, interval: string, fr
   }
   const k = await inTurn(read)
   const first = k.own[0]
-  if (c.id === 'kraken' && first && from < first.t && k.own.length >= SHARED / 2 && from < Math.min(k.olderFrom, k.noneAt ?? Infinity)) {
-    const fill = inTurn(() => (from < Math.min(k.olderFrom, k.noneAt ?? Infinity) ? fillOlder($, c, interval, step, from, k) : Promise.resolve()))
+  const isDue = async () => from < Math.min(k.olderFrom, k.noneAt ?? Infinity) && (k.failedAt === null || Math.abs((await $.clock.now()) - k.failedAt) > AGAIN_MS)
+  // Weeks: Kraken's newest 720 are all it has, and its week opens on another day than the others' does.
+  if (c.id === 'kraken' && interval !== '1w' && first && from < first.t && k.own.length >= SHARED / 2 && (await isDue())) {
+    const fill = inTurn(async () => ((await isDue()) ? fillOlder($, c, interval, step, from, k) : Promise.resolve()))
     // A chart is drawn from its own candles at once; whoever asks for more, or for older ones alone, waits.
     if ((to - from) / step > CHART_SPAN || to < first.t) await fill.catch(() => undefined)
     else fill.catch(() => undefined)
@@ -142,6 +158,13 @@ async function candlesOf($: EngineInterface, c: BrokerCoin, interval: string, fr
 export function seamOf(coin: string, interval: string): Seam | null {
   const c = brokerParts(coin)
   return c ? (kept.get(`${brokerKey(c)} ${interval}`)?.seam ?? null) : null
+}
+
+/** Why Kraken's candles have no older ones in front: nobody to ask answered (`busy`), or none agrees closely enough (`none`); null when they are there or were not asked for. */
+export function olderMissing(coin: string, interval: string): 'busy' | 'none' | null {
+  const c = brokerParts(coin)
+  const k = c?.id === 'kraken' ? kept.get(`${brokerKey(c)} ${interval}`) : undefined
+  return !k || k.seam ? null : k.failedAt !== null ? 'busy' : k.noneAt !== null ? 'none' : null
 }
 
 // ---- the questions of the one door ------------------------------------------------------------------------------------
@@ -243,6 +266,9 @@ export function withBrokers(m: Market | null, now: number): Market | null {
 /** The pairs found so far, by broker and what was typed: a pair does not come and go within a session. */
 const found = new Map<string, string>()
 
+/** Whether a pair is known to be there: asked for this session and found, or its price read. */
+export const isFound = (coin: string): boolean => prices.has(coin) || [...found.values()].includes(coin)
+
 /** `next`: the same coin at a broker that does answer here, as typed ("BTC kraken"). */
 export type Resolved = { coin: string } | { error: string; isGone: boolean; next?: string }
 
@@ -265,6 +291,8 @@ export async function brokerCoin($: EngineInterface, id: BrokerId, typed: string
     try {
       const { coin } = await readPrice($, c)
       found.set(key, coin)
+      // Known by its full name as well: a moment without an answer later on does not make it unknown again.
+      found.set(`${id} ${base}/${quote}`, coin)
       return { coin }
     } catch (err) {
       // Closed to the member's country (Binance and Bybit in the US): waiting does not help, another broker does.
@@ -284,9 +312,10 @@ export async function brokerCoin($: EngineInterface, id: BrokerId, typed: string
 /**
  * A text with every broker's coin in it by its full name ("btc 1h on kraken" -> "kraken:BTC/USD 1h"); a broker alone is
  * the coin on the chart there, "hyperliquid" the same coin back home. `error` when one could not be found: nothing is
- * guessed. A pair Coinbase does not have leaves the text as it was typed: "nvda coinbase" are two stocks.
+ * guessed. A pair Coinbase does not have leaves the text as it was typed: "nvda coinbase" are two stocks, but not where
+ * one coin is asked for (`isOne`).
  */
-export async function brokerText($: EngineInterface, text: string, chartCoin: string | null): Promise<{ text: string } | { error: string; next?: string }> {
+export async function brokerText($: EngineInterface, text: string, chartCoin: string | null, isOne = false): Promise<{ text: string } | { error: string; next?: string }> {
   const { asked, fill } = brokerWords(text)
   if (asked.length === 0) return { text }
   // "coinbase" alone is the stock, as before; "on coinbase" and "btc coinbase" are the broker.
@@ -300,13 +329,16 @@ export async function brokerText($: EngineInterface, text: string, chartCoin: st
       continue
     }
     if (typed !== null && typed.startsWith('xyz:')) return { error: `${BROKERS[a.id].name} has crypto coins, and the chart shows a market it does not have. Name a coin with it, like BTC.` }
-    const got = await brokerCoin($, a.id, typed ?? 'BTC')
+    // The broker alone: the chart's coin there, in the chart's own money where it has that (euros stay euros).
+    const money = a.coin === null ? brokerParts(chartCoin)?.quote : undefined
+    const inMoney = money !== undefined && !/^USD/.test(money) && BROKERS[a.id].quotes.includes(money) ? await brokerCoin($, a.id, `${typed}/${money}`) : null
+    const got = inMoney && 'coin' in inMoney ? inMoney : await brokerCoin($, a.id, typed ?? 'BTC')
     if ('error' in got) {
       if (got.isGone && a.isListed && a.coin !== null) {
         names.push(a.coin)
         continue
       }
-      if (got.isGone && a.id === 'coinbase' && a.coin !== null) return { text }
+      if (got.isGone && a.id === 'coinbase' && a.coin !== null && !isOne) return { text }
       return { error: got.error, ...(got.next ? { next: got.next } : {}) }
     }
     names.push(got.coin)

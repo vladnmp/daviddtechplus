@@ -11,7 +11,7 @@ import { pineScript } from '../hooks/export'
 import { MAX_MARKS, PLAN_FORM, addMarks, markFrom, markText, parseMark, planOutcome, planOutcomeText, planWords } from '../hooks/marks'
 import { CHART_TOOL_NAME, READ_TOOL_NAME } from '../hooks/register'
 import { deskSvg } from '../hooks/svg'
-import { NOW, engine, typed } from './fixtures'
+import { NOW, engine, typed, rowsIn } from './fixtures'
 
 const HOUR = 3_600_000
 const BANNED = /\b(buy|sell|signals?|targets?|edge|expected move)\b/i
@@ -278,7 +278,7 @@ test('/lab-mark plan draws it, says it in the spec\'s words with the Next line, 
   expect((await $.command.run(typed('lab-mark', ''))).text).toMatch(/BTC marks: plan \(a drawing only\) long from 47,120, stop 45,235, take profit 49,005, from 2026-11-16 12:00: Counts from the next candle\./)
   expect((await $.command.run(typed('lab-mark', 'help'))).text).toContain(`Plan, a drawing only: ${PLAN_FORM}.`)
   // Drawn from the last candle shown, and the moment it was drawn kept with it.
-  expect(store.get('marks')).toEqual([{ coin: 'BTC', kind: 'plan', price: 47120, stop: 45235, take: 49005, t: NOW - HOUR, label: 'plan', at: NOW }])
+  expect(rowsIn(store.get('marks'))).toEqual([{ coin: 'BTC', kind: 'plan', price: 47120, stop: 45235, take: 49005, t: NOW - HOUR, label: 'plan', at: NOW }])
   expect(r).not.toMatch(BANNED)
 })
 

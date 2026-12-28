@@ -117,6 +117,9 @@ export const BAND = {
   },
 } as const
 
+/** The marks or layers in a saved list: each names a coin. The list's own last row (register's JOINED) does not. */
+export const rowsIn = <T,>(saved: unknown): T[] => (Array.isArray(saved) ? saved : []).filter((x): x is T => typeof (x as { coin?: unknown } | null)?.coin === 'string')
+
 /** /<command> typed in a 120-column terminal. */
 export function typed(command: string, args: string) {
   return { command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } } as const

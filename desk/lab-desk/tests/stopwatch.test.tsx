@@ -506,7 +506,7 @@ test('noticeSet keeps the choice where the watch reads it: off ends the reads wi
   // With the bell's trades off as well: each switch silences only its own voice.
   const { clock, store, s, reads } = await deskOf($, on, book([posRow('BTC', '0.25', '95000.0')]), {}, { bellOff: ['trades'] })
   // The function alone, on the desk's own store; typed and through chart_trades it is tested where those are wired.
-  const only = { store: { set: async (key: string, value: unknown) => void store.set(key, value) } } as never
+  const only = { clock: { now: async () => NOW, after: () => ({ cancel: () => undefined }) }, store: { set: async (key: string, value: unknown) => void store.set(key, value) } } as never
   await clock.advance(2 * MIN)
   expect(reads()).toEqual([12, 4])
   expect(await noticeSet(only, false)).toMatch(/^No-stop notice off\. /)

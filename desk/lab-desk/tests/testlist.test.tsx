@@ -212,13 +212,13 @@ test('absolute path in the store', { timeoutMs: 120_000 }, async ($, on) => {
   expect(Number(/of the (\d+) unseen trades|All (\d+) unseen trades/.exec(text)?.slice(1).find(x => x !== undefined))).toBe(e.n)
   // A new session (nothing in memory) has the list back from the stored path alone.
   testListReset()
-  const fake = { store: { get: async (k: string) => w.store.get(k) }, fs: { read: async (p: string) => (p === e.path ? csv : Promise.reject(new Error('no such file'))) } }
+  const fake = { clock: { now: async () => NOW, after: () => ({ cancel: () => undefined }) }, store: { get: async (k: string) => w.store.get(k) }, fs: { read: async (p: string) => (p === e.path ? csv : Promise.reject(new Error('no such file'))) } }
   expect(await restoreTestLists(fake as never)).toEqual(entries)
   expect(testListOf('BTC', 'test')?.rows).toEqual(back?.rows ?? [])
   expect(testListOf('BTC', 'test')?.path).toBe(e.path)
   // A file moved or deleted simply gives no list.
   testListReset()
-  expect(await restoreTestLists({ store: fake.store, fs: { read: async () => Promise.reject(new Error('gone')) } } as never)).toEqual([])
+  expect(await restoreTestLists({ clock: fake.clock, store: fake.store, fs: { read: async () => Promise.reject(new Error('gone')) } } as never)).toEqual([])
   expect(testListOf('BTC', 'test')).toBeNull()
   // A list written by hand in another shape is not taken for one.
   expect(parseListCsv('time,open\n1,2\n')).toBeNull()

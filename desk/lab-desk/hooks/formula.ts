@@ -637,7 +637,7 @@ def _rsi_na(src, n):
     for x in src[k:]:
         last = x if x is not None else last
         held.append(last)
-    return [None] * k + rsi(held, n)
+    return [None] * k + rsi(held, n) if held else [None] * k
 `
 
 /**

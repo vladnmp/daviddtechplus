@@ -9,6 +9,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Candle, Layer, Mark, PastView, PickedTrade, TestListEntry, TradeInfo } from '../types'
 import { INTERVALS, fmtPrice } from './data'
+import { readNote, saveNote } from './door'
 import { intervalWord, layerMarks, madeOn, tradeInfoOf } from './layers'
 import { dayWords, fillReach, reachAll, reachNeedsFill, whenWords } from './reach'
 import type { ReachRead } from './reach'
@@ -340,9 +341,10 @@ export async function writeListFile($: EngineInterface, list: TestList, word: st
 /**
  * Writes a list's CSV into lab-charts/ in the working folder and saves its ABSOLUTE path in the store (key
  * "testlist"), so a later session, wherever it starts, finds the file. The list is kept in memory either way; the
- * entries now saved are returned (for the `testlists` atom), or null when the file could not be written.
+ * entries now saved are returned (for the `testlists` atom), or null when the file could not be written. When the saved
+ * ones could not be read just now, nothing is written over them: `own` (this window's) and the new one are returned.
  */
-export async function saveTestList($: EngineInterface, list: TestList, word: string): Promise<{ file: string; entries: TestListEntry[] } | null> {
+export async function saveTestList($: EngineInterface, list: TestList, word: string, own: readonly TestListEntry[] = []): Promise<{ file: string; entries: TestListEntry[] } | null> {
   putTestList(list)
   let file: string
   try {
@@ -354,9 +356,10 @@ export async function saveTestList($: EngineInterface, list: TestList, word: str
   const path = cwd ? `${cwd.replace(/[\\/]+$/, '')}/${file}` : file
   putTestList({ ...list, path })
   const entry: TestListEntry = { coin: list.coin, layer: list.layer, interval: list.interval, path, n: list.rows.length, won: wonOf(list), at: list.at, ...(list.layerAt !== undefined ? { layerAt: list.layerAt } : {}) }
-  const before = entriesFrom(await $.store.get(TEST_LIST_KEY).catch(() => undefined)).filter(e => !(e.coin === entry.coin && e.layer === entry.layer))
+  const got = await readNote($, TEST_LIST_KEY)
+  const before = (got ? entriesFrom(got.value) : own).filter(e => !(e.coin === entry.coin && e.layer === entry.layer))
   const entries = [...before, entry].slice(-TEST_LISTS_KEPT)
-  await $.store.set(TEST_LIST_KEY, entries).catch(() => undefined)
+  if (got) await saveNote($, TEST_LIST_KEY, entries)
   return { file, entries }
 }
 
@@ -365,9 +368,12 @@ export async function saveTestList($: EngineInterface, list: TestList, word: str
  * before it first needs a list). A file that was moved or deleted simply gives no list until the next test. A list
  * already in memory (a test just ran) stays. Returns the entries read, for the `testlists` atom; `failed`, when given,
  * gets each entry whose file could not be read at all (not one read with no trades in it), so the caller may try again.
+ * Null when it could not be read which there are.
  */
-export async function restoreTestLists($: EngineInterface, failed?: TestListEntry[]): Promise<TestListEntry[]> {
-  const entries = entriesFrom(await $.store.get(TEST_LIST_KEY).catch(() => undefined))
+export async function restoreTestLists($: EngineInterface, failed?: TestListEntry[]): Promise<TestListEntry[] | null> {
+  const got = await readNote($, TEST_LIST_KEY)
+  if (!got) return null
+  const entries = entriesFrom(got.value)
   const back: TestListEntry[] = []
   for (const e of entries) {
     const held = testListOf(e.coin, e.layer)

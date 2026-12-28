@@ -10,7 +10,7 @@ import { pineScript } from '../hooks/export'
 import { autoFib, autoTrend, fibPrices, markFrom, markText, parseMark, swings, trendAt } from '../hooks/marks'
 import { CHART_TOOL_NAME } from '../hooks/register'
 import { deskSvg } from '../hooks/svg'
-import { NOW, engine, typed } from './fixtures'
+import { NOW, engine, typed, rowsIn } from './fixtures'
 
 function memStore(on: On): Map<string, unknown> {
   const m = new Map<string, unknown>()
@@ -114,7 +114,7 @@ test('/lab-mark trend and fib, and the chart tool, on a live chart', { timeoutMs
   const list = (await $.command.run(typed('lab-mark', ''))).text ?? ''
   expect(list).toMatch(/Trend line: \/lab-mark trend lows/)
   expect((await $.command.run(typed('lab-mark', 'fib 1 2 3'))).text).toMatch(/^Drew fib 1 → 2/)
-  expect(store.get('marks')).toHaveLength(2)
+  expect(rowsIn(store.get('marks'))).toHaveLength(2)
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = String((await $.tool.call({ tool: CHART_TOOL_NAME, clear_marks: true, marks: [{ kind: 'fib', price: 60000, to: 66000 }] })).result ?? '')

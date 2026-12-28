@@ -11,7 +11,7 @@ import type { EngineInterface } from 'claude-code'
 import type { StopState, TroubleKind } from '../types'
 import { BELL_FROM } from './bellstore'
 import { HeldBack } from './budget'
-import { DoorError, kindOfError } from './door'
+import { DoorError, kindOfError, readNote, saveNote } from './door'
 import { fillsIn, someFillsIn } from './fills'
 import type { Fill } from './fills'
 import { readKind } from './kinds'
@@ -142,7 +142,8 @@ export async function freshFills($: EngineInterface, ask?: FillsAsk): Promise<Fr
   }
   const failed = (answer: Answer<Fill>): FreshFills => ({ of, at: 0, from: 0, answer, news: [], isCut: false })
   // Read at every look: another window moves it too. Notes that refuse leave this window its own of the last look.
-  const saved = await $.store.get(BELL_FROM).then(v => ({ note: bellFromOf(v, of) }), () => null)
+  const read = await readNote($, BELL_FROM)
+  const saved = read && { note: bellFromOf(read.value, of) }
   if (saved === null) noteUnreadAt = now
   const note = saved?.note ?? (lastNote?.of === of ? lastNote : null)
   const was = hand?.of === of ? hand : null
@@ -234,11 +235,11 @@ export function bellFromOf(v: unknown, of: string): BellFrom | null {
 export async function fillsTold($: EngineInterface, got: FreshFills): Promise<void> {
   const rows = rowsIn(got.answer)
   if (got.of === null || rows === null || (lastNote === null && got.at === noteUnreadAt)) return
-  const saved = await $.store.get(BELL_FROM).then(v => ({ v }), () => null)
-  const was = (saved ? bellFromOf(saved.v, got.of) : null) ?? (lastNote?.of === got.of ? lastNote : null)
+  const saved = await readNote($, BELL_FROM)
+  const was = (saved ? bellFromOf(saved.value, got.of) : null) ?? (lastNote?.of === got.of ? lastNote : null)
   const next = fromAfter(was, got.of, was ? rows.filter(f => f.time >= was.t) : rows, got.from, got.at)
   // The first look at a very busy address ends before its newest fills: those the next looks bring are old trades too, never told.
   lastNote = was === null && got.isCut && next.t < got.at - LAST_MS ? { ...next, t: got.at - LAST_MS, ids: [] } : next
-  await $.store.set(BELL_FROM, lastNote).catch(() => undefined)
+  await saveNote($, BELL_FROM, lastNote)
 }
 // (end of freshFills)

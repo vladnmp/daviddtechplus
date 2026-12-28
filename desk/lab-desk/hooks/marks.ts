@@ -115,7 +115,7 @@ export function parseMark(coin: string, text: string, candles: readonly Candle[]
   }
   if (head === 'trend' || head === 'trendline') {
     const side = /^(highs?|top|tops|resistance)$/i.test(words[1] ?? '') ? 'high' : 'low'
-    return autoTrend(coin, candles, side) ?? { error: `No two swing ${side}s in the recent candles yet; try a longer timeframe.` }
+    return autoTrend(coin, candles, side) ?? { error: candles.length === 0 ? 'Not enough candles for a trend line yet; try again when the chart has loaded.' : `No two swing ${side}s in the recent candles yet; try a longer timeframe.` }
   }
   const a = priceOf(words[0] ?? '')
   if (a === null)

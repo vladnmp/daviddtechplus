@@ -17,7 +17,7 @@ import { candleIndexAt } from '../hooks/draw'
 import { markFrom, noteAt, parsePlan } from '../hooks/marks'
 import { CHART_TOOL_NAME } from '../hooks/register'
 import { deskSvg } from '../hooks/svg'
-import { NOW, PANE, TF, candlesFixture, engine, rollUp, timeframes, typed } from './fixtures'
+import { NOW, PANE, TF, candlesFixture, engine, rollUp, timeframes, typed, rowsIn } from './fixtures'
 
 const MIN = 60_000
 const { m5, m15, h1, h4 } = timeframes(96)
@@ -185,7 +185,7 @@ test('plans carry no step: the chart tool stamps notes only, with the chart\'s c
     ],
   })
   expect(String(r.result)).not.toMatch(/skipped/)
-  const kept = store.get('marks') as Mark[]
+  const kept = rowsIn<Mark>(store.get('marks'))
   expect(kept.map(m => m.kind)).toEqual(['note', 'plan', 'plan', 'level', 'zone', 'fib', 'trend'])
   expect(kept.filter(m => 'step' in m).map(m => [m.kind, m.step])).toEqual([['note', TF.h1]])
   // On 15m the note is stamped with 15m.
@@ -247,7 +247,7 @@ test('E2E: a note put on 1h, then the Timeframe set to 15m: its arrow is over th
   expect(hour.c > hour.o).toBe(true)
   const r = await $.tool.call({ tool: CHART_TOOL_NAME, marks: [{ time: isoOf(hour.t + 20 * MIN), label: 'news' }] })
   expect(String(r.result)).not.toMatch(/skipped/)
-  expect((store.get('marks') as Mark[]).map(m => [m.kind, m.t, m.step])).toEqual([['note', hour.t, TF.h1]])
+  expect(rowsIn<Mark>(store.get('marks')).map(m => [m.kind, m.t, m.step])).toEqual([['note', hour.t, TF.h1]])
 
   // Control: on 1h the arrow is over that hour.
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -262,5 +262,5 @@ test('E2E: a note put on 1h, then the Timeframe set to 15m: its arrow is over th
   await pane15.unmount()
   expect(notedCandles(svg15, parsed(rows['15m'] ?? [])).map(k => (k ? isoOf(k.t) : null))).toEqual([isoOf(hour.t + 45 * MIN)])
   // The stored note is the one put on 1h.
-  expect((store.get('marks') as Mark[]).map(m => [m.t, m.step])).toEqual([[hour.t, TF.h1]])
+  expect(rowsIn<Mark>(store.get('marks')).map(m => [m.t, m.step])).toEqual([[hour.t, TF.h1]])
 })

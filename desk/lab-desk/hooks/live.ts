@@ -83,10 +83,27 @@ export function feedQuery(url: string, lastId: string | null, since = 0): string
   return lastId ? `${url}?after=${lastId}` : since > 0 ? `${url}?since=${since}` : url
 }
 
-/** The kept list with new alerts added (no repeats by id), newest last, at most MAX_KEPT. */
+/** One alert: its number and its time. Each account numbers its alerts from 1, so the number alone is not one alert once the link is another account's. */
+export const alertKey = (a: TvAlert): string => `${a.id} ${a.at}`
+
+/** The kept list with new alerts added (no repeats), newest last, at most MAX_KEPT. */
 export function keepAlerts(kept: readonly TvAlert[], fresh: readonly TvAlert[]): TvAlert[] {
-  const seen = new Set(kept.map(a => a.id))
-  return [...kept, ...fresh.filter(a => !seen.has(a.id))].sort((a, b) => a.at - b.at).slice(-MAX_KEPT)
+  const seen = new Set(kept.map(alertKey))
+  return [...kept, ...fresh.filter(a => !seen.has(alertKey(a)))].sort((a, b) => a.at - b.at).slice(-MAX_KEPT)
+}
+
+/** How far a feed was read: whose it is (the part of the link the screen shows, the same when the link is renewed) and the last number read; null: none yet. */
+export type FeedCursor = {
+  of: string
+  id: string | null
+  /** The next read brings in alerts from before this time that are no news (another account's, or read before): without a word, in the next session too. */
+  quietTo?: number
+}
+export const accountOf = (link: string): string => /\/tv\/([0-9a-f]{20})/.exec(link)?.[1] ?? ''
+export function cursorOf(raw: unknown): FeedCursor | null {
+  const o = (raw ?? {}) as Record<string, unknown>
+  if (typeof o.of !== 'string') return null
+  return { of: o.of, id: typeof o.id === 'string' && /^[0-9a-f]{1,16}$/.test(o.id) ? o.id : null, ...(typeof o.quietTo === 'number' && o.quietTo > 0 ? { quietTo: o.quietTo } : {}) }
 }
 
 export function lastId(kept: readonly TvAlert[]): string | null {

@@ -22,7 +22,7 @@ function pc(note?: BellFrom) {
   const store = new Map<string, unknown>(note ? [['bellFrom', note]] : [])
   const p = { store, fills: [] as Raw[], asked: [] as [number, number][], isRefused: false, isDown: false }
   const $ = {
-    clock: { now: async () => NOW },
+    clock: { now: async () => NOW, after: () => ({ cancel: () => undefined }) },
     store: {
       get: async (k: string) => {
         if (p.isRefused) throw new Error('the notes refuse')

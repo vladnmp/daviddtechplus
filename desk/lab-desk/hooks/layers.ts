@@ -45,16 +45,55 @@ export function inkOf(v: unknown): string | null {
   return /^#[0-9a-f]{6}$/.test(s) ? s : null
 }
 
-/** A time in ms from ms, seconds, or an ISO text (UTC when it names no zone); null when unreadable. */
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
+const WEEKDAY = /^(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?= )/i
+/** A clock time ("08:00", "8:00:15.250 PM") with the zone it names, if any: UTC, GMT, Z, +01:00 or GMT+0100. */
+const CLOCK = /(?:^|[\sT,])(\d{1,2}):(\d\d)(?::(\d\d)(?:\.(\d{1,9}))?)?(?:\s*([ap])m)?(?:\s*(?:z|utc|gmt|(?:utc|gmt)?([+-])(\d\d):?(\d\d)))?(?=$|[\s,])/i
+
+/** The day of a written date as [year, month, day], when it has a 4-digit year and says which number is the month; else null. */
+function dayOf(s: string): [number, number, number] | null {
+  let m = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(s)
+  if (m) return [Number(m[1]), Number(m[3]), Number(m[4])]
+  const month = (word = ''): number => MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1
+  if ((m = new RegExp(`^${MONTH}\\.? (\\d{1,2}) (\\d{4})$`, 'i').exec(s))) return [Number(m[3]), month(m[1]), Number(m[2])]
+  if ((m = new RegExp(`^(\\d{1,2})[ -]${MONTH}\\.?[ -](\\d{4})$`, 'i').exec(s))) return [Number(m[3]), month(m[2]), Number(m[1])]
+  if (!(m = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/.exec(s))) return null
+  // "11/24/2026" and "24.11.2026" are one day each; "03/04/2026" is in March for some and in April for others.
+  const [a, b, year] = [Number(m[1]), Number(m[3]), Number(m[4])]
+  if (a <= 12 && b <= 12 && a !== b) return null
+  return a > 12 ? [year, b, a] : [year, a, b]
+}
+
+/**
+ * A time in ms from ms, seconds, an ISO text or a written date (all UTC when they name no zone). A text with anything
+ * else in it (another zone, no year, other words) is null: a time guessed from it would paint hours or years off.
+ */
 export function timeOf(v: unknown): number | null {
   if (typeof v === 'number' && Number.isFinite(v)) return v < 1e11 ? v * 1000 : v
   if (typeof v !== 'string' || v.trim() === '') return null
   const s = v.trim()
   if (/^\d+(\.\d+)?$/.test(s)) return timeOf(Number(s))
-  const zoned = /(z|[+-]\d\d:?\d\d)$/i.test(s) || !/\d[T ]\d/.test(s) ? s : `${s}Z`
-  const t = Date.parse(zoned.replace(' ', 'T'))
-  return Number.isFinite(t) ? t : null
+  // JavaScript writes the zone's name behind a date: "GMT+0100 (Central European Standard Time)".
+  const text = s.replace(/\s*\([^()]*\)$/, '')
+  const at = CLOCK.exec(text)
+  const day = dayOf((at ? text.replace(CLOCK, ' ') : text.replace(/\s*(?:utc|gmt)$/i, '')).replace(/[\s,]+/g, ' ').trim().replace(WEEKDAY, '').trim())
+  if (!day) return null
+  const [year, month, date] = day
+  const from = Date.UTC(year, month - 1, date)
+  // The 30th of February is no day.
+  if (month < 1 || new Date(from).getUTCMonth() !== month - 1 || new Date(from).getUTCDate() !== date) return null
+  if (!at) return from
+  const [hour, min, sec, zoneHour, zoneMin] = [at[1], at[2], at[3], at[7], at[8]].map(x => Number(x ?? 0)) as [number, number, number, number, number]
+  if (at[5] && (hour < 1 || hour > 12)) return null
+  const minutes = (at[5] ? (hour % 12) + (at[5].toLowerCase() === 'p' ? 12 : 0) : hour) * 60 + min
+  if (min > 59 || sec > 59 || minutes * 60 + sec > 86_400 || zoneHour > 23 || zoneMin > 59) return null
+  const off = (at[6] === '-' ? -1 : 1) * (zoneHour * 60 + zoneMin)
+  return from + (minutes - off) * 60_000 + sec * 1000 + Number((at[4] ?? '').padEnd(3, '0').slice(0, 3))
 }
+
+/** Said when times of a layer could not be read: what is missing on the chart, and the form that works. */
+const noTime = (name: string, n: number, what: 'point' | 'pin' | 'span'): string => `"${name}": ${n} ${what}(s) had no readable time (use ms or ISO UTC like 2026-11-24T08:00).`
 
 /** The candle a time falls in (open time ≤ t < next open), or null when it is before the first or after the last. */
 /** Paths ahead: at most this many, each at most MAX_AHEAD candles long. */
@@ -227,32 +266,48 @@ export function addLayers(all: readonly Layer[], coin: string, raw: unknown, can
       notes.push(`"${name}": kept the last ${MAX_POINTS} of ${points.length} points.`)
       points = points.slice(-MAX_POINTS)
     }
-    if (badTimes > 0) notes.push(`"${name}": ${badTimes} point(s) had no readable time (use ms or ISO UTC like 2026-11-24T08:00).`)
-    const pins: LayerPin[] = []
+    if (badTimes > 0) notes.push(noTime(name, badTimes, 'point'))
+    let pins: LayerPin[] = []
     if (Array.isArray(o.pins)) {
-      for (const p of (o.pins as unknown[]).slice(0, MAX_PINS)) {
+      let bad = 0
+      for (const p of o.pins as unknown[]) {
         const q = (p ?? {}) as Record<string, unknown>
         const t = timeOf(q.time ?? q.t)
-        if (t === null) continue
+        if (t === null) {
+          bad++
+          continue
+        }
         const dir = q.dir === 'down' || q.dir === 'dot' ? q.dir : 'up'
         const price = Number(q.price)
         const until = q.until === undefined ? null : timeOf(q.until)
         pins.push({ t, dir, ...(Number.isFinite(price) && q.price !== null && q.price !== undefined ? { price } : {}), ...(clean(q.label, NAME_MAX) ? { label: clean(q.label, NAME_MAX) } : {}), ...(until !== null ? { until } : {}), ...(q.isResult === true ? { isResult: true as const } : {}) })
       }
-      if ((o.pins as unknown[]).length > MAX_PINS) notes.push(`"${name}": ${MAX_PINS} pins at most; the rest were left out.`)
+      if (bad > 0) notes.push(noTime(name, bad, 'pin'))
+      if (pins.length > MAX_PINS) {
+        notes.push(`"${name}": kept the newest ${MAX_PINS} of ${pins.length} pins.`)
+        pins = [...pins].sort((a, b) => a.t - b.t).slice(-MAX_PINS)
+      }
     }
-    const spans: LayerSpan[] = []
+    let spans: LayerSpan[] = []
     if (Array.isArray(o.spans)) {
-      for (const p of (o.spans as unknown[]).slice(0, MAX_SPANS)) {
+      let bad = 0
+      for (const p of o.spans as unknown[]) {
         const q = (p ?? {}) as Record<string, unknown>
         const a = timeOf(q.from ?? q.time ?? q.t)
         const b = timeOf(q.to ?? q.time2 ?? q.t2)
-        if (a === null || b === null) continue
+        if (a === null || b === null) {
+          bad++
+          continue
+        }
         const isTrade = q.trade === 'won' || q.trade === 'lost'
         const info = isTrade ? tradeInfoOf(q.info) : null
         spans.push({ t: Math.min(a, b), t2: Math.max(a, b), ...(clean(q.label, NAME_MAX) ? { label: clean(q.label, NAME_MAX) } : {}), ...(isTrade ? { trade: q.trade as 'won' | 'lost' } : {}), ...(info ? { info } : {}) })
       }
-      if ((o.spans as unknown[]).length > MAX_SPANS) notes.push(`"${name}": ${MAX_SPANS} spans at most; the rest were left out.`)
+      if (bad > 0) notes.push(noTime(name, bad, 'span'))
+      if (spans.length > MAX_SPANS) {
+        notes.push(`"${name}": kept the newest ${MAX_SPANS} of ${spans.length} spans.`)
+        spans = [...spans].sort((a, b) => a.t2 - b.t2).slice(-MAX_SPANS)
+      }
     }
     let ahead: Layer['ahead'] | undefined
     const ah = o.ahead && typeof o.ahead === 'object' ? (o.ahead as { t?: unknown; paths?: unknown; median?: unknown }) : null

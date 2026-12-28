@@ -34,7 +34,7 @@ test('a list shows only for the layer it was pinned with: another layer of the s
   const entry = { coin: 'BTC', layer: 'test', interval: '1h', path: '/work/x.csv', n: 12, won: 8, at: list.at, layerAt: 5000 }
   expect(entriesFrom([entry, { ...entry, layerAt: 'x' }])).toEqual([entry])
   testListReset()
-  await restoreTestLists({ store: { get: async () => [entry] }, fs: { read: async () => csv } } as never)
+  await restoreTestLists({ clock: { now: async () => NOW, after: () => ({ cancel: () => undefined }) }, store: { get: async () => [entry] }, fs: { read: async () => csv } } as never)
   expect(testListOf('BTC', 'test')?.layerAt).toBe(5000)
   expect(menuList('BTC', null, on(9000))).toBeNull()
   // Once its layer left the chart the list stays off it, also for a layer of that name pinned at the very same moment.
@@ -144,7 +144,7 @@ test('after a restart the saved list still belongs to the saved layer: the store
   // The file as it was written (found by its name; the entry keeps the full path).
   const nameOf = (p: string) => p.replaceAll('\\', '/').split('/').at(-1) ?? ''
   const fileOf = (p: string) => [...w.files.entries()].find(([k]) => nameOf(k) === nameOf(p))?.[1]
-  await restoreTestLists({ store: { get: async (k: string) => w.store.get(k) }, fs: { read: async (p: string) => fileOf(p) ?? Promise.reject(new Error('no such file')) } } as never)
+  await restoreTestLists({ clock: { now: async () => NOW, after: () => ({ cancel: () => undefined }) }, store: { get: async (k: string) => w.store.get(k) }, fs: { read: async (p: string) => fileOf(p) ?? Promise.reject(new Error('no such file')) } } as never)
   const has = (name: string, at?: number) => layers.some(l => l.coin === 'BTC' && l.name === name && (at === undefined || l.at === at))
   expect(testListOf('BTC', 'test')?.layerAt).toBe(layer?.at)
   expect(menuList('BTC', null, has)?.rows.length).toBe(n)

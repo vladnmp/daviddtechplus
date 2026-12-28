@@ -9,7 +9,7 @@ import { deskCells } from '../hooks/cells'
 import { MAX_MARKS, addMarks, markFrom, markText, parseMark, priceOf } from '../hooks/marks'
 import { CHART_TOOL_NAME } from '../hooks/register'
 import { deskSvg } from '../hooks/svg'
-import { NOW, PANE, engine, typed } from './fixtures'
+import { NOW, PANE, engine, typed, rowsIn } from './fixtures'
 
 function memStore(on: On): Map<string, unknown> {
   const m = new Map<string, unknown>()
@@ -92,13 +92,13 @@ test('/lab-mark draws, lists and clears on the open chart, and the marks come ba
   expect((await $.command.run(typed('lab-mark', '58000 60000 demand'))).text).toMatch(/zone 58,000–60,000 demand/)
   expect((await $.command.run(typed('lab-mark', 'what'))).text).toMatch(/Give a price first/)
   expect((await $.command.run(typed('lab-mark', ''))).text).toMatch(/BTC marks: level 65,000 resistance · zone 58,000–60,000 demand\./)
-  expect(store.get('marks')).toHaveLength(2)
+  expect(rowsIn(store.get('marks'))).toHaveLength(2)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const svg = String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')
   expect(svg).toContain('>resistance<')
   await pane.unmount()
   expect((await $.command.run(typed('lab-mark', 'clear'))).text).toBe('Marks cleared on BTC.\nNext: /lab-mark undo')
-  expect(store.get('marks')).toEqual([])
+  expect(rowsIn(store.get('marks'))).toEqual([])
 })
 
 test('Claude\'s chart tool draws marks and reports them; a bad mark is named', { timeoutMs: 20000 }, async ($, on) => {

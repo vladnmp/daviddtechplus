@@ -179,3 +179,24 @@ export async function settled(done: () => boolean, tries = 200): Promise<void> {
   const later = (globalThis as unknown as { setTimeout: (f: () => void, ms: number) => unknown }).setTimeout
   for (let k = 0; k < tries && !done(); k++) await new Promise<void>(r => void later(r, 5))
 }
+
+/** 5,000 closed candles of a wandering price on any interval, up to NOW and past it. */
+const walks = new Map<string, Candle[]>()
+export function walk(interval: string): Candle[] {
+  const step = { '1m': M, '5m': 5 * M, '15m': 15 * M, '1h': H, '4h': 4 * H, '1d': 24 * H }[interval] ?? H
+  if (!walks.has(interval)) {
+    let seed = 7
+    let p = 60_000
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+    walks.set(
+      interval,
+      Array.from({ length: 6000 }, (_, i) => {
+        const o = p
+        // A long climb that ends 2,000 candles ago, then a fall: a long average needs its old candles.
+        p *= 1 + (rnd() - 0.5) * 0.004 + (i < 4000 ? 0.0003 : -0.0004)
+        return { t: NOW - (6000 - i) * step, o, h: Math.max(o, p) * 1.001, l: Math.min(o, p) * 0.999, c: p, v: 5 + (i % 9) }
+      }),
+    )
+  }
+  return walks.get(interval) as Candle[]
+}

@@ -22,10 +22,10 @@ function memStore(on: On): Map<string, unknown> {
   return m
 }
 
-test('candles up to a time, never fewer than two', () => {
+test('candles up to a time, and none from after it', () => {
   const c = [1, 2, 3, 4].map(t => ({ t }))
   expect(candlesUpTo(c, 3)).toEqual([{ t: 1 }, { t: 2 }, { t: 3 }])
-  expect(candlesUpTo(c, 0)).toEqual([{ t: 1 }, { t: 2 }])
+  expect(candlesUpTo(c, 0)).toEqual([])
   expect(candlesUpTo(c, 99)).toHaveLength(4)
 })
 

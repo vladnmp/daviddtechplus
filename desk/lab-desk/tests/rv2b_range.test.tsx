@@ -15,12 +15,12 @@ const chart = async ($: Engine, fields: Record<string, unknown>): Promise<string
 
 test('show_range: a request that took 2 seconds is still said as spent (1 request)', { timeoutMs: 60_000 }, async ($, on) => {
   // DaviddTech+ takes 2 s to answer, as it does in real life: the clock moves while the ask is on its way.
-  let t = NOW
-  const w = engine(on, { tools: [TOOL], mcp: () => OK, usage: GUEST, mcpTool: (_s, tool) => (tool === 'analyze_asset' ? ((t += 2000), null) : null) })
-  on('clock.now', () => ({ value: t }))
-  on('clock.sleep', () => ({ value: undefined }))
-  on('clock.after', () => ({ value: undefined }))
-  on('clock.every', () => ({ value: undefined }))
+  on('mcp.call', {}, async (_, e, next) => {
+    if (e.tool === 'analyze_asset') await clock.advance(2000)
+    return next(e)
+  })
+  const w = engine(on, { tools: [TOOL], mcp: () => OK, usage: GUEST })
+  const clock = mock.clock(on, { now: NOW })
   mock.store(on)
   await $.command.run(typed('lab-chart', 'BTC'))
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })

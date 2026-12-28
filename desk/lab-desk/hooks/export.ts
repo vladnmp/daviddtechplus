@@ -189,7 +189,8 @@ function marksPine(marks: readonly Mark[]): string[] {
       out.push(`fill(zone_${k}_lo, zone_${k}_hi, color = color.new(color.gray, 90))`)
     } else if (m.t !== undefined) {
       out.push(`// ${new Date(m.t).toISOString().slice(0, 16).replace('T', ' ')} UTC on this timeframe`)
-      out.push(`if time == ${m.t}`)
+      // On the candle that holds the time, as the chart shows it: a note of 09:00 belongs to the 08:00 candle on 4h.
+      out.push(`if time <= ${m.t} and ${m.t} < time_close`)
       out.push(`    label.new(bar_index, high, "${text(m.label)}", style = label.style_label_down, color = color.gray, textcolor = color.white)`)
     }
   })
@@ -435,7 +436,7 @@ def add_studies(df):
 
 if __name__ == "__main__":
     data = add_studies(fetch())
-    print(data.tail(10).round(4).to_string())
+    print(data.tail(10).to_string(float_format=lambda x: f"{x:.4f}" if abs(x) >= 1 else f"{x:.6g}"))
     data.to_csv("{csv}")
     print("Saved {csv}")
 `

@@ -9,7 +9,7 @@ import { deskCells } from '../hooks/cells'
 import { MAX_LAYERS, addLayers, alignPoints, inkOf, layerMarks, layerStudies, layersFromStore, removeLayers, timeOf } from '../hooks/layers'
 import { CHART_TOOL_NAME, READ_TOOL_NAME } from '../hooks/register'
 import { deskSvg } from '../hooks/svg'
-import { NOW, PANE, engine } from './fixtures'
+import { NOW, PANE, engine, rowsIn } from './fixtures'
 
 function memStore(on: On): Map<string, unknown> {
   const m = new Map<string, unknown>()
@@ -125,7 +125,7 @@ test('Claude paints a layer through the chart tool; it shows in the report, the 
   expect(text).toMatch(/fair value: 96,000/)
   expect(text).toMatch(/Layers: fair value \(line, 3 points, on the price chart\) · setups \(1 pin, 1 span\)\./)
   expect(text).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)
-  expect(store.get('layers')).toHaveLength(2)
+  expect(rowsIn(store.get('layers'))).toHaveLength(2)
   const csv = String((await $.tool.call({ tool: READ_TOOL_NAME, candles: 3 })).result ?? '')
   expect(csv).toMatch(/time_utc,open,high,low,close,volume,fair value/)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -137,5 +137,5 @@ test('Claude paints a layer through the chart tool; it shows in the report, the 
   const gone = String((await $.tool.call({ tool: CHART_TOOL_NAME, remove_layers: ['setups'] })).result ?? '')
   expect(gone).toMatch(/Layers removed on BTC: setups\./)
   expect(String((await $.tool.call({ tool: CHART_TOOL_NAME, clear_layers: true })).result ?? '')).toMatch(/Layers cleared on BTC\./)
-  expect(store.get('layers')).toEqual([])
+  expect(rowsIn(store.get('layers'))).toEqual([])
 })

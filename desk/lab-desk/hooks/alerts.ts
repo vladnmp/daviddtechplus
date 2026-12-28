@@ -342,8 +342,8 @@ export function missedText(a: PriceAlert, hit: { t: number; price: number }, pri
   return `${nameOf(a.coin)} got to ${fmtMark(a.price)} while the desk was not checking (${dayOf(hit.t)}, ${when} UTC). Now ${fmtMark(priceNow)}.${a.note ? ` ${a.note}.` : ''}`
 }
 
-/** An alert the desk said, and when. */
-export type SaidAlert = { text: string; t: number }
+/** An alert the desk said, and when. `of`: which one (alertKeyOf), when the list it is off could not be saved then. */
+export type SaidAlert = { text: string; t: number; of?: string }
 
 /** The said alerts as saved: only well-formed entries. */
 export function saidFrom(raw: unknown): SaidAlert[] {

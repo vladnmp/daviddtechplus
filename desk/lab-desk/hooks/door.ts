@@ -335,8 +335,78 @@ export async function inTime<T>($: EngineInterface, read: Promise<T>, ms: number
   }
 }
 
+/** A saved note is waited for this long at most, to be read or to be saved; one that stayed silent is asked again after SILENT_REST_MS at the earliest. */
+const NOTE_WAIT_MS = 2_000
+const SILENT_REST_MS = 30_000
+/** While one note is silent the whole store may be: the others are waited for this long, so a reply that reads many of them still comes in time. */
+const NOTE_SHORT_MS = 300
+/** The notes whose last read did not end in time, and when that was seen. */
+const silentAt = new Map<string, number>()
+/** The notes with a save that ran out of time and has not ended since, and when that was seen: while there is one, the store is stuck. */
+const lateSaves = new Map<string, number>()
+
+async function noteIn<T>($: EngineInterface, key: string, ask: () => Promise<T>): Promise<{ value: T } | null> {
+  if (silentAt.size > 0) {
+    const now = await $.clock.now()
+    for (const [k, at] of silentAt) if (Math.abs(now - at) >= SILENT_REST_MS) silentAt.delete(k)
+    if (silentAt.has(key)) return null
+  }
+  const asked = ask().then(value => ({ value }), () => null)
+  const got = await inTime($, asked, silentAt.size > 0 ? NOTE_SHORT_MS : NOTE_WAIT_MS)
+  if (got) return got.value
+  silentAt.set(key, await $.clock.now())
+  return null
+}
+
+/**
+ * A saved note as it is now (`value` undefined when there is none), or null when it could not be read just now: the store
+ * refused, or did not answer in time (then no hook waits for it again for a while). Nothing is saved over it then.
+ */
+export async function readNote($: EngineInterface, key: string): Promise<{ value: unknown } | null> {
+  return noteIn($, key, () => $.store.get(key))
+}
+/** The same for a note whose absence and whose failed read mean the same to who asks: undefined. */
+export async function noteValue($: EngineInterface, key: string): Promise<unknown> {
+  return (await readNote($, key))?.value
+}
+/**
+ * Saves a note, or takes it out (dropNote): whether that is known to be done. Waited for as a read is, so no reply waits
+ * for a save that never ends; that one may still land, and until it does the others are waited for a moment alone. Once it
+ * has, each has its full time again: a save that is done is not said to have failed because one before it was slow.
+ */
+export async function saveNote($: EngineInterface, key: string, value: Parameters<EngineInterface['store']['set']>[1]): Promise<boolean> {
+  return isSaved($, key, $.store.set(key, value))
+}
+export async function dropNote($: EngineInterface, key: string): Promise<boolean> {
+  return isSaved($, key, $.store.delete(key))
+}
+/** Whether a save that ran out of time has not ended yet: the store is stuck, it did not refuse. */
+export const isStoreStuck = (): boolean => lateSaves.size > 0
+async function isSaved($: EngineInterface, key: string, save: Promise<unknown>): Promise<boolean> {
+  const done = save.then(() => true, () => false)
+  if (lateSaves.size > 0) {
+    const now = await $.clock.now()
+    for (const [k, at] of lateSaves) if (Math.abs(now - at) >= SILENT_REST_MS) lateSaves.delete(k)
+    if (lateSaves.has(key)) return false
+  }
+  const got = await inTime($, done, lateSaves.size > 0 ? NOTE_SHORT_MS : NOTE_WAIT_MS)
+  if (got) return got.value
+  const at = await $.clock.now()
+  lateSaves.set(key, at)
+  void done.then(() => {
+    if (lateSaves.get(key) === at) lateSaves.delete(key)
+  })
+  return false
+}
+/** The names of all saved notes; null when they could not be read just now. */
+export async function noteKeys($: EngineInterface): Promise<string[] | null> {
+  return (await noteIn($, ' all', () => $.store.keys()))?.value ?? null
+}
+
 /** A desk registered anew knows nothing of the reads before. */
 export function clearDoors(): void {
+  silentAt.clear()
+  lateSaves.clear()
   goodCoins = new Map()
   tries = new Map()
   lists = { main: [], xyz: [] }

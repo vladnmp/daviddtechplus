@@ -103,7 +103,8 @@ const MORE: readonly Step[] = [
   ['a trade of it by its number', h => h.tool({ trade: '3' }), /Picked trade: Trade 3 /],
   ['Prev trade for the AI', h => h.tool({ trade: 'prev' }), /Picked trade: Trade 2 /],
   ['what came after a condition, pinned', h => h.tool({ mode: 'after', when: 'close crosses above ema 20' }, HISTORY_TOOL_NAME), /pinned/i],
-  ['the marks cleared', h => h.type('lab-mark', 'clear'), /^Marks cleared on /],
+  // None are on this coin here, and the reply says so (audit of 1.5.10); the press is a change of the chart all the same.
+  ['the marks cleared', h => h.type('lab-mark', 'clear'), /^(?:Marks cleared|No marks were) on /],
   ['/lab tour', h => h.type('lab', 'tour'), /^Lab desk is open: BTC /],
 ]
 

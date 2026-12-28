@@ -15,7 +15,7 @@ import { LOOK_TOOL_NAME, TRADES_TOOL_NAME } from '../hooks/register'
 import { leaksNow, reviewText, reviewTrips } from '../hooks/review'
 import type { Gap } from '../hooks/review'
 import { nextSuggestion } from '../hooks/tour'
-import { NOW, candlesFixture, engine, typed } from './fixtures'
+import { NOW, candlesFixture, engine, typed, rowsIn } from './fixtures'
 import type { WorldOptions } from './fixtures'
 
 const M = 60_000
@@ -547,7 +547,7 @@ test('another address: no chart keeps the last one\'s trades, and one read once 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const run = async (name: string, args: string) => (await $.command.run(typed(name, args))).text ?? ''
   const tool = async (input: Record<string, unknown>) => String((await $.tool.call({ tool: TRADES_TOOL_NAME, ...input } as never)).result ?? '')
-  const layers = () => (store.get('layers') ?? []) as { name: string; coin: string }[]
+  const layers = () => rowsIn<{ name: string; coin: string }>(store.get('layers'))
   const pinned = () => layers().filter(l => l.name === TRADE_LAYER).map(l => l.coin).sort()
   await run('lab-chart', 'BTC 1h')
   await run('lab-trades', W2)

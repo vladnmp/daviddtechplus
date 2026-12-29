@@ -78,7 +78,7 @@ test('the load line for the AI shows only past 600 or after a wait, in plain wor
   expect(loadLine(310, 600, false)).toBe('')
   const both = loadLine(310, 650, true)
   expect(both).toBe("Desk reads: 310 of Hyperliquid's 1,200 a minute for this PC (top 650 in the last 10 min); background reads waited above 600.")
-  expect(loadLine(1234, 1500, false)).toBe("Desk reads: 1,234 of Hyperliquid's 1,200 a minute for this PC (top 1,500 in the last 10 min).")
+  expect(loadLine(1234, 1500, false)).toMatch(/^Desk reads: 1,234 this minute, over the 1,200 a minute .*\(top 1,500 in the last 10 min\)\.$/)
   expect(loadLine(20, 120, true)).toBe("Desk reads: 20 of Hyperliquid's 1,200 a minute for this PC (top 120 in the last 10 min); background reads waited above 600.")
   for (const line of [both, new HeldBack('set').message]) expect(line).not.toMatch(BANNED)
 })

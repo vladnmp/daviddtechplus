@@ -87,7 +87,7 @@ test('a save in bar replay leaves the DaviddTech+ range off, as the pane does, a
 })
 
 test('a coin Hyperliquid sends no candles for says so, never "Loading candles…" for ever', { timeoutMs: 20000 }, async ($, on) => {
-  engine(on, { candles: coin => (coin === 'FOO' ? [] : candlesFixture(120)) })
+  engine(on, { candles: coin => (coin === 'FOO' ? [] : candlesFixture(120)), mainExtra: [{ name: 'FOO', markPx: '1', prevDayPx: '1' }] })
   const clock = mock.clock(on, { now: NOW })
   memStore(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

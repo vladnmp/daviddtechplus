@@ -28,6 +28,8 @@ export type CoinCtx = {
   dayVolume: number | null
   /** A market's fee factor (its fee a side is the tier fee times this), read live with the markets; absent on crypto. */
   feeTimes?: number
+  /** Hyperliquid no longer trades it: the price is its last one. */
+  isGone?: true
 }
 
 /** The last metaAndAssetCtxs read: every perp by its exact Hyperliquid name. `at` is the main read's time;
@@ -39,7 +41,7 @@ export type CompareView = {
   coin: string
   interval: string
   candles: Candle[]
-  /** The anchor candle's time (ms): both lines start there, and every % is measured from it. */
+  /** No longer read: both start at the leftmost candle in view (compareFor). */
   from: number
 }
 

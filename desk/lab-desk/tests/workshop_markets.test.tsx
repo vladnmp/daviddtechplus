@@ -141,7 +141,7 @@ test('the Workshop on Gold: 4 other markets (its kind first) each at twice its o
   expect(check).not.toContain('xyz:')
   expect(JSON.stringify(store.get('triesTotal'))).toBe(tries)
   // Forget takes the market card off the bench and the cards; its files stay.
-  expect(await call({ action: 'forget', name: 'push' })).toBe('Workshop: "push" is off the bench. Its files in workshop/push/ stay, as they are yours, and the tries it counted stay counted.\nNext: /lab-workshop check scores what is left.')
+  expect(await call({ action: 'forget', name: 'push' })).toBe('Workshop: "push" is off the bench. Its files in workshop/push/ stay, as they are yours, and the tries it counted stay counted.\nNext: /lab-workshop dip under the 200 ema')
   expect(Object.keys(JSON.parse(fileOf(files, '/data/lab-desk/workshop/cards.json')) as Record<string, unknown>)).not.toContain('push')
   expect((JSON.parse(fileOf(files, '/data/lab-desk/workshop/bench.json')) as { name: string }[]).map(r => r.name)).not.toContain('push')
   expect(await call({ action: 'check' })).not.toContain('push')

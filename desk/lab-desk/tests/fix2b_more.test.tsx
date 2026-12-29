@@ -116,7 +116,7 @@ test('chart_read after the tour: the since and New-in lines before the CSV', { t
   const csvAt = rows.findIndex(l => /^Last 30 candles:$/.test(l))
   expect(rows.slice(csvAt - 2, csvAt)).toEqual([
     'Since yesterday: last test BTC 1h: rsi < 35 hold 24 (2 tries there so far).',
-    'New in 1.5.11: two open windows keep each other\'s marks and alerts, and funding rules work on 1m, 5m and 15m (/lab-test BTC funding < 0 hold 8 on 15m). More: /lab new',
+    'New in 1.5.12: type as you speak: coins by name, alerts and plans in percent, a watchlist you add to, and every answer ends with one step that runs as printed (/lab-chart bitcoin 4h). More: /lab new',
   ])
   expect(rows.at(-1)).toMatch(/^Market data: /)
 })

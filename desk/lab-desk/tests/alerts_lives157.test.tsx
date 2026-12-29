@@ -18,10 +18,10 @@ const LONG = { timeoutMs: 90_000 }
 test('/lab-alert remove takes an alert off by its coin, also one that is not on Hyperliquid\'s list, and before any price came', LONG, async ($, on) => {
   const r = await started($, on, {}, waiting(priceAlert('OLDIE', 'above', 5), priceAlert('BTC', 'above', 900_000), priceAlert('xyz:ABCD', 'above', 7), priceAlert('SOL', 'below', 1)), d => void (d.how = () => 'throw'))
   // Hyperliquid has not answered once: the names come from the list of alerts alone.
-  expect(await r.run('lab-alert', 'remove btc')).toMatch(/^Removed 1 alert on BTC\.$/)
+  expect(await r.run('lab-alert', 'remove btc')).toMatch(/^Removed 1 alert on BTC\.\nNext: \/lab-alert list$/)
   r.door.how = () => null
   await r.beats(1)
-  expect(await r.run('lab-alert', 'remove OLDIE')).toMatch(/^Removed 1 alert on OLDIE\.$/)
+  expect(await r.run('lab-alert', 'remove OLDIE')).toMatch(/^Removed 1 alert on OLDIE\.\nNext: \/lab-alert list$/)
   expect(await r.run('lab-alert', 'remove abcd')).toMatch(/^Removed 1 alert on /)
   expect(r.store.get('alerts')).toEqual([priceAlert('SOL', 'below', 1)])
   // A name nobody knows takes nothing off.

@@ -244,7 +244,7 @@ test('a chart of a coin Hyperliquid no longer trades says that, not "did not ans
   await r.run('lab-chart', 'MATIC 1h')
   await r.beats(1)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const said = (await ui.find({ type: 'Text', text: /MATIC.*no longer|error 500/ }))?.text ?? ''
+  const said = (await ui.find({ type: 'Text', text: /MATIC.*no longer trades|error 500/ }))?.text ?? ''
   expect(said).toMatch(/no longer trades/)
   expect(said).not.toMatch(/tries again/)
   await ui.unmount()

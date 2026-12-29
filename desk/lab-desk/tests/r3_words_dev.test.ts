@@ -30,3 +30,10 @@ test('a rule said with "goes" or "jumps" keeps the whole command as the suggesti
   expect(nextSuggestion('Next: one coin on its own pins its unseen trades on the chart: /lab-test rsi jumps over 70 hold 5 short on 1h.')).toBe('/lab-test rsi jumps over 70 hold 5 short on 1h')
   expect(nextSuggestion('Next: /lab-chart SOL 4h opens it.')).toBe('/lab-chart SOL 4h')
 })
+
+test('a bare price said with when or if is told as soon as it is reached; with a timeframe it is judged at the close', () => {
+  for (const t of ['BTC when price goes above 125000', 'SOL if price drops below 150', 'BTC if price goes over 125k']) expect(parseWhenAlert(t, market, 'BTC', '1h', 1)).toBeNull()
+  expect(parseWhenAlert('BTC when price goes above 125000 on 4h', market, 'BTC', '1h', 1)).toMatchObject({ when: 'close crosses above 125000', interval: '4h' })
+  // With no coin named the chart's own is meant, "when" or not.
+  for (const t of ['when rsi below 30', 'if rsi under 30', 'rsi below 30']) expect(parseWhenAlert(t, market, 'BTC', '1h', 1)).toMatchObject({ coin: 'BTC', when: 'ta.rsi(close, 14) < 30' })
+})

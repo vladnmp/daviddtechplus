@@ -5,14 +5,15 @@ import type { Candle, Mark } from '../types'
 import { INTERVALS, fmtPrice } from './data'
 import { candleStep } from './draw'
 import { stopFill } from './honest'
+import { percentFrom, percentWords } from './typed'
 
 /** At most this many marks per coin; the oldest go first. */
 export const MAX_MARKS = 12
 const MAX_LABEL = 40
 
-/** "65000", "65k", "1.2m", "64,500" → a number, or null. */
+/** "65000", "65k", "1.2m", "64,500", "$64,500" → a number, or null. */
 export function priceOf(word: string): number | null {
-  const m = /^(-?[\d,]*\.?\d+)([km]?)$/i.exec(word.trim())
+  const m = /^[$]?(-?[\d,]*\.?\d+)([km]?)[$]?$/i.exec(word.trim())
   if (!m) return null
   const n = Number((m[1] ?? '').replace(/,/g, ''))
   if (!Number.isFinite(n) || n <= 0) return null
@@ -97,6 +98,69 @@ export function autoFib(coin: string, candles: readonly Candle[]): Mark | null {
   return hi > lo ? { coin, kind: 'fib', price: L, price2: H, label: 'fib', t, t2 } : { coin, kind: 'fib', price: H, price2: L, label: 'fib', t, t2 }
 }
 
+/** Words that say what a level or a zone is, typed before its price; the plain ones ("level", "zone") are no label. */
+const MARK_WORD = /^(?:support|resistance|demand|supply|range|high|low|top|bottom|pivot|target|stop|entry|breakout|retest)$/i
+const MARK_FILL = /^(?:level|line|zone|area|box|at|around|near|from|between|the|a|an|my|of|price)$/i
+
+/** A number written as an amount of money, and the words an order's size stands before. */
+const SIZE = /^\$|[km]\$?$/i
+const SIZE_WORD = /^(?:bids?|asks?|walls?|size|orders?|contracts?|lots?|coins?)$/i
+/** "2.05 2 touches": a small count and what is counted, the member's note even where 2 is a price of the coin too. */
+const COUNTED = /^(?:1 (?:touch|test|retest|bounce|tap|hit|day|week|month|hour|candle|bar)|\d{1,2} (?:touches|tests|retests|bounces|taps|hits|times|days|weeks|months|hours|candles|bars))$/i
+const AVERAGE = /^(?:[esrwhd]ma|vwma|smma|ma|moving)$/i
+const PERIOD = /^(?:minute|hour|day|week|month|year|candle|bar|period)s?$/i
+const MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i
+const FIB = /^(?:23\.6|38\.2|50|61\.8|70\.5|78\.6|88\.6|100|127\.2|161\.8|0?\.(?:236|382|5|618|65|705|786|886)|1\.(?:272|618))$/
+
+/**
+ * Whether the number behind the price `a` counts what stands after it ("200 ema", "52 week low", "61.8 fib", "28 nov") and
+ * is no second price. "55 58 day range" is a zone: before a day, a week and the like a number close to the price is a price (`isFar` false: any number is).
+ */
+function isCounted(a: number, [n = '', unit = '', next = '']: readonly string[], isFar = true): boolean {
+  if (COUNTED.test(`${n} ${unit}`) || /^percent$/i.test(unit)) return true
+  if (/^(?:fibo?|fibonacci|retrace(?:ment)?)$/i.test(unit)) return FIB.test(n)
+  if (!/^\d{1,3}$/.test(n)) return false
+  if (AVERAGE.test(unit)) return true
+  if (MONTH.test(unit)) return Number(n) <= 31
+  return PERIOD.test(unit) && (n === '52' || AVERAGE.test(next) || /^(?:average|avg|mean)$/i.test(next) || (isFar && Math.max(a, Number(n)) > 1.25 * Math.min(a, Number(n))))
+}
+
+/**
+ * Everyday words as the forms parseMark draws: "support at 48000" -> "48000 support", "48000-49000", "48k to 49k" and
+ * "between 48000 and 49000" -> "48000 49000", "long 50000 sl 48000 tp 55000" -> "plan long 50000 ...". With a word it does
+ * not know before the price, or a second price of its own behind it, the text stays as typed and is refused: no line is drawn from a guess.
+ */
+export function plainMark(text: string): string {
+  const said = text.trim().replace(/\s+/g, ' ')
+  // The $ of a price goes; one in the note behind it stays ("98000 $500k sell wall").
+  const t = /^(?:long|short|entry|enter|plan|position|fibo?|fibonacci)\b/i.test(said) ? said.replace(/\$(?=\d)/g, '') : said
+  if (/^(?:long|short|entry|enter)\b/i.test(t) && /\b(?:stop|sl)\b/i.test(t) && /\b(?:take|tp|target)\b/i.test(t)) return `plan ${t.replace(/\b(?:enter|entry)(?: at)?\b/i, 'entry')}`
+  const N = String.raw`\$?\d[\d,]*(?:\.\d+)?[km]?`
+  const m = new RegExp(String.raw`^((?:[A-Za-z]+ )*?)(${N})(?: ?(-|–|—|to|and) ?(${N}))?(?= |$)(.*)$`, 'i').exec(t)
+  if (!m) return t
+  const [, before = '', a = '', join = '', b = '', rest = ''] = m
+  const words = before.trim().split(' ').filter(w => w !== '')
+  const isFib = /^(?:fib|fibo|fibonacci)$/i.test(words[0] ?? '')
+  if (isFib) return b !== '' && words.length === 1 ? `${words[0]} ${a} ${b}${rest}` : t
+  if (!words.every(w => MARK_WORD.test(w) || MARK_FILL.test(w))) return t
+  // "48000 and 49000" may be two lines; only "between" makes a zone of it.
+  if (join.toLowerCase() === 'and' && !words.some(w => /^between$/i.test(w))) return t
+  if (words.length > 0 && /(?:\band\b|\bor\b|,).*\d/i.test(rest)) return t
+  const label = words.filter(w => MARK_WORD.test(w)).join(' ')
+  // "demand 48000 49000" is the zone "48000 49000 demand"; "support 48000 2 touches" stays a level with its note.
+  const [, second = '', after = ''] = b === '' && label !== '' ? (/^ (\S+)(.*)$/.exec(rest) ?? []) : []
+  const [from, to] = [priceOf(a), priceOf(second)]
+  const two = to === null ? null : parseMark('', `${a}${rest}`)
+  // A smaller number far from the price ("48000 2", "48000 2024") is the note's, in the place it was typed.
+  if (from !== null && to !== null && two && ('error' in two ? to > from : two.kind === 'zone')) return `${a} ${second} ${label}${after}`
+  // Two prices joined ("55-58 day range") are a zone whatever is counted behind them; the "to" says so to parseMark.
+  const counted = [b, ...rest.trim().split(' ')]
+  // "55 - 200 ema", "140 - 52 week low": a dash on its own before what is surely a count begins the note.
+  if (/^[-–—]$/.test(join) && t.includes(`${a} ${join} `) && isCounted(priceOf(a) ?? 0, counted, false)) return `${a}${label === '' ? '' : ` ${label}`} ${b}${rest}`
+  const isJoined = b !== '' && isCounted(priceOf(a) ?? 0, counted)
+  return `${a}${b === '' ? '' : ` ${isJoined ? 'to ' : ''}${b}`}${label === '' ? '' : ` ${label}`}${rest}`
+}
+
 /**
  * /lab-mark's words: "65000 resistance" is a level, "58000 60000 demand" a zone, "fib 58000 65000" a retracement
  * (or "fib" alone over the recent swing), "trend lows" / "trend highs" the line through the last two swings.
@@ -104,6 +168,9 @@ export function autoFib(coin: string, candles: readonly Candle[]): Mark | null {
  */
 export function parseMark(coin: string, text: string, candles: readonly Candle[] = [], drawnAt?: number): Mark | { error: string } {
   const words = text.trim().split(/\s+/).filter(w => w !== '')
+  // "55 to 58 day range": two prices said to be the two ends.
+  const isEnds = /^to$/i.test(words[1] ?? '') && priceOf(words[0] ?? '') !== null && priceOf(words[2] ?? '') !== null
+  if (isEnds) words.splice(1, 1)
   const head = (words[0] ?? '').toLowerCase()
   if (head === 'plan' || head === 'position') return parsePlan(coin, words.slice(1).join(' '), candles, drawnAt)
   if (head === 'fib' || head === 'fibo' || head === 'fibonacci') {
@@ -118,11 +185,24 @@ export function parseMark(coin: string, text: string, candles: readonly Candle[]
     return autoTrend(coin, candles, side) ?? { error: candles.length === 0 ? 'Not enough candles for a trend line yet; try again when the chart has loaded.' : `No two swing ${side}s in the recent candles yet; try a longer timeframe.` }
   }
   const a = priceOf(words[0] ?? '')
+  if (/^\$?(?:-\$?[\d.]|0+(?:\.0*)?$|\.0+$)/.test(words[0] ?? '')) return { error: `Give a price over zero, so not ${words[0]}: /lab-mark 65000 resistance.` }
   if (a === null)
-    return { error: 'Give a price first: /lab-mark 65000 resistance, two prices for a zone: /lab-mark 58000 60000 demand, or /lab-mark fib, /lab-mark trend lows, /lab-mark plan 47120 stop 45235 take 49005.' }
+    return { error: 'Give a price: /lab-mark 65000 resistance, two prices for a zone: /lab-mark 58000 60000 demand, or /lab-mark fib, /lab-mark trend lows, /lab-mark plan 47120 stop 45235 take 49005.' }
+  if (/^(?:and|or|&)$/i.test(words[1] ?? '') && words.slice(2).some(w => priceOf(w) !== null)) return { error: 'Two prices in one: a zone is /lab-mark 58000-60000, two levels are typed one at a time.' }
   const b = priceOf(words[1] ?? '')
-  if (b !== null) return { coin, kind: 'zone', price: Math.min(a, b), price2: Math.max(a, b), label: cleanLabel(words.slice(2).join(' ')) }
+  // "48000 2 touches" is a level with a note, and "1.5 48000" no zone anybody means.
+  const isFar = b !== null && Math.max(a, b) > 10 * Math.min(a, b)
+  // "98000 $500k sell wall", "98000 400000 bid": an order's size is the member's note, no second price.
+  const isSize = b !== null && !isEnds && (isCounted(a, words.slice(1, 4)) || (words.length > 2 && Math.max(a, b) > 1.5 * Math.min(a, b) && (SIZE_WORD.test(words[2] ?? '') || (SIZE.test(words[1] ?? '') && !SIZE.test(words[0] ?? '')))))
+  if (isFar && !isSize && (words.length === 2 || b > a)) return { error: `A zone from ${words[0]} to ${words[1]}? Type both prices in full: /lab-mark 58000 60000 demand.` }
+  if (b !== null && !isFar && !isSize) return { coin, kind: 'zone', price: Math.min(a, b), price2: Math.max(a, b), label: cleanLabel(words.slice(2).join(' ')) }
   return { coin, kind: 'level', price: a, label: cleanLabel(words.slice(1).join(' ')) }
+}
+
+/** Said beside a price more than five times away from the one now: a slip of the finger, and nowhere in the picture. '' else. */
+export function farWords(price: number, now: number | undefined): string {
+  if (now === undefined || !(now > 0) || Math.max(price, now) <= 5 * Math.min(price, now)) return ''
+  return `${fmtMark(price)} is far from the price now (${fmtMark(now)}).`
 }
 
 /** The form a plan is typed in, shown when one does not read. */
@@ -134,19 +214,33 @@ export const PLAN_FORM = '/lab-mark plan 47120 stop 45235 take 49005 (long: the 
  * sits; a side word that says otherwise, a take profit on the stop's side or a missing price is refused with the form.
  */
 export function parsePlan(coin: string, text: string, candles: readonly Candle[], drawnAt?: number): Mark | { error: string } {
-  const t = ` ${text.toLowerCase()} `.replace(/\btake[\s-]*profit\b|\btp\b/g, ' take ').replace(/\bstop[\s-]*loss\b|\bsl\b/g, ' stop ')
+  const asked = percentWords(` ${text.toLowerCase()} `.replace(/\btake[\s-]*profit\b|\btp\b|\btarget\b/g, ' take ').replace(/\bstop[\s-]*loss\b|\bsl\b/g, ' stop '))
+  // "1% stop 2% take": the number stands before its word.
+  const t = /\b(?:stop|take)[\s.]*$/.test(asked) ? asked.replace(/(\d+(?:\.\d+)?%?)\s+(stop|take)\b/g, '$2 $1') : asked
   // A price as typed: 47120, 47,120, 47.5k; a comma or full stop after it ends the sentence, not the number.
-  const N = String.raw`(\d+(?:,\d{3})*(?:\.\d+)?[km]?)`
+  const N = String.raw`(\d+(?:,\d{3})*(?:\.\d+)?[km]?)(?![\d.,]*%)`
   const num = (re: RegExp) => {
     const m = re.exec(t)
     return m ? priceOf(m[1] ?? '') : null
   }
-  const stop = num(new RegExp(String.raw`\bstop\s+(?:at\s+)?` + N))
-  const take = num(new RegExp(String.raw`\btake\s+(?:at\s+)?` + N))
+  const far = (word: string) => new RegExp(String.raw`\b${word}\s+(?:at\s+)?(\d+(?:\.\d+)?)%`).exec(t)?.[1]
+  const stopPct = far('stop')
+  const takePct = far('take')
+  let stop = num(new RegExp(String.raw`\bstop\s+(?:at\s+)?` + N))
+  let take = num(new RegExp(String.raw`\btake\s+(?:at\s+)?` + N))
   // The entry leads ("47120 stop ...", "long from 47120 ..."), or follows "from" or "entry" later on.
   const entry = num(new RegExp(String.raw`^\s*(?:(?:long|short)\s+)?(?:(?:from|at|entry|in)\s+)?` + N)) ?? num(new RegExp(String.raw`\b(?:from|entry)\s+` + N))
   const said = /\blong\b/.test(t) ? 'long' : /\bshort\b/.test(t) ? 'short' : null
   const last = candles[candles.length - 1]
+  // "stop 1%" sits that far from the entry, on the side the plan's own words or its other price say.
+  if (entry !== null && (stopPct !== undefined || takePct !== undefined)) {
+    const side = said ?? (stop !== null ? (stop < entry ? 'long' : 'short') : take !== null ? (take > entry ? 'long' : 'short') : null)
+    if (side === null) return { error: `Long or short? With the stop and the take profit in percent, say which.\nNext: /lab-mark plan long ${t.trim().replace(/\s+/g, ' ')}` }
+    if (stopPct !== undefined) stop = percentFrom(entry, side === 'long' ? -Number(stopPct) : Number(stopPct))
+    if (takePct !== undefined) take = percentFrom(entry, side === 'long' ? Number(takePct) : -Number(takePct))
+  }
+  const under = stop !== null && stop <= 0 ? 'stop' : take !== null && take <= 0 ? 'take profit' : null
+  if (under) return { error: `A price can't fall by 100% or more, so there is no ${under} there: ${PLAN_FORM}.` }
   if (entry === null || stop === null || take === null) return { error: `A plan needs an entry, a stop and a take profit: ${PLAN_FORM}.` }
   const bad = planError(entry, stop, take)
   if (bad) return { error: `${bad}: ${PLAN_FORM}.` }
@@ -309,7 +403,7 @@ export function planOutcomeText(o: PlanOutcome, candles: readonly Candle[]): str
 
 /**
  * The reply to a plan drawn: "Plan drawn on BTC: long from 47,120. Stop 45,235, 4.0% below. Take profit 49,005, 4.0%
- * above: 1.0 times as far as the stop. A drawing only. Only orders resting on your exchange close a trade." The ratio is said here only, never
+ * above: 1.0 times as far as the stop. Just a drawing: a trade closes with an order resting on your exchange." The ratio is said here only, never
  * painted. The outcome is added when there is one to tell (a start in the past, or an entry not reached yet); a plan
  * drawn now with no candle opened since has nothing to tell yet.
  */
@@ -322,7 +416,7 @@ export function planWords(m: Mark, name: string, candles: readonly Candle[]): st
   const told = o.kind === 'open' || o.isNew ? '' : ` ${planOutcomeText(o, candles)}.`
   return (
     `Plan drawn on ${name}: ${planSide(m)} from ${fmtMark(m.price)}. Stop ${fmtMark(stop)}, ${farPct(stop, m.price)} ${where(stop)}. ` +
-    `Take profit ${fmtMark(take)}, ${farPct(take, m.price)} ${where(take)}: ${ratio.toFixed(1)} times as far as the stop.${told} A drawing only. Only orders resting on your exchange close a trade.`
+    `Take profit ${fmtMark(take)}, ${farPct(take, m.price)} ${where(take)}: ${ratio.toFixed(1)} times as far as the stop.${told} Just a drawing: a trade closes with an order resting on your exchange.`
   )
 }
 
@@ -340,6 +434,9 @@ function candleAt(raw: unknown, candles: readonly Candle[]): Candle | undefined 
   for (const c of candles) if (c.t <= t) k = c
   return k
 }
+
+/** Whether a time given has not come yet: after the last candle has ended, and after `now` (absent: not told). */
+export const isToCome = (raw: unknown, candles: readonly Candle[], now?: number): boolean => now !== undefined && timeOf(raw) > now && timeOf(raw) >= lastEnd(candles)
 
 /** When the last candle ends (the time after it is in the future); never with fewer than two candles. */
 function lastEnd(candles: readonly Candle[]): number {
@@ -360,10 +457,17 @@ export function markFrom(coin: string, raw: unknown, candles: readonly Candle[],
   const o = raw as Record<string, unknown>
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : typeof v === 'string' ? priceOf(v) : null)
   const price = num(o.price)
+  // A plan's stop or take profit as "2%": read as /lab-mark reads it.
+  if (price !== null && [o.stop, o.take].some(v => typeof v === 'string' && /%\s*$/.test(v))) {
+    const plan = parsePlan(coin, `${price} stop ${String(o.stop)} take ${String(o.take)}`.replace(/-(?=\d)/g, ''), candles, drawnAt)
+    return 'error' in plan ? null : markFrom(coin, { ...o, kind: 'plan', stop: plan.stop, take: plan.take }, candles, drawnAt)
+  }
   const to = num(o.to)
   const label = typeof o.label === 'string' ? cleanLabel(o.label) : ''
   if (o.kind === 'fib') {
     if (price !== null && to !== null && price !== to) return { coin, kind: 'fib', price, price2: to, label: label || 'fib' }
+    // One price alone is not the recent swing.
+    if (o.price !== undefined || o.to !== undefined) return null
     const auto = autoFib(coin, candles)
     return auto ? { ...auto, label: label || auto.label } : null
   }
@@ -406,10 +510,11 @@ export function markFrom(coin: string, raw: unknown, candles: readonly Candle[],
   if (o.time !== undefined) {
     // The note sits on the candle that holds that time.
     const k = candleAt(o.time, candles)
-    if (!k) return null
+    // One that has not come has no candle yet: never on today's, as if it had happened.
+    if (!k || isToCome(o.time, candles, drawnAt)) return null
     return { coin, kind: 'note', price: price ?? k.h, t: k.t, label: label || 'note' }
   }
-  if (price === null) return null
+  if (price === null || (o.kind === 'zone' && (to === null || to === price))) return null
   if (to !== null && to !== price) return { coin, kind: 'zone', price: Math.min(price, to), price2: Math.max(price, to), label }
   return { coin, kind: 'level', price, label }
 }
@@ -465,7 +570,7 @@ const when = (t: number | undefined) => new Date(t ?? 0).toISOString().slice(0, 
 /**
  * "level 65,000 resistance", "zone 58,000–60,000 demand", "note 2026-11-24 08:00 breakout",
  * "trend line 1,650 (2026-11-24 08:00) → 1,700 (2026-11-25 00:00) lows, now 1,712" (with `now`),
- * "fib 1,600 → 1,800: 0.382 1,723.6 · 0.5 1,700 · 0.618 1,676.4", "plan (a drawing only) long from 47,120, stop
+ * "fib 1,600 → 1,800: 0.382 1,723.6 · 0.5 1,700 · 0.618 1,676.4", "plan (just a drawing) long from 47,120, stop
  * 45,235, take profit 49,005, from 2026-12-13 21:00" (with `candles`: and how it went on them).
  */
 export function markText(m: Mark, now?: number, candles?: readonly Candle[]): string {
@@ -475,7 +580,7 @@ export function markText(m: Mark, now?: number, candles?: readonly Candle[]): st
     const start = m.at ?? m.given ?? m.t
     const from = start === undefined ? '' : `, from ${new Date(start).toISOString().slice(0, 16).replace('T', ' ')}`
     const how = candles && candles.length > 0 ? `: ${planOutcomeText(planOutcome(m, candles), candles)}` : ''
-    return `plan (a drawing only) ${planSide(m)} from ${fmtMark(m.price)}, stop ${fmtMark(m.stop ?? m.price)}, take profit ${fmtMark(m.take ?? m.price)}${from}${how}`
+    return `plan (just a drawing) ${planSide(m)} from ${fmtMark(m.price)}, stop ${fmtMark(m.stop ?? m.price)}, take profit ${fmtMark(m.take ?? m.price)}${from}${how}`
   }
   if (m.kind === 'trend') {
     const at = now === undefined ? null : trendAt(m, now)

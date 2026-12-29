@@ -340,6 +340,25 @@ export function allRulesOf(text: string): string[] {
     .filter((x): x is string => x !== null)
 }
 
+const PLACE = String.raw`(?:(?:the|my|all|rules?|numbers?)\s+)*#?\s?(?:\d+|first|last|second|third|one|two|three|four|five)(?:\s+(?:ones?|rules?))?`
+const ABOUT = [
+  // "remove 1", "delete rule one", "drop 1-2", "take off the first and the last", "undo", "clear all my rules".
+  String.raw`(?:remove|delete|del|rm|drop|erase|clear|undo|edit|change|replace|move|take (?:off|out)|off)(?:\s+(?:all|everything|it|them|(?:all )?(?:the |my )?rules?|${PLACE}(?:(?:\s*(?:,|&|-|–|\band\b|\bto\b)\s*|\s+)${PLACE})*))?`,
+  // "edit 2 risk 2%", "change 2 to risk 2%", "remove the rule about fridays".
+  String.raw`edit\s+(?:the\s+|my\s+)?(?:rule\s+)?#?\d+\b.+`,
+  String.raw`(?:change|replace|move)\s+(?:the\s+|my\s+)?(?:rule\s+)?(?:#?\d+|first|last)(?:\s+(?:one|rule))?\s*(?::|\b(?:to|with|by|for)\b).+`,
+  String.raw`(?:remove|delete|drop|erase|edit|change|replace|move|take (?:off|out))\s+(?:the\s+|my\s+)?rule\s+(?:#?\d+|one|two|about|on|that|with)\b.*`,
+  // "2", "#2", "rule 2": one that is there.
+  String.raw`(?:rule\s+)?#?\d+\.?`,
+].map(x => new RegExp(`^${x}$`, 'is'))
+
+/** Whether a line typed to the rules is about those that are there (`rules`), and none to add: words about a rule are never saved as one. "clear head only" is a rule itself. */
+export function aboutRules(typed: string, rules: readonly string[]): boolean {
+  const line = typed.trim().replace(/^please\s+|[\s,]*\bplease[\s.!]*$/gi, '').replace(/[.!]+$/, '')
+  const what = /^(?:remove|delete|rm|clear|drop|take off)\s+(.+)$/is.exec(line)?.[1]?.toLowerCase()
+  return ABOUT.some(x => x.test(line)) || (what !== undefined && rules.some(r => r.toLowerCase().includes(what)))
+}
+
 /** The rules handed on: whole lines from the top while they fit in RULES_MAX characters, never one cut in half. */
 export function rulesOf(text: string): string[] {
   const out: string[] = []
@@ -352,12 +371,13 @@ export function rulesOf(text: string): string[] {
   return out
 }
 
-export type SecondLook = { idea: string; coin: string; side: 'long' | 'short' | null; rules: string[]; rulesPath: string | null; facts: string[]; leaks: Gap[]; looked: number; hasTrades: boolean; left?: number }
+export type SecondLook = { idea: string; coin: string; side: 'long' | 'short' | null; rules: string[]; rulesPath: string | null; facts: string[]; leaks: Gap[]; looked: number; hasTrades: boolean; left?: number; /** Their rules are there but could not be read just now: no "none written yet". */ isUnread?: boolean }
 
 /** The brief the person's AI answers from: the idea, their rules, the market now, their leaks that apply now. */
 export function secondLookText(x: SecondLook): string {
   const lines = [`Second look at: ${x.idea} (${x.coin}${x.side ? `, ${x.side}` : ''}).`]
-  lines.push(x.rules.length ? `Their own rules${x.rulesPath ? ` (${x.rulesPath})` : ''}:` : `No rules written yet${x.rulesPath ? ` (the file is ${x.rulesPath})` : ''}; judge from the facts alone and offer to write a few rules with them.`)
+  if (x.isUnread) lines.push(`Their own rules could not be read just now${x.rulesPath ? ` (${x.rulesPath})` : ''}, so the idea is not held against them here: say so, judge from the facts alone, and ask again in a minute.`)
+  else lines.push(x.rules.length ? `Their own rules${x.rulesPath ? ` (${x.rulesPath})` : ''}:` : `No rules written yet${x.rulesPath ? ` (the file is ${x.rulesPath})` : ''}; judge from the facts alone and offer to write a few rules with them.`)
   x.rules.forEach((r, k) => lines.push(`${k + 1}. ${r}`))
   if (x.left) lines.push(`(${x.left} more rule line${x.left === 1 ? '' : 's'} left out here for length${x.rulesPath ? `; the whole file is ${x.rulesPath}` : ''}.)`)
   lines.push('The market now:', ...x.facts.map(f => `· ${f}`))

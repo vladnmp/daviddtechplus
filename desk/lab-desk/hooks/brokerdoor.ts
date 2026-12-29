@@ -10,28 +10,28 @@ import type { Candle, CoinCtx, Market, TroubleKind } from '../types'
 import { BrokerError, answerOf, brokerBook, brokerCandles, brokerFunding, brokerPrice, glue } from './brokers'
 import type { BrokerGet, Seam } from './brokers'
 import { INTERVALS } from './data'
-import { DoorError, brokerNote, inTime, kindOfError } from './door'
-import { BROKERS, brokerKey, brokerName, brokerParts, brokerWords, homeCoin, baseAt, pairOf, unitsOf } from './venues'
+import { DoorError, brokerNote, fetched, kindOfError, nowReading } from './door'
+import { marketWord } from './markets'
+import { shutSaid } from './brokersay'
+import type { Missed } from './brokersay'
+import { BROKERS, HOME, brokerKey, brokerName, brokerParts, brokerWords, homeCoin, baseAt, pairOf, unitsOf } from './venues'
 import type { BrokerCoin, BrokerId } from './venues'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 
-/** A broker's answer is waited for this long: one that never comes would hold up every later read of that coin. */
-const ANSWER_MS = 20_000
-
 /** One read of a broker's address, its text as it came. */
 function getOf($: EngineInterface): BrokerGet {
   return async (id, url) => {
-    const got = await inTime($, $.http.fetch(url, { method: 'GET' }), ANSWER_MS)
-    if (got === null) throw new Error(`${BROKERS[id].name} did not answer in time`)
-    return { status: got.value.status, text: got.value.text }
+    const got = await fetched($, BROKERS[id].name, url, { method: 'GET' })
+    return { status: got.status, text: got.text }
   }
 }
 
 /** Runs a read of a broker and notes how it went; whatever fails comes out as the desk's own DoorError. */
 async function noted<T>($: EngineInterface, id: BrokerId, run: () => Promise<T>): Promise<T> {
   const at = await $.clock.now()
+  const done = nowReading(BROKERS[id].name, at)
   try {
     const got = await run()
     await brokerNote($, id, null, at)
@@ -41,6 +41,8 @@ async function noted<T>($: EngineInterface, id: BrokerId, run: () => Promise<T>)
     const kind = isSaid ? err.kind : 'down'
     await brokerNote($, id, kind, at, !isSaid)
     throw new DoorError(kind, `${id}.data`, isSaid ? err.message : `${BROKERS[id].name} did not answer`)
+  } finally {
+    done()
   }
 }
 
@@ -108,7 +110,10 @@ async function candlesOf($: EngineInterface, c: BrokerCoin, interval: string, fr
     const ask = (a: number, b: number) => noted($, c.id, () => brokerCandles(getOf($), c, interval, a, b, ms => $.clock.sleep(ms).catch(() => undefined)))
     if (!k) {
       // Kraken gives its newest 720 whatever is asked: all of them are kept.
-      k = { own: await ask(c.id === 'kraken' ? 0 : from, Math.max(to, now)), from, readAt: now, older: [], olderFrom: Infinity, seam: null, noneAt: null, failedAt: null }
+      const own = await ask(c.id === 'kraken' ? 0 : from, Math.max(to, now))
+      // No candle at all of a coin that has a price: a bad moment of theirs, never "no candles yet" (and never kept).
+      if (own.length === 0 && prices.has(brokerKey(c))) throw new DoorError('down', `${c.id}.data`, `${BROKERS[c.id].name} gave no candles just now`)
+      k = { own, from, readAt: now, older: [], olderFrom: Infinity, seam: null, noneAt: null, failedAt: null }
     } else {
       if (now - k.readAt > FRESH_MS && to > k.readAt - step) {
         const last = k.own.at(-1)
@@ -209,14 +214,17 @@ export const priceMissed = (coin: string): TroubleKind | null => missed.get(coin
 /** Kraken's prices of the last day, a candle every 5 minutes: its day's change is counted from them. */
 const dayRows = new Map<string, Candle[]>()
 
+const FIVE = 300_000
+
 async function dayAgo($: EngineInterface, c: BrokerCoin, now: number): Promise<number | null> {
   if (c.id !== 'kraken') return null
   const key = brokerKey(c)
   const at = now - DAY
   const find = (rows: readonly Candle[]): number | null => {
     const row = rows.filter(x => x.t <= at).at(-1)
-    // A quiet pair has holes: the last trade before counts, up to an hour back.
-    return row && at - row.t < HOUR ? row.c : null
+    // A quiet pair has holes: the last trade before counts, up to an hour back. Inside its candle the price at that
+    // moment lies between the open and the close, by the share of its minutes that had passed.
+    return row && at - row.t < HOUR ? row.o + (row.c - row.o) * Math.min(1, (at - row.t) / FIVE) : null
   }
   const had = dayRows.get(key)
   const was = had && (had.at(-1)?.t ?? 0) > at ? find(had) : null
@@ -270,7 +278,7 @@ const found = new Map<string, string>()
 export const isFound = (coin: string): boolean => prices.has(coin) || [...found.values()].includes(coin)
 
 /** `next`: the same coin at a broker that does answer here, as typed ("BTC kraken"). */
-export type Resolved = { coin: string } | { error: string; isGone: boolean; next?: string }
+export type Resolved = { coin: string } | (Missed & { isGone: boolean })
 
 /** A typed coin at a broker as its full name ("btc", "kraken" -> "kraken:BTC/USD"), its price read, so it is known to be there. */
 export async function brokerCoin($: EngineInterface, id: BrokerId, typed: string): Promise<Resolved> {
@@ -299,31 +307,40 @@ export async function brokerCoin($: EngineInterface, id: BrokerId, typed: string
       if (err instanceof DoorError && err.kind === 'place') {
         const other = id === 'kraken' ? 'coinbase' : 'kraken'
         const both = id === 'kraken' || id === 'coinbase' ? BROKERS[other].name : 'Kraken or Coinbase'
-        return { error: `${b.name} does not answer from your country or network, so ${base} could not be opened there. Try ${both}.`, isGone: false, next: `${base} ${other}` }
+        return { error: `${shutSaid(b.name, `${base} could not be opened there`)}. Try ${both}.`, isGone: false, next: `${base} ${other}`, down: { id, coin: homeCoin(brokerKey(c)) } }
       }
       if (!(err instanceof DoorError) || err.kind !== 'gone') {
-        return { error: `${err instanceof Error ? err.message : String(err)}, so ${base} on ${b.name} could not be opened. Try again in a minute.`, isGone: false }
+        return { error: `${err instanceof Error ? err.message : String(err)}, so ${base} on ${b.name} could not be opened. Try again in a minute.`, isGone: false, down: { id, coin: homeCoin(brokerKey(c)) } }
       }
     }
   }
-  return { error: `${b.name} has no ${base} pair the Lab can read (looked for ${quotes.join(', ')}).`, isGone: true }
+  // Asked in a money it lacks there: the pair it has, in its own.
+  const own = pair.quote === null ? null : await brokerCoin($, id, pair.base)
+  const got = own && 'coin' in own ? brokerParts(own.coin) : null
+  return { error: `${b.name} has no ${base} pair the Lab can read (looked for ${quotes.join(', ')}).${got ? ` It has ${got.base}/${got.quote}.` : ''}`, isGone: true, ...(got ? { next: `${pair.base.toUpperCase()} ${id}` } : {}) }
 }
 
 /**
  * A text with every broker's coin in it by its full name ("btc 1h on kraken" -> "kraken:BTC/USD 1h"); a broker alone is
  * the coin on the chart there, "hyperliquid" the same coin back home. `error` when one could not be found: nothing is
  * guessed. A pair Coinbase does not have leaves the text as it was typed: "nvda coinbase" are two stocks, but not where
- * one coin is asked for (`isOne`).
+ * one coin is asked for (`isOne`). `left` (a list of coins): one its broker does not have is left out and named there.
  */
-export async function brokerText($: EngineInterface, text: string, chartCoin: string | null, isOne = false): Promise<{ text: string } | { error: string; next?: string }> {
-  const { asked, fill } = brokerWords(text)
+export async function brokerText($: EngineInterface, text: string, chartCoin: string | null, isOne = false, left?: string[]): Promise<{ text: string } | Missed> {
+  const { asked, fill, unclear } = brokerWords(text)
   if (asked.length === 0) return { text }
-  // "coinbase" alone is the stock, as before; "on coinbase" and "btc coinbase" are the broker.
-  if (asked.length === 1 && asked[0]?.id === 'coinbase' && asked[0].coin === null && !/\b(?:on|at|from)\s+coinbase\b/i.test(text)) return { text }
+  if (unclear !== null) return { error: `That list can be read in two ways: which coins are at which broker? Commas between the coins make it clear, like "${unclear}".` }
   const names: string[] = []
   for (const a of asked) {
     const typed = a.coin ?? (chartCoin === null ? null : homeCoin(chartCoin))
     if (a.id === 'home') {
+      // Every price there is in dollars: ETH/EUR would be another price than the one asked for. EUR/USD and USD/JPY are markets of their own.
+      const pair = a.coin === null || marketWord(a.coin) ? null : pairOf(a.coin)
+      if (pair?.quote && !/^USD[TC]?$/.test(pair.quote)) return { error: `${HOME} has ${pair.base.toUpperCase()} in dollars only, not in ${pair.quote}.`, next: `${pair.base.toUpperCase()} ${HOME.toLowerCase()}` }
+      if (a.coin !== null && pair === null) {
+        names.push(`hyperliquid:${a.coin}`)
+        continue
+      }
       // Said in full, so the chart's broker does not take it back ("eth hyperliquid" on a Kraken chart).
       names.push(`hyperliquid:${typed === null ? 'BTC' : a.coin === null ? typed : pairOf(typed).base}`)
       continue
@@ -338,8 +355,17 @@ export async function brokerText($: EngineInterface, text: string, chartCoin: st
         names.push(a.coin)
         continue
       }
-      if (got.isGone && a.id === 'coinbase' && a.coin !== null && !isOne) return { text }
-      return { error: got.error, ...(got.next ? { next: got.next } : {}) }
+      if (got.isGone && a.id === 'coinbase' && a.coin !== null && !isOne) {
+        if (asked.length === 1) return { text }
+        names.push(`${a.coin} coinbase`)
+        continue
+      }
+      if (got.isGone && a.coin !== null && left) {
+        left.push(got.error)
+        names.push('')
+        continue
+      }
+      return got
     }
     names.push(got.coin)
   }

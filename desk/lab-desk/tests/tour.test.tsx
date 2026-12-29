@@ -55,7 +55,7 @@ test('a new member: /lab opens BTC 1h on Tour 1 of 3; explain, practice and a re
   const live = (await $.command.run(typed('lab-chart', 'practice off'))).text ?? ''
   said.push(live)
   // 1.5.5 (stream P): practice off says the score after a guess, as the pane's Back to live does.
-  expect(live).toBe(`Practice done: ${/Practice done: (\d) of 1 right/.exec(live)?.[1] ?? '?'} of 1 right. The chart is live again.\n\nTour 3 of 3: your first test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`)
+  expect(live).toBe(`Practice done: ${/Practice done: (\d) of 1 right/.exec(live)?.[1] ?? '?'} of 1 right. The chart is live again.\n\nTour 3 of 3: your own test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`)
   expect(store.get('tourStep')).toBe(3)
   // Step 3: the try line came before the test; a test that ran ends the tour, one try used.
   await warmSettled()
@@ -63,7 +63,7 @@ test('a new member: /lab opens BTC 1h on Tour 1 of 3; explain, practice and a re
   said.push(ran)
   expect(ran).toMatch(/^Test: BTC 1h on Hyperliquid, long, enter when rsi < 35, exit after 24 candles, stop 2%, take profit 3%\./)
   expect(ran).toMatch(/\(30 needed; 1 try on BTC 1h so far\)/)
-  expect(ran).toMatch(/\nTour done\. You ran your first test\.\nNext: /)
+  expect(ran).toMatch(/\nTour done\. You ran your test\.\nNext: /)
   expect(store.get('tourStep')).toBe(0)
   expect(store.get('lastVisit')).toEqual({ at: NOW, coin: 'BTC', tf: '1h', test: 'rsi < 35 hold 24 stop 2% take profit 3%', testOn: 'BTC 1h' })
   // Done: replies carry no tour words, and /lab gives the return line instead of the welcome.
@@ -99,7 +99,7 @@ test('the terminal tour names the keys that exist there; the welcome\'s Next is 
   expect(TOUR.map(s => s.title)).toEqual(['Explain', 'Practice', 'Test'])
   expect(tourText(1)).toBe('Tour 1 of 3: press Explain this chart, or ask for it here.\nNext: ask Claude "explain this chart"')
   expect(tourText(2, true)).toBe('Tour 2 of 3: press r for Practice (Replay), guess with u or d, then x for Back to live.\nNext: /lab-chart practice')
-  expect(tourText(3)).toBe(`Tour 3 of 3: your first test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`)
+  expect(tourText(3)).toBe(`Tour 3 of 3: your own test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`)
   expect(STARTER_ASK).toBe('test going long on BTC 1h when RSI is under 35, hold 24 candles, stop 2%, take profit 3%')
   // The card stream D draws: step 2 follows the practice, step 3 waits for the live chart.
   expect(tourCardText(2, { isPractice: false, guesses: 0 })).toBe('Press Practice and guess: Higher or Lower? Then press Back to live.')

@@ -484,7 +484,7 @@ test('one hidden candle reads "1 candle": in the replay reply, the next reply an
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   expect((await $.command.run(typed('lab-chart', 'replay 1'))).text).toMatch(/ UTC: 1 later candle hidden\. /)
   expect((await $.command.run(typed('lab-chart', 'replay 3'))).text).toMatch(/ UTC: 3 later candles hidden\. /)
-  expect((await $.command.run(typed('lab-chart', 'next 2'))).text).toMatch(/; 1 candle still hidden\.$/)
+  expect((await $.command.run(typed('lab-chart', 'next 2'))).text).toMatch(/; 1 candle still hidden\.\nNext: \/lab-chart next$/)
   const term = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 120, scroll: { offset: 0, bodyRows: 40 } } })
   expect((await term.find({ type: 'Text', text: /^REPLAY/ }))?.text).toMatch(/ UTC · 1 candle hidden · higher or lower next\?$/)
   await term.unmount()

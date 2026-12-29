@@ -141,10 +141,10 @@ test('a candle still forming when history was read never joins later as closed, 
 test('earlier tries on DVOL that cannot be read just now are named, not dropped from the luck check in silence', { timeoutMs: 20000 }, async ($, on) => {
   engine(on, { candles: () => candlesFixture(400) })
   mock.clock(on, { now: NOW })
-  memStore(on)
+  // A try made while DVOL was there (one asked while it is not is held and counts as none).
+  memStore(on).set('ledger', { 'BTC 1h': [{ w: 'dvol > 70 hold 5 fee 0.045', u: 1 }] })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__lab-desk__${e.name}` } }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'dvol > 70', hold: 5, coin: 'BTC', interval: '1h', mark: false })
   const r = String((await $.tool.call({ tool: TEST_TOOL_NAME, enter: 'close > 0', hold: 1, coin: 'BTC', interval: '1h', mark: false })).result ?? '')
   expect(r).toMatch(/1 earlier try on BTC 1h read DVOL, which could not be read just now, so the luck check leaves it out and is a little kinder than it should be\./)
   expect(r).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)

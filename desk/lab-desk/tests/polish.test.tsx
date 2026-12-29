@@ -247,7 +247,7 @@ for (const palette of ['classic', 'colorblind'] as const) {
     await clock.advance(60_000)
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await $.ui.mount({ ...PANE, surface })
-      expect(await outlined(ui)).toEqual([{ text: 'Stale 1m · Hyperliquid answered 503 · retrying every 30 s', outline: GREY }])
+      expect(await outlined(ui)).toEqual([{ text: 'Stale 1m · Hyperliquid did not answer · retrying every 30 s', outline: GREY }])
       expect(await colored(ui)).toEqual([])
       expect(await ui.findAll({ type: 'Text', text: /stale/i })).toHaveLength(1)
       await ui.unmount()
@@ -276,7 +276,7 @@ test('one failed refresh shows nothing; two in a row show a grey-outlined "stale
 
   await clock.advance(30_000)
   ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await outlined(ui)).toEqual([{ text: 'Stale 1m · Hyperliquid answered 503 · retrying every 30 s', outline: GREY }])
+  expect(await outlined(ui)).toEqual([{ text: 'Stale 1m · Hyperliquid did not answer · retrying every 30 s', outline: GREY }])
   expect(await colored(ui)).toEqual([])
   expect((await ui.find({ type: 'Text', text: /Market data/ }))?.text).toBe('READ-ONLY · as of 12:00:00 UTC · Market data: Hyperliquid public API')
   await ui.unmount()

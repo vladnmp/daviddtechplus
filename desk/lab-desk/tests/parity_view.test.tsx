@@ -92,11 +92,12 @@ test('view zoom in through the chart tool draws the very picture + draws; the cl
   expect(await readText($)).toBe(zoomed.read)
   // In to the closest step, then once more: the bar's words, in the reply.
   let reply = ''
-  for (let k = 0; k < 6 && !/^This is the closest view\./.test(reply); k++) {
+  for (let k = 0; k < 6 && !/^This is the closest /.test(reply); k++) {
     reply = await chart($, { view: 'zoom in' })
     await svgOf(pane)
   }
-  expect(reply).toMatch(/^This is the closest view\.\nChart: /)
+  // The zoom's last step; a count asked for goes closer still, and the reply says so.
+  expect(reply).toMatch(/^This is the closest zoom in goes; "\d+ candles" goes closer\.\nChart: /)
   expect(w.toasts.some(t => t === 'This is the closest view.')).toBe(false)
   // Out again: more candles.
   expect(await chart($, { view: 'zoom out' })).toMatch(/^Zoomed out: more candles\./)

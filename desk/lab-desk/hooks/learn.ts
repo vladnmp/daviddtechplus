@@ -69,3 +69,23 @@ export const LEARN: Readonly<Record<Kind, { reads: string; watch: string }>> = {
     watch: 'Export it (/lab-ind export pine) and check the numbers on TradingView: the desk uses the same ta.* math.',
   },
 }
+
+/** Trading words the desk shows that are no indicator, each in one plain line. */
+const WORDS: Readonly<Record<string, string>> = {
+  funding: 'Funding is what one side of a perp pays the other every hour, shown as % a year. Above zero longs pay shorts, below zero shorts pay longs.',
+  perp: 'A perp is a contract on a coin\'s price with no end date. Funding keeps its price near the coin\'s own.',
+  oi: 'Open interest (OI) is the value of all perp positions open now. It grows when new positions open and shrinks when they close.',
+  spot: 'Spot is the coin itself, paid in full, with no funding. The charts from Kraken, Coinbase, Binance and Bybit are spot.',
+  volume: 'Volume is how much was traded in a candle, or in 24 hours.',
+  mood: 'Mood says in one word where RSI 14 stands: 70 or over very strong, 60 strong, between them calm, 40 weak, 30 or under very weak.',
+  range: 'Range says where the price stands between the high and the low of the last 50 candles: the top third, the middle or the bottom third.',
+  practice: 'Practice hides the later candles of a chart, and you guess the next one: Higher or Lower.',
+}
+const SAME: Readonly<Record<string, string>> = { 'funding rate': 'funding', perps: 'perp', perpetual: 'perp', 'open interest': 'oi', replay: 'practice', 'bar replay': 'practice', vol: 'volume' }
+
+/** "/lab-ind what funding": the word in one line; null when it is none of these. */
+export function wordText(name: string): string | null {
+  const w = name.trim().toLowerCase().replace(/^(?:an?|the)\s+/, '')
+  const k = Object.hasOwn(SAME, w) ? (SAME[w] as string) : w
+  return Object.hasOwn(WORDS, k) ? (WORDS[k] as string) : null
+}

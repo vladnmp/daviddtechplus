@@ -175,7 +175,7 @@ test('NUM-6: a rule on open interest where there is none says so, counts no try 
   await d.cmd('lab-tv', `link ${HOOK}`)
   const text = await d.cmd('lab-tv', 'score fear')
   expect(text).toMatch(/^ {2}Backtest of the rule "oi change 24 > 10" did not run, so no try is counted\. Bybit has no open interest for ARB, so conditions on it find nothing there\.$/m)
-  expect(text).toMatch(/^Next: \/lab-tv shows the latest alerts\.$/m)
+  expect(text).toMatch(/^Next: \/lab-tv$/m)
   expect(d.store.get('triesTotal')).toBe(undefined)
   expect(text).not.toMatch(BANNED)
 })

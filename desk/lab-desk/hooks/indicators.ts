@@ -203,6 +203,8 @@ function specWords(text: string): { head: string; name: string; rest: string[]; 
     .replace(/\b(stoch|stochastic)\s+rsi\b/g, 'stochrsi')
     .replace(/\b(keltner|bollinger|donchian)\s+(channels?|bands?)\b/g, '$1')
     .replace(/\bhull\s+(ma|moving average)\b/g, 'hma')
+    .replace(/\bexponential\s+moving\s+averages?\b/g, 'ema')
+    .replace(/\b(?:simple\s+)?moving\s+averages?\b/g, 'sma')
     .trim()
     .split(/\s+/)
     .filter(w => w !== '')

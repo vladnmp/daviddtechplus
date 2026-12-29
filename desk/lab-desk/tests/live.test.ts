@@ -177,11 +177,12 @@ test('stocks and currency pairs are listed, not graded; texts carry the DaviddTe
   const dplus = { symbol: 'AAPL', days: 5, as_of: '2026-11-20', lean: 'slightly upward', chance_up: 0.56, range80: [-4, 5.5] as [number, number] }
   const kept = [alert(1, { coin: undefined, ticker: 'AAPL', exchange: 'NASDAQ', name: 'Breakout', symbol: 'AAPL', dplus }), alert(2)]
   const groups = groupAlerts(kept, market)
-  expect(ungradedLine(groups)).toMatch(/^1 alert not graded here, not a Hyperliquid perp: Breakout \(AAPL\)/)
+  expect(ungradedLine(groups)).toMatch(/^1 alert not graded here, not a crypto coin on Hyperliquid: Breakout \(AAPL\)/)
   expect(ungradedLine(groupAlerts([alert(1)], market))).toBeNull()
   const t = toastText(kept[0] as TvAlert)
   expect(t).toMatch(/^TradingView: Breakout · AAPL 1h · long · DaviddTech\+ 5 days: slightly upward, 56% up, 80% range -4\.0% to \+5\.5%$/)
-  expect(listText(kept, 1)).toMatch(/RSI dip · BTC 1h · long/)
+  // An alert that came from a broker's chart keeps its broker and its money (pc_tv.test.tsx).
+  expect(listText(kept, 1)).toMatch(/RSI dip · BTC\/USDT Binance 1h · long/)
   expect(listText([])).toBe('No TradingView alerts yet.')
   for (const x of [t, listText(kept), ungradedLine(groups) ?? '']) expect(x).not.toMatch(banned)
 })

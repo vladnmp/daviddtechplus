@@ -54,7 +54,7 @@ test('the luck line is byte-identical with and without the new lines, and stays 
   const plain = testText(r, 'BTC', '1h', 0)
   const drop = tradesDrop(r.unseen.trades)
   const best = withoutBest(r.unseen.trades)
-  const said = withTestLines(plain, { unseen: [drop ? dropLine(drop) : '', best ? bestLine(best) : ''], after: ['Room for costs: 0.172% a side across all 478 trades.', 'Thin market now: a $10,000 order costs about 0.18% a side, 4 times the fee, from the order book now.'] })
+  const said = withTestLines(plain, { unseen: [drop ? dropLine(drop) : '', best ? bestLine(best) : ''], after: ['Room for costs on top of the fee: 0.172% a side across all 478 trades.', 'Thin market now: a $10,000 order costs about 0.18% a side, 4 times the fee, from the order book now.'] })
   const luck = (t: string) => t.split('\n').filter(x => x.startsWith('Luck check'))
   expect(luck(said)).toEqual(luck(plain))
   expect(luck(said)).toHaveLength(1)
@@ -68,7 +68,7 @@ test('the luck line is byte-identical with and without the new lines, and stays 
   expect(lines[at + 3]).toMatch(/^Seen \(first 70%\)/)
 })
 
-test('the picture: a small line under "Average trade", on the drop range\'s row, inside its column; none under 30 trades', () => {
+test('the picture: a small line beside the big total it is a part of, inside its box; none under 30 trades', () => {
   const { raw, r } = tested(3)
   const best = withoutBest(r.unseen.trades)
   if (!best) throw new Error('best')
@@ -76,14 +76,15 @@ test('the picture: a small line under "Average trade", on the drop range\'s row,
   const small = `${resultPct(best.without)} without best 3`
   expect(small).not.toMatch(/-/)
   expect(svg.split(`>${small}<`).length - 1).toBe(1)
-  const label = /<text x="([\d.]+)" y="([\d.]+)" font-size="12" fill="[^"]+">Average trade<\/text>/.exec(svg)
+  const total = resultPct(r.unseen.total)
+  const big = new RegExp(`<text x="([\\d.]+)" y="([\\d.]+)" font-size="36" fill="[^"]+" font-weight="700">${total.replace(/[+.]/g, '\\$&')}</text>`).exec(svg)
   const line = new RegExp(`<text x="([\\d.]+)" y="([\\d.]+)" font-size="12" fill="[^"]+">${small.replace(/[+.]/g, '\\$&')}</text>`).exec(svg)
-  const deepest = /<text x="([\d.]+)" y="([\d.]+)" font-size="12" fill="[^"]+">Deepest drop<\/text>/.exec(svg)
-  expect(line?.[1]).toBe(label?.[1])
-  expect(Number(line?.[2])).toBe(Number(label?.[2]) + 48)
-  // It ends before the next column starts.
-  expect(Number(line?.[1]) + textWidth(small, 12)).toBeLessThan(Number(deepest?.[1]))
-  expect(Number(line?.[1]) + textWidth('−100.0% without best 3', 12)).toBeLessThan(Number(deepest?.[1]))
+  const box = /<rect x="24" y="[\d.]+" width="(\d+)" height="96"/.exec(svg)
+  expect(line?.[2]).toBe(big?.[2])
+  expect(Number(line?.[1])).toBeGreaterThan(Number(big?.[1]) + textWidth(total, 36, true))
+  // It ends inside the box.
+  expect(Number(line?.[1]) + textWidth(small, 12)).toBeLessThan(24 + Number(box?.[1]))
+  expect(Number(big?.[1]) + textWidth('−100.0%', 36, true) + 10 + textWidth('−100.0% without best 3', 12)).toBeLessThan(24 + Number(box?.[1]))
   expect(svg.length).toBeLessThan(110_000)
   expect(svg).not.toMatch(BANNED)
   const few = { ...r, unseen: { ...r.unseen, trades: r.unseen.trades.slice(-29), n: 29 } }

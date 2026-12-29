@@ -245,7 +245,7 @@ test('alert checks the desk held back (its own reads past 1,000 a minute) are mi
   expect(w.statuses.at(-1)).toMatch(/^Lab desk READ-ONLY · Alerts not checked since 12:00 UTC · /)
   const r = String((await $.tool.call({ tool: READ_TOOL_NAME } as never)).result)
   expect(r).toContain('Alerts not checked since 12:00 UTC: the desk held back its own reads.')
-  expect(r).toMatch(/^Desk reads: [\d,]+ of Hyperliquid's 1,200 a minute for this PC \(top [\d,]+ in the last 10 min\); background reads waited above 600\.$/m)
+  expect(r).toMatch(/^Desk reads: [\d,]+ (?:of Hyperliquid's 1,200 a minute for this PC|this minute, over the 1,200 a minute .*) \(top [\d,]+ in the last 10 min\); background reads waited above 600\.$/m)
   expect(toasts.filter(t => /failed|Could not/i.test(t.text))).toEqual([])
 })
 

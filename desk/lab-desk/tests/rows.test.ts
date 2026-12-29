@@ -83,7 +83,7 @@ const WHEN = 'BTC ema 2 > 96500 on 1m'
 test('a 1m condition alert judges the flat row: the newest closed minute missing from the read, the alert says its close', { timeoutMs: 30_000 }, async ($, on) => {
   const { clock, toasts } = await liveWorld($, on)
   const set = (await $.command.run(typed('lab-alert', WHEN))).text ?? ''
-  expect(set).toMatch(/^Alert set: BTC when ta\.ema\(close, 2\) > 96500 on 1m\. At the last 1m close: /)
+  expect(set).toMatch(/^Alert set: BTC when ema 2 > 96500 on 1m\. At the last 1m close: /)
   for (let k = 0; k < 7; k++) await clock.advance(30_000)
   // Up to 12:03:40 nothing: the 12:03 minute is still forming or just closed with ema 2 under 96,500.
   expect(toasts.filter(t => t.startsWith('Alert: '))).toEqual([])
@@ -91,7 +91,7 @@ test('a 1m condition alert judges the flat row: the newest closed minute missing
   // By 12:05:40 a read made past 12:05:03 lacks 12:04; written flat at 12:03's close, it is judged at the 12:05 close.
   const said = toasts.filter(t => t.startsWith('Alert: '))
   expect(said).toHaveLength(1)
-  expect(said[0]).toMatch(/^Alert: BTC: ta\.ema\(close, 2\) > 96500 on 1m was true at the 12:05 close \(/)
+  expect(said[0]).toMatch(/^Alert: BTC: ema 2 > 96500 on 1m was true at the 12:05 close \(/)
 })
 
 /** The /lab-test reply at 12:05:40 on those candles, with the 1m alert judging (and filling) on the way or not. */

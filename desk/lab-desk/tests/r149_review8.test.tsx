@@ -194,14 +194,14 @@ test('#5 /lab-fee "reset net" with your own fee on NET: nothing changed, and the
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect(await run($, 'lab-fee', 'net 0.02')).toMatch(/^NET's fee is set: 0\.02% a side/)
-  const said = 'Nothing was changed: "net" after the reset reads as a word here (NET in capitals is the market).\nNext: /lab-fee net reset'
+  const said = 'Nothing was changed: "net" after the reset reads as a word here (NET in capitals is the market).\nNext: /lab-fee NET reset'
   expect(await run($, 'lab-fee', 'reset net')).toBe(said)
   expect(await run($, 'lab-fee', 'off net')).toBe(said)
   expect((store.get('fees') as { coins: Record<string, number> }).coins).toEqual({ 'xyz:NET': 0.02 })
   // The Next line runs as said.
-  expect(await run($, 'lab-fee', 'net reset')).toMatch(/^NET's own fee is gone\. /)
+  expect(await run($, 'lab-fee', 'NET reset')).toMatch(/^NET's own fee is gone\. /)
   expect((store.get('fees') as { coins: Record<string, number> }).coins).toEqual({})
   // With no own fee left: as round 7 said it.
-  expect(await run($, 'lab-fee', 'reset net')).toBe('Nothing was changed: "net" after the reset reads as a word here (NET in capitals is the market).\nNext: /lab-fee shows the fees the tests use.')
+  expect(await run($, 'lab-fee', 'reset net')).toBe('Nothing was changed: "net" after the reset reads as a word here (NET in capitals is the market).\nNext: /lab-fee')
   await settle($)
 })

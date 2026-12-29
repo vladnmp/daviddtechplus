@@ -67,14 +67,14 @@ test('/lab-tv clear with the feed on: the dropped alerts stay gone, in this sess
   const said = heard(on)
   await start($)
   expect(await tv($, `link ${HOOK}`)).toMatch(/12 alerts from the last 30 days came in\./)
-  expect(await tv($, 'clear')).toBe('12 kept alerts dropped from this PC, and their pins.')
+  expect(await tv($, 'clear')).toBe('12 kept alerts dropped from this PC, and their pins.\nNext: /lab-tv')
   await clock.advance(61_000)
   expect(said.filter(t => t.includes('TradingView'))).toEqual([])
   expect(await tv($, '')).toMatch(/^0 kept on this PC\.$/m)
   // The feed is asked only for what came after the last one dropped, not for its 30 days again.
   expect(w.fetches.filter(f => f.includes('/tv/')).at(-1)).toMatch(/\?(?:after|since)=/)
   // A second clear of the empty list forgets nothing of that.
-  expect(await tv($, 'clear')).toBe('0 kept alerts dropped from this PC, and their pins.')
+  expect(await tv($, 'clear')).toBe('No TradingView alerts are kept on this PC, so there was nothing to clear.\nNext: /lab-tv')
   expect(await tv($, '')).toMatch(/^0 kept on this PC\.$/m)
   // The next session starts from the store: still gone.
   await start($)
@@ -205,7 +205,7 @@ test('the line for alerts the desk cannot grade names all of them', { timeoutMs:
   heard(on)
   await start($)
   const text = await tv($, 'score')
-  expect(text).toMatch(/^6 alerts not graded here, not a Hyperliquid perp: AAPL high \(AAPL\), MSFT high \(MSFT\), AMZN high \(AMZN\), GOOG high \(GOOG\), META high \(META\), TSLA high \(TSLA\)\./m)
+  expect(text).toMatch(/^6 alerts not graded here, not a crypto coin on Hyperliquid: AAPL high \(AAPL\), MSFT high \(MSFT\), AMZN high \(AMZN\), GOOG high \(GOOG\), META high \(META\), TSLA high \(TSLA\)\./m)
 })
 
 test('/lab-tv score: names that only sent closes take no place, are named once, and none of their history is read', { timeoutMs: 60_000 }, async ($, on) => {

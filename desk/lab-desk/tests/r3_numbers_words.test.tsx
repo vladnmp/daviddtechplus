@@ -145,7 +145,7 @@ test('no 0x… suggestion from /lab-trades; "price is over" sets the alert at th
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const rv = (await $.command.run(typed('lab-trades', 'review'))).text ?? ''
-  expect(rv).toMatch(/Type \/lab-trades and your public Hyperliquid address, then \/lab-trades review\.$/)
+  expect(rv).toMatch(/Type \/lab-trades and your public Hyperliquid address, then \/lab-trades review\.\nNext: \/lab-trades$/)
   expect(nextSuggestion(rv) ?? '').not.toContain('0x…')
   const none = (await $.command.run(typed('lab-trades', `0x${'a'.repeat(40)}`))).text ?? ''
   expect(none).toMatch(/^No perp trades for /)

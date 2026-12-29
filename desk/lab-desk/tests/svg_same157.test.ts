@@ -79,20 +79,23 @@ const WAS: Record<string, string> = {
   light: '79711 1dym3m2to3l',
   narrow: '43935 1ft9eu1himj',
   plain: '57723 hrk1eel9ea',
-  colorblind: '97085 1s323ap658j',
+  // 1.5.12: the names of marks stand clear of one another (here a trend line's, a fib's and a zone's),
+  // and a plan says "just a drawing".
+  colorblind: '97093 170ngdu2ufc',
   back: '105019 88v746plt6',
   far: '101553 26mjkmws9pj',
   trades: '99279 1ni9a3r2ei3',
   picked: '98208 20qw7g53k95',
   away: '57840 4w4pddgsli',
-  drawn: '103700 1559zjvh8ne',
+  drawn: '103696 8kodmg8t5k',
   compare: '82778 3a2xbwm9br',
   ghost: '52372 1nlbrxen71v',
   practice: '44563 251xnwgpmg9',
   out: '103473 12pw6x7gywr',
   saved: '69998 1xlixtxzjld',
   cursor: '70765 f20edv4v0z',
-  few: '13905 1tz7nc6vwi7',
+  // 1.5.12: twenty candles had their times on top of each other.
+  few: '12807 suif8j047b',
   none: '2662 r2ft9v9quh',
 }
 

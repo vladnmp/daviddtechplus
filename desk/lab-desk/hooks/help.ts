@@ -23,7 +23,7 @@ export type CommandWords = {
    * (/lab guide, /lab-chart replay), so the typeahead keeps 17 names.
    */
   aliases?: readonly string[]
-  /** The help's Next line when the first word would change something not set up (a fee, a wallet), or is more than the prompt box takes whole. */
+  /** The help's Next line when the first word would change something of the member's (a fee, a wallet, the watchlist, an alert), or is more than the prompt box takes whole. */
   next?: string
 }
 
@@ -34,10 +34,10 @@ export const COMMANDS: readonly CommandWords[] = [
     what: 'Open the Lab desk chart: the tour for new members, where you left it after that',
     hint: '[help | help all | tour | tour next | tour off | new]',
     words: [
-      ['', 'open the chart: BTC 1 hour the first time, then where you left it'],
+      ['', 'open the chart: BTC 1 hour at the start, then where you left it'],
       ['help', 'the short list, in five groups'],
       ['help all', 'every command and its words'],
-      ['tour', 'the 3-step tour: explain, practice, your first test (/lab guide too)'],
+      ['tour', 'the 3-step tour: explain, practice, your own test (/lab guide too)'],
       ['tour next', 'skip the tour step you are on'],
       ['tour off', 'stop the tour; /lab tour starts it again'],
       ['new', 'what is new in the last releases'],
@@ -82,32 +82,38 @@ export const COMMANDS: readonly CommandWords[] = [
   },
   {
     name: 'lab-mark',
+    next: 'Next: /lab-mark list',
     group: 'See',
     what: 'Draw on the chart: a level, a zone, a trend line, a fib, a plan',
-    hint: '[price] [label] | [price] [price] [label] | trend lows|highs | fib | plan | clear | undo',
+    hint: '[price] [label] | [price] [price] [label] | trend lows|highs | fib | plan | remove [n] | clear | undo',
     words: [
       ['65000 resistance', 'a level; two prices draw a zone: 58000 60000 demand'],
       ['trend lows', 'a trend line through the last two swing lows (highs for tops)'],
       ['fib', 'Fibonacci over the recent swing; fib 58000 65000 between two prices'],
-      ['plan 47120 stop 45235 take 49005', 'a plan, a drawing only'],
+      ['plan 47120 stop 45235 take 49005', 'a plan, just a drawing'],
       ['list', "this coin's marks"],
+      ['remove 1', 'take one off, by its number or its price'],
       ['clear', "take this coin's marks off; undo brings them back"],
       ['undo', 'bring back what the last clear took off'],
     ],
   },
   {
     name: 'lab-watch',
+    next: 'Next: /lab-watch list',
     group: 'Watch',
     what: 'Watch up to 6 coins with live prices above the prompt',
-    hint: '[coins] | off',
+    hint: '[coins] | add [coin] | remove [coin] | list | off',
     words: [
       ['', 'BTC ETH SOL HYPE above the prompt'],
       ['BTC ETH gold', 'your own coins and markets, up to 6'],
-      ['off', 'hide the watchlist'],
+      ['add DOGE', 'one more coin; remove DOGE takes it out, undo brings the list back'],
+      ['list', 'the coins on it'],
+      ['off', 'hide the watchlist; it stays saved'],
     ],
   },
   {
     name: 'lab-alert',
+    next: 'Next: /lab-alert list',
     group: 'Watch',
     what: 'Get told once when a price or a condition is reached',
     hint: '[coin] [above|below] [price] | [coin] [condition] | remove [n] | clear | undo',
@@ -237,11 +243,11 @@ export const COMMANDS: readonly CommandWords[] = [
     next: 'Next: /lab-trades',
     words: [
       ['0x…', 'your trades from your public Hyperliquid address (kept on this PC)'],
-      ['week', 'only the last 7 days; month, 3 days'],
+      ['week', 'the last 7 days; month, 3 days'],
       ['review', 'where your trades do worse than your usual'],
       ['check', 'does your position match your plan: a fresh read of your position and resting orders'],
       ['check size 0.25', "with your plan's size in coins (0.25 BTC)"],
-      ['notice off', 'stop only the message that a position has no stop on Hyperliquid; notice on brings it back'],
+      ['notice off', 'stop the message that a position has no stop on Hyperliquid; notice on brings it back'],
       ['off', 'forget the address'],
       ['live', 'your own program on play money: its trades on the chart'],
     ],
@@ -255,6 +261,7 @@ export const COMMANDS: readonly CommandWords[] = [
   },
   {
     name: 'lab-rules',
+    next: 'Next: /lab-rules',
     group: 'Your trades',
     what: 'Keep your own trading rules for the second look',
     hint: '[add <rule>]',
@@ -267,12 +274,12 @@ export const COMMANDS: readonly CommandWords[] = [
 ]
 
 /** One ask and one command per group: the short /lab help. */
-export const SHORT_HELP: readonly { group: Group; ask: string; command: string }[] = [
-  { group: 'See', ask: 'show ETH 4h with RSI', command: 'lab-chart' },
-  { group: 'Watch', ask: 'tell me when SOL gets to 200', command: 'lab-alert' },
-  { group: 'Look back', ask: 'what came after RSI went under 30?', command: 'lab-after' },
-  { group: 'Test', ask: 'test going long when RSI is under 30', command: 'lab-test' },
-  { group: 'Your trades', ask: 'show my trades this week', command: 'lab-trades' },
+export const SHORT_HELP: readonly { group: Group; ask: string; command: string; /** The words after the command, so the row's command runs as it stands. */ args: string }[] = [
+  { group: 'See', ask: 'show ETH 4h with RSI', command: 'lab-chart', args: 'ETH 4h' },
+  { group: 'Watch', ask: 'tell me when SOL gets to 200', command: 'lab-alert', args: 'SOL 200' },
+  { group: 'Look back', ask: 'what came after RSI went under 30?', command: 'lab-after', args: 'rsi < 30' },
+  { group: 'Test', ask: 'test going long when RSI is under 30', command: 'lab-test', args: 'rsi < 30 hold 10' },
+  { group: 'Your trades', ask: 'show my trades this week', command: 'lab-trades', args: 'week' },
 ]
 
 const pad = (s: string, n: number) => (s.length >= n ? `${s} ` : s + ' '.repeat(n - s.length))
@@ -282,12 +289,16 @@ export function shortHelp(): string {
   return [
     'Lab desk · ask in plain words, or type a command. READ-ONLY.',
     '',
-    ...SHORT_HELP.map(r => `${pad(r.group, 12)}${pad(`/${r.command}`, 12)}"${r.ask}"`),
+    `${pad('', 12)}${pad('Type', 28)}or ask Claude`,
+    ...SHORT_HELP.map(r => `${pad(r.group, 12)}${pad(`/${r.command} ${r.args}`, 28)}"${r.ask}"`),
     '',
     'More: /lab help all · /lab tour · /lab new',
     'Next: /lab-chart BTC 1h',
   ].join('\n')
 }
+
+/** A row of /lab help typed whole (`ETH 4h  "show ETH 4h with RSI"`): the words for Claude at its end are no words of the command. */
+export const noAsk = (args: string): string => SHORT_HELP.reduce((said, r) => (said.trimEnd().endsWith(`"${r.ask}"`) ? said.slice(0, said.lastIndexOf(`"${r.ask}"`)).trimEnd() : said), args)
 
 /** One command's words, one line each: "· /lab-mark fib: Fibonacci over the recent swing". */
 export function wordLines(c: CommandWords): string[] {

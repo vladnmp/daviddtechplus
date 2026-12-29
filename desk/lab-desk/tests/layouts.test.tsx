@@ -31,16 +31,16 @@ test('/lab-ind save, load, layouts and forget', { timeoutMs: 20000 }, async ($, 
   await $.command.run(typed('lab-ind', 'ema 20, ema 50, rsi'))
   expect((await $.command.run(typed('lab-ind', 'save'))).text).toMatch(/^Give it a name/)
   const saved = (await $.command.run(typed('lab-ind', 'save Swing Setup!'))).text ?? ''
-  expect(saved).toBe('Saved layout "swing setup": EMA 20 · EMA 50 · RSI 14. Put it on any chart: /lab-ind load swing setup.')
+  expect(saved).toBe('Saved layout "swing setup": EMA 20 · EMA 50 · RSI 14. Put it on any chart: /lab-ind load swing setup.\nNext: /lab-ind list')
   expect(store.get('layouts')).toEqual({ 'swing setup': ['ema 20', 'ema 50', 'rsi 14'] })
   await $.command.run(typed('lab-ind', 'clear'))
   await $.command.run(typed('lab-ind', 'macd'))
   const loaded = (await $.command.run(typed('lab-ind', 'load swing setup'))).text ?? ''
-  expect(loaded).toMatch(/^Loaded "swing setup"\..*On the chart: EMA 20 · EMA 50 · RSI 14\.$/)
+  expect(loaded).toMatch(/^Loaded "swing setup"\..*On the chart: EMA 20 · EMA 50 · RSI 14\.\nNext: \/lab-ind list$/)
   expect(store.get('studies')).toEqual(['ema 20', 'ema 50', 'rsi 14'])
-  expect((await $.command.run(typed('lab-ind', 'load nope'))).text).toBe('No layout called "nope". Yours: swing setup.')
-  expect((await $.command.run(typed('lab-ind', 'layouts'))).text).toBe('Layouts (/lab-ind load <name>):\n· swing setup: EMA 20 · EMA 50 · RSI 14')
-  expect((await $.command.run(typed('lab-ind', 'forget swing setup'))).text).toBe('Forgot layout "swing setup".')
+  expect((await $.command.run(typed('lab-ind', 'load nope'))).text).toBe('No layout called "nope". Yours: swing setup.\nNext: /lab-ind layouts')
+  expect((await $.command.run(typed('lab-ind', 'layouts'))).text).toBe('Layouts (/lab-ind load <name>):\n· swing setup: EMA 20 · EMA 50 · RSI 14\nNext: /lab-ind list')
+  expect((await $.command.run(typed('lab-ind', 'forget swing setup'))).text).toBe('Forgot layout "swing setup".\nNext: /lab-ind list')
   expect(store.get('layouts')).toEqual({})
   // "remove" and "delete" still take indicators off.
   expect((await $.command.run(typed('lab-ind', 'delete ema'))).text).toMatch(/Removed EMA 20 · EMA 50/)

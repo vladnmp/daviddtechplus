@@ -4,7 +4,7 @@
 
 import { fmtPrice } from './data'
 import type { ChartInput } from './draw'
-import { DEFAULT, LABEL, PALETTES, candleIndexAt, candleStep, chartCells, layoutFor } from './draw'
+import { DEFAULT, LABEL, LINE_BELOW, PALETTES, candleIndexAt, candleStep, chartCells, layoutFor, lineCells } from './draw'
 import type { Mark, TradeFocus } from '../types'
 import type { Study } from './indicators'
 import { compareStudy, fmtStudy, tail } from './indicators'
@@ -56,13 +56,40 @@ export const LEGEND_FILL = 0x25aa
 /** The stepped trade's way out: a diamond at its exit price. */
 export const EXIT_CELL = 0x25c6
 
-/** How the rows split: legend, candles, lower panes. */
-export function rowPlan(rows: number, studies: readonly Study[], hasCompare = false, hasNote = false): { legend: number; price: number; lowers: Study[] } {
+/** How the rows split: legend, candles, lower panes; `left`: the lower panes the rows had no room for (named in the row over the candles, or in the kept pane's title). */
+export function rowPlan(rows: number, studies: readonly Study[], hasCompare = false, hasNote = false): { legend: number; price: number; lowers: Study[]; left: Study[] } {
   const hasPrice = hasCompare || hasNote || studies.some(s => s.pane === 'price')
-  let lowers = studies.filter(s => s.pane === 'lower').slice(0, 2)
-  const legend = hasPrice && rows >= MIN_PRICE_ROWS + 1 ? 1 : 0
+  const all = studies.filter(s => s.pane === 'lower').slice(0, 2)
+  let lowers = all
+  let legend = hasPrice && rows >= MIN_PRICE_ROWS + 1 ? 1 : 0
   while (lowers.length > 0 && rows - legend - PANE_ROWS * lowers.length < MIN_PRICE_ROWS) lowers = lowers.slice(0, -1)
-  return { legend, price: rows - legend - PANE_ROWS * lowers.length, lowers }
+  const left = all.slice(lowers.length)
+  if (left.length > 0 && lowers.length === 0 && rows >= MIN_PRICE_ROWS + 1) legend = 1
+  return { legend, price: rows - legend - PANE_ROWS * lowers.length, lowers, left }
+}
+
+/** "MACD 12 26 9 needs a taller pane", the longest form first; the last one fits a chart of LINE_BELOW columns. */
+const leftForms = (left: readonly Study[]): string[] => {
+  const names = (of: (s: Study) => string) => left.map(of).join(', ')
+  const s = left.length > 1 ? '' : 's'
+  const short = names(e => e.label.split(' ')[0] as string)
+  return left.length === 0 ? [] : [...[names(e => e.label), short].map(n => `${n} need${s} a taller pane`), `${short}: taller pane`, `${left.length} more need${s} a taller pane`, `+${left.length} hidden`]
+}
+const NARROW = 'Indicators need a wider pane'
+
+/** The narrow terminal pane's line chart draws the price alone: with indicators on, its top row says so. */
+export function narrowCells(input: DeskCellsInput, columns: number, rows: number): Cell[] {
+  if ((input.studies ?? []).length === 0 || rows <= MIN_PRICE_ROWS || columns < NARROW.length) return lineCells(input, columns, rows)
+  return [...Array.from({ length: columns }, (_, x): Cell => [x < NARROW.length ? NARROW.charCodeAt(x) : 0x20, LABEL, DEFAULT]), ...lineCells(input, columns, rows - 1)]
+}
+
+/** A terminal chart as drawn: its cells, and whether something else than an indicator takes the row over the candles. */
+export type Room = { columns: number; rows: number; hasRow: boolean }
+/** What a terminal chart of that size leaves out, for the answers that name what is on it; '' when all of it is drawn. */
+export function leftSaid(studies: readonly Study[], room: Room): string {
+  if (studies.length > 0 && room.columns < LINE_BELOW) return `The pane is too narrow to draw ${studies.length > 1 ? 'them' : 'it'}: with ${LINE_BELOW} columns or more ${studies.length > 1 ? 'they show' : 'it shows'}.`
+  const { left } = rowPlan(room.rows, studies, room.hasRow)
+  return left.length === 0 ? '' : `${left.map(s => s.label).join(' and ')} need${left.length > 1 ? '' : 's'} a taller pane to be drawn.`
 }
 
 /** The cells of the whole chart `columns` x `rows`, row-major, ready to pack. */
@@ -456,6 +483,10 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
     const row: Cell[] = Array.from({ length: columns }, (): Cell => [0x20, DEFAULT, DEFAULT])
     let x = 0
     const back = Math.max(0, Math.min(input.cursor, shown - 1))
+    // No lower pane fits: named at the right end, and the entries keep clear of it.
+    const forms = lowers.length > 0 ? [] : leftForms(plan.left)
+    const least = Math.min(columns, ...forms.map(t => t.length + 2))
+    const end = forms.length > 0 ? columns - least : columns
     for (const s of priceStudies) {
       const color = s.ink ? inkNum(s.ink) : s.kind === 'supertrend' ? inks[4] ?? LABEL : inkOf.get(s.id) ?? LABEL
       const vals = s.series
@@ -464,24 +495,26 @@ export function deskCells(input: DeskCellsInput, columns: number, rows: number):
         .filter((v): v is number => v !== null && v !== undefined)
         .map(v => fmtStudy(s, v, fmtPrice))
       const text = `${s.label} ${vals.length > 0 ? vals.join('/') : '…'}`
-      if (x + text.length + 1 > columns) break
+      if (x + text.length + 1 > end) break
       row[x] = [s.fill ? LEGEND_FILL : LEGEND_LINE, color, DEFAULT]
       for (let k = 0; k < text.length; k++) row[x + 1 + k] = [text.charCodeAt(k), k < s.label.length ? LABEL : color, DEFAULT]
       x += text.length + 3
     }
-    if (note !== undefined && x + note.length + 1 <= columns) {
+    const word = forms.find(t => x + t.length <= columns) ?? ''
+    for (let k = 0; k < word.length; k++) row[columns - word.length + k] = [word.charCodeAt(k), LABEL, DEFAULT]
+    if (note !== undefined && x + note.length + 1 <= columns - (word ? word.length + 1 : 0)) {
       row[x] = [LEGEND_FILL, inkNum(LIVE_INK), DEFAULT]
       for (let k = 0; k < note.length; k++) row[x + 1 + k] = [note.charCodeAt(k), LABEL, DEFAULT]
     }
     out.push(...row)
   }
   out.push(...main)
-  for (const s of lowers) out.push(...paneCells(s, columns, L.axis, start, shown, input.cursor, (s.ink ? inkNum(s.ink) : inkOf.get(s.id)) ?? LABEL, pal.up, pal.down))
+  lowers.forEach((s, k) => out.push(...paneCells(s, columns, L.axis, start, shown, input.cursor, (s.ink ? inkNum(s.ink) : inkOf.get(s.id)) ?? LABEL, pal.up, pal.down, k === lowers.length - 1 ? leftForms(plan.left) : [])))
   return out
 }
 
-/** One lower pane: a title row with the values, then five rows of line or histogram, its scale on the right. */
-function paneCells(s: Study, columns: number, axis: number, start: number, shown: number, cursor: number, ink: number, up: number, down: number): Cell[] {
+/** One lower pane: a title row with the values (and at its right end what had no room below), then five rows of line or histogram, its scale on the right. */
+function paneCells(s: Study, columns: number, axis: number, start: number, shown: number, cursor: number, ink: number, up: number, down: number, left: readonly string[]): Cell[] {
   const rows = PANE_ROWS - 1
   const cells: Cell[] = Array.from({ length: columns * PANE_ROWS }, (): Cell => [0x20, DEFAULT, DEFAULT])
   const set = (x: number, y: number, c: Cell) => {
@@ -497,8 +530,13 @@ function paneCells(s: Study, columns: number, axis: number, start: number, shown
       return s.series.length === 1 ? fmtStudy(s, v, fmtPrice) : `${se.name} ${fmtStudy(s, v, fmtPrice)}`
     })
     .filter((x): x is string => x !== null)
-  const title = `─ ${s.label} · ${vals.length > 0 ? vals.join(' · ') : '…'} `
+  // Its values step aside where the word about a pane left out would not fit beside them.
+  const full = `─ ${s.label} · ${vals.length > 0 ? vals.join(' · ') : '…'} `
+  const fits = (t: string) => left.find(w => t.length + w.length + 3 <= columns)
+  const title = left.length === 0 || fits(full) ? full : `─ ${s.label} `
   for (let x = 0; x < columns; x++) set(x, 0, [x < title.length ? title.charCodeAt(x) : 0x2500, x >= 2 + s.label.length && x < title.length ? ink : GRID, DEFAULT])
+  const word = fits(title)
+  if (word) for (let k = 0; k < word.length + 2; k++) set(columns - word.length - 3 + k, 0, [` ${word} `.charCodeAt(k), LABEL, DEFAULT])
 
   let lo = Infinity
   let hi = -Infinity

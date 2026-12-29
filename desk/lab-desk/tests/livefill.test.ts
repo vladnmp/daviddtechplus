@@ -140,13 +140,13 @@ const result = (seen: number[], unseen: number[], extra: Partial<TestResult> = {
   ({ seen: { trades: seen.map((r, k) => trade(k, k + 1, r)), n: seen.length }, unseen: { trades: unseen.map((r, k) => trade(k, k + 1, r)), n: unseen.length }, ...extra }) as unknown as TestResult
 
 test('B12: room for costs over all trades, halved; left out at or below zero and with no verdict', () => {
-  expect(roomLine(result(Array(13).fill(0.00024), Array(30).fill(0.00024)))).toBe('Room for costs: 0.012% a side across all 43 trades.')
+  expect(roomLine(result(Array(13).fill(0.00024), Array(30).fill(0.00024)))).toBe('Room for costs on top of the fee: 0.012% a side across all 43 trades.')
   expect(roomLine(result(Array(13).fill(0.00024), Array(30).fill(-0.00024)))).toBe('')
   expect(roomLine(result(Array(13).fill(0), Array(30).fill(0)))).toBe('')
   // Under 30 unseen trades the luck check gives no verdict: no line.
   expect(roomLine(result(Array(40).fill(0.001), Array(29).fill(0.001)))).toBe('')
   expect(roomLine(result(Array(13).fill(0.00024), Array(30).fill(0.00024), { needs: { warm: 1, candles: 1, read: 1 } }))).toBe('')
-  expect(roomLine(result(Array(1000).fill(0.0000001), Array(300).fill(0.0000001)))).toBe('Room for costs: under 0.001% a side across all 1,300 trades.')
+  expect(roomLine(result(Array(1000).fill(0.0000001), Array(300).fill(0.0000001)))).toBe('Room for costs on top of the fee: under 0.001% a side across all 1,300 trades.')
 })
 
 test('D1: without the 3 best trades, the rest compounded in their own order; none under 30 trades', () => {

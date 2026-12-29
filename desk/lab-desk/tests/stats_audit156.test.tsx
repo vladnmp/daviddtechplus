@@ -243,7 +243,7 @@ test('4. the picture\'s grey line counts the tries as the reply does', () => {
   // 42 tries, one earlier test: only the two of them saw this part.
   expect(say({ luck: { ...luck, family: 2 }, tries: 42 })).toContain('>Judged with the 2 tries on BTC 4h that saw this part, 42 in all. Fees ')
   expect(say({ luck: { ...luck, family: 3 }, tries: 3 })).toContain('>Judged with all 3 tries on BTC 4h. Fees ')
-  expect(say({ luck, tries: 1 })).toContain('>The first rule tried on BTC 4h. Fees ')
+  expect(say({ luck, tries: 1 })).toContain('>One rule tried so far on BTC 4h. Fees ')
   // Tries on the coin's other timeframes too (1.5.7): the sum the luck line ends with.
   expect(say({ luck: { ...luck, family: 3, away: 6 }, tries: 3, coinTries: 9 })).toContain('>Try 9 on BTC (3 on 4h, 6 on other timeframes). Fees ')
   // The longest of them stay inside the picture (24 px each side of 720).
@@ -453,14 +453,14 @@ for (const isUp of [false, true])
       expect(line('vix-rule')).toMatch(/: \d+ forward trades, \d+% won/)
       expect(line('paid-rule')).toMatch(/: \d+ forward trades, \d+% won/)
       expect(text).toMatch(/^Market data: .*FRED \(VIX\)/m)
-      expect(text).toMatch(/^Next: \/lab-workshop check again in a week$/m)
+      expect(text).toMatch(/^Next: \/lab-workshop check$/m)
       return
     }
     expect(line('vix-rule')).toBe('· vix-rule: not scored now, as VIX (FRED was busy) could not be read.')
     expect(line('paid-rule')).toBe('· paid-rule: not scored now, as Hyperliquid was busy and not all its funding could be read.')
     // A source that was not read is not named as one.
     expect(text).not.toMatch(/FRED \(VIX\)/)
-    expect(text).toMatch(/^\/lab-workshop forget <name> takes one off\.\nNext: \/lab-workshop check again in a minute$/m)
+    expect(text).toMatch(/^\/lab-workshop forget <name> takes one off\.\nNext: \/lab-workshop check$/m)
   })
 
 test('15. an older copy of VIX on the PC is not taken for today\'s when its source does not answer', { timeoutMs: 60_000 }, async ($, on) => {

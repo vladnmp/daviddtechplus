@@ -46,8 +46,8 @@ export const TOUR: readonly TourStep[] = [
     key: 'test',
     title: 'Test',
     card: `Press Test an idea. ${TRY_LINE}`,
-    typed: `your first test, on BTC 1h. ${TRY_LINE}`,
-    terminal: `your first test, on BTC 1h. ${TRY_LINE}`,
+    typed: `your own test, on BTC 1h. ${TRY_LINE}`,
+    terminal: `your own test, on BTC 1h. ${TRY_LINE}`,
     next: `Next: ask Claude "${STARTER_ASK}"`,
   },
 ]
@@ -61,7 +61,7 @@ export const TOUR_TEST_ASK =
   `Tell me first, in one line, that each different test is counted, so luck is judged fairly; then the unseen part first and the luck line word for word, in plain words for a beginner.`
 
 /** The closing line, once the first test ran: one calm line. */
-export const TOUR_DONE = 'Tour done. You ran your first test.'
+export const TOUR_DONE = 'Tour done. You ran your test.'
 /** Beside it in the pane while the test's trades are on the chart: one next thing to try (the terminal names its key). */
 export const TOUR_DONE_HINT = 'Pick a trade in Trades to see it up close.'
 export const TOUR_DONE_TERM = [`${TOUR_DONE} Press t for the next trade.`, TOUR_DONE]
@@ -94,7 +94,7 @@ const laterOf = (s: TourStep): string => s.next.replace(/^Next: /, '')
 export function tourSkipText(from: number, isTerminal = false): string {
   const s = TOUR[from - 1]
   if (!s) return 'The tour is off. /lab tour starts it.\nNext: /lab tour'
-  if (from >= TOUR.length) return `Step ${from} (${s.title}) is the last step. It ends when your first test runs; /lab tour off ends the tour now.\n${s.next}`
+  if (from >= TOUR.length) return `Step ${from} (${s.title}) is the last step. It ends when your test runs; /lab tour off ends the tour now.\n${s.next}`
   return `Step ${from} (${s.title}) skipped. You can do it any time: ${laterOf(s)}.\n${tourText(from + 1, isTerminal)}`
 }
 
@@ -135,6 +135,8 @@ export function nextSuggestion(text: string): string | null {
   const line = text.slice(at + 6).split('\n')[0] ?? ''
   const ask = /^ask Claude "([^"]+)"/.exec(line)
   if (ask) return ask[1] ?? null
+  // "/lab-watch add btc, eth kraken, sol": the commas say which coin is at which broker, so they go on with it.
+  const isList = /\b(?:kraken|coinbase|binance|bybit|hyperliquid)\b/i.test(line) && !/,\s+(?:\/lab|or\b|and\b|then\b|ask\b)/.test(line)
   // The first command that does not undo what was just done ("/lab-watch off hides it" is not a next step).
   for (const cmd of line.matchAll(/\/lab(?:-[a-z]+)*\b/g)) {
     const words = [cmd[0]]
@@ -148,8 +150,9 @@ export function nextSuggestion(text: string): string | null {
       if (/<[a-z]+>/i.test(clean) || clean.includes('…') || w.endsWith(':')) return null
       if (/[()"]/.test(clean) && !/^[("]/.test(clean)) return null
       if (clean === '' || /[()"]/.test(clean)) break
-      words.push(clean)
-      if (clean !== w) break
+      const goesOn = isList && w === `${clean},` && i < ws.length - 1
+      words.push(goesOn ? w : clean)
+      if (clean !== w && !goesOn) break
     }
     if (!words.slice(1).some(w => UNDO_WORD.test(w))) return words.join(' ')
   }
@@ -202,7 +205,7 @@ export function tourTermForms(step: number, at: { isPractice: boolean; isGuessed
   // Step 3 says the tests are counted, and why, down to 60 columns (the row has 51 characters there, beside Skip).
   return [
     `${head}ask Claude: ${STARTER_ASK}. ${TRY_LINE}`,
-    `${head}ask Claude for your first test. ${TRY_LINE}`,
+    `${head}ask Claude for your test. ${TRY_LINE}`,
     `${short}ask Claude for a test; each counts, to judge luck fairly.`,
     `${short}ask Claude; tests counted to judge luck`,
     `${short}ask Claude for a test`,

@@ -204,7 +204,7 @@ test('a plan that started before the candles held says so and names an interval 
   expect(texts(deskSvg({ candles: m15, cursor: 0, fan: null, marks: [plan(H(0).t - 5 * TF.h1)] }, '15m', 'BTC', null))).toContain('started before these candles; see it on 1h')
   // Inside the candles held it says how it went, as before.
   const inside = texts(deskSvg({ candles: h1, cursor: 0, fan: null, marks: [plan(H(10).t)] }, '1h', 'BTC', null))
-  expect(inside).toContain('Plan, a drawing only · ')
+  expect(inside).toContain('Plan, just a drawing · ')
   expect(inside).not.toContain('started before')
   // No interval reaches back that far: the words alone.
   const weeks = [0, 1, 2].map(k => ({ ...H(0), t: H(0).t + k * 7 * TF.d1 }))

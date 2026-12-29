@@ -28,11 +28,11 @@ test('A: marks drawn here stay when a window still on 1.5.10 saves its own list,
   await d.say('lab-chart', 'BTC 1h')
   await d.say('lab-mark', '90000 mine')
   d.old('marks', [level('BTC', 95_000)])
-  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: level 90,000 mine · level 95,000\./)
+  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: 1\. level 90,000 mine · 2\. level 95,000\./)
   expect(d.marks()).toEqual(['BTC 90000 mine', 'BTC 95000'])
   // Its last mark cleared there: an empty list takes nothing away here either.
   d.old('marks', [])
-  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: level 90,000 mine/)
+  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: 1\. level 90,000 mine/)
   expect(d.marks()).toContain('BTC 90000 mine')
 })
 
@@ -73,7 +73,7 @@ test('A: 1.5.10 reads the saved lists as before, and what a window of this versi
   expect(list.filter(m => typeof m.coin === 'string')).toEqual([level('BTC', 90_000), level('BTC', 91_000), level('BTC', 92_000)])
   expect(list.filter(m => typeof m.coin !== 'string')).toHaveLength(1)
   d.other<Mark>('marks', all => all.filter(m => m.price !== 91_000))
-  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: level 90,000 · level 92,000\./)
+  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: 1\. level 90,000 · 2\. level 92,000\./)
   // The alerts need no such row: a window on 1.5.10 brings them together itself, and one it told is told.
   await d.say('lab-alert', 'BTC above 999999')
   expect(d.kept('alerts')).toHaveLength(1)
@@ -227,12 +227,15 @@ for (const how of ['reads', 'silent'] as const) {
     await d.clock.advance(1_000)
   })
 
-  test(`D: a watchlist typed, or switched off, while the saved one could not be read (${how}) is kept once it can be`, LONG, async ($, on) => {
+  // Up to 1.5.11 a list typed then was saved by itself later, over whatever another window had saved in between.
+  test(`D: a watchlist typed while the saved one could not be read (${how}) changes nothing, says so, and its own line does it later`, LONG, async ($, on) => {
     const d = await desk($, on, { watch: ['HYPE', 'DOGE'], tourStep: 0 }, down => down[how].add('watch'))
-    expect(await d.say('lab-watch', 'ETH SOL')).toContain('This list could not be saved just now; the desk tries again by itself.')
+    for (const words of ['ETH SOL', 'add ETH', 'remove HYPE', 'list', 'undo']) expect(await d.say('lab-watch', words)).toBe(`Your saved watchlist could not be read just now, so it stays as it is. Try again in a minute.\nNext: /lab-watch ${words}`)
     expect(d.kept('watch')).toEqual(['HYPE', 'DOGE'])
     await later(d)
     await d.say('lab-chart', 'BTC 1h')
+    expect(d.kept('watch')).toEqual(['HYPE', 'DOGE'])
+    await d.say('lab-watch', 'ETH SOL')
     expect(d.kept('watch')).toEqual(['ETH', 'SOL'])
     await d.clock.advance(1_000)
   })
@@ -246,7 +249,8 @@ test('D: a clear typed while the saved indicators could not be read holds once t
   expect([d.kept('studies'), d.kept('watch')]).toEqual([['ema 200', 'rsi 14'], ['HYPE']])
   d.down.reads.clear()
   await d.say('lab-chart', 'BTC 1h')
-  expect([d.kept('studies'), d.kept('watch')]).toEqual([['bb 20 2'], undefined])
+  // Off hides the watchlist: it stays saved, and so does that it is off.
+  expect([d.kept('studies'), d.kept('watch'), d.kept('watchOff')]).toEqual([['bb 20 2'], ['HYPE'], true])
 })
 
 // ---- E: marks, alerts and TradingView alerts that could not be read ---------------------------------------------------
@@ -273,7 +277,7 @@ for (const how of ['reads', 'silent'] as const) {
     expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: level 95,000\. Your saved marks could not be read just now, so some may be missing here\./)
     d.down[how].clear()
     await d.clock.advance(31_000)
-    expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: level (?:90,000 · level 95,000|95,000 · level 90,000)\.\n/)
+    expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: 1\. level (?:90,000 · 2\. level 95,000|95,000 · 2\. level 90,000)\.\n/)
     expect(d.marks().sort()).toEqual(['BTC 90000', 'BTC 95000'])
   })
 
@@ -337,7 +341,7 @@ test('G: /lab-mark undo in practice names the marks up to its point and counts t
   await d.say('lab-chart', 'practice 20')
   const undo = await d.say('lab-mark', 'undo')
   expect(undo).not.toContain('big drop')
-  expect(undo).toMatch(/^2 marks back on BTC: note 2026-11-15 06:00 early · level 90,000\. 1 mark waits until the chart is live again\.\nNext: \/lab-mark lists them\.$/)
+  expect(undo).toMatch(/^2 marks back on BTC: note 2026-11-15 06:00 early · level 90,000\. 1 mark waits until the chart is live again\.\nNext: \/lab-mark$/)
   expect(await d.say('lab-mark', 'list')).not.toContain('big drop')
   expect(d.marks().length).toBe(3)
   await d.say('lab-chart', 'practice off')
@@ -367,7 +371,7 @@ test('G: a mark drawn in the other window while this one practises is kept, and 
   expect(d.marks()).toEqual(['BTC 90000', 'BTC 97123 live now', 'BTC 91000'])
   // Practice started once more from inside it: still not shown.
   await d.say('lab-chart', 'practice 25')
-  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: level 90,000 · level 91,000\. 1 mark waits until the chart is live again\./)
+  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: 1\. level 90,000 · 2\. level 91,000\. 1 mark waits until the chart is live again\./)
   await d.say('lab-chart', 'practice off')
   expect(await d.say('lab-mark', 'list')).toContain('live now')
   // The next practice starts with all that was on the chart before it.
@@ -1032,7 +1036,7 @@ test('Q: the same with a list this version saved, and the words come once, also 
   d.down.reads.clear()
   d.down.writes.add('marks')
   await d.clock.advance(5 * 60_000)
-  expect(await d.say('lab-mark', 'list')).toMatch(/level 91,000 old · level 97,500 new\./)
+  expect(await d.say('lab-mark', 'list')).toMatch(/11\. level 91,000 old · 12\. level 97,500 new\./)
   expect(toasts.filter(t => FULL.test(t))).toHaveLength(1)
   d.down.writes.clear()
   await d.clock.advance(65_000)

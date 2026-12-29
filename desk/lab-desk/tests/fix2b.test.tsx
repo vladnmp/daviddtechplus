@@ -36,8 +36,9 @@ test('the reset list says what goes in plain words, never the store\'s own names
   expect(ask).toMatch(/^Reset clears nothing yet\. Reset everything:\n/)
   expect(ask).toContain('· wipes 8 saved items: the tour, where you left the desk, your test counts, the alerts already said, your indicators, the hints already shown')
   for (const key of m.keys()) expect(ask).not.toContain(key)
-  // No rules and no bench: nothing is kept, as the wipe then says ("The desk keeps nothing now.").
-  expect(ask).toContain('\nIt keeps nothing.\n')
+  // No rules and no bench: the desk keeps nothing, as the wipe then says ("The desk keeps nothing now."); the member's files stay.
+  expect(ask).toContain('\nFiles saved in lab-charts/ stay.\n')
+  expect(ask).not.toContain('It keeps')
   expect(ask).not.toMatch(/your rules/)
   expect(ask).not.toMatch(BANNED)
   expect(ask.split('\n').at(-1)).toBe('Next: /lab-chart reset everything')
@@ -81,13 +82,13 @@ test('/lab help reads at 60 columns: the group, its command, then the ask; /lab-
   const rows = shortHelp().split('\n').filter(l => /\/lab-/.test(l) && !/^(More|Next): /.test(l))
   expect(rows.length).toBe(5)
   for (const r of rows) {
-    // The command sits right after the group, within the first 24 columns, so a narrow terminal wraps only the ask.
-    expect(r).toMatch(/^[A-Z][a-z ]+ +\/lab-[a-z-]+ +"[^"]+"$/)
-    expect(r.indexOf('"')).toBe(24)
+    // The command sits right after the group and runs as it stands, within the first 40 columns, so a narrow terminal wraps only the ask.
+    expect(r).toMatch(/^[A-Z][a-z ]+ +\/lab-[a-z-]+ .+ +"[^"]+"$/)
+    expect(r.indexOf('"')).toBe(40)
     expect(r.length).toBeLessThan(80)
     expect(r).not.toMatch(BANNED)
   }
-  expect(rows[0]).toBe('See         /lab-chart  "show ETH 4h with RSI"')
+  expect(rows[0]).toBe('See         /lab-chart ETH 4h           "show ETH 4h with RSI"')
   expect(commandHelp('lab-tv')?.split('\n').at(-1)).toBe('Next: /lab-tv')
 })
 
@@ -98,7 +99,7 @@ test('tour step 3 says why tests are counted on every width, names BTC 1h, and t
   expect(forms.find(f => f.length <= 71)).toBe('Tour 3/3 · ask Claude for a test; each counts, to judge luck fairly.')
   for (const f of forms.slice(0, 4)) expect(f).toMatch(/luck/)
   for (const f of forms) expect(f).not.toMatch(BANNED)
-  expect(tourText(3)).toMatch(/^Tour 3 of 3: your first test, on BTC 1h\. /)
+  expect(tourText(3)).toMatch(/^Tour 3 of 3: your own test, on BTC 1h\. /)
   expect(tourText(3)).not.toMatch(/on the chart you see/)
   expect(tourAiLine(3)).toContain(`${TRY_LINE} Say that to them in one line before you run it. Their next step: ask Claude "`)
   expect(tourAiLine(2)).not.toMatch(/Say that to them/)

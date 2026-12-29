@@ -81,6 +81,11 @@ function thousandOf(name: string): string | null {
   for (const plain of [up, up.replace(/^1000|^K|1000$/, '').replace(/^NEIROCTO$/, 'NEIRO')]) if (Object.hasOwn(THOUSANDS, plain)) return plain
   return null
 }
+/** Such a coin typed by its plain name or a broker's, as Hyperliquid lists it ("pepe", "1000PEPE" -> "kPEPE"); null for every other. */
+export function thousandAt(typed: string): string | null {
+  const plain = thousandOf(typed)
+  return plain === null ? null : `k${plain}`
+}
 /** How many coins one unit of a broker's name is: 1000 for 1000PEPE and SHIB1000. */
 export const unitsOf = (base: string): number => (/^1000(?=[A-Z])|[A-Z]1000$/.test(base) ? 1000 : 1)
 
@@ -119,18 +124,42 @@ const TF = /^\d{1,2}[mhdwM]$/
 /** A pair as typed: BTC, btc/eur, BTC-USD, BTCUSDT.P, XBT/USD, $sol. */
 const PAIR = /^\$?[A-Za-z0-9.]{2,20}(?:[/-][A-Za-z]{3,4})?$/
 /** Words that never are the coin next to a broker's name. */
-const NOT_A_COIN = /^(?:tell|let|know|alert|notify|oversold|overbought|uptrend|downtrend|upper|lower|avg|hist|signal|on|at|in|from|to|with|and|or|the|a|an|for|of|my|me|now|vs|here|chart|test|off|over|under|above|below|next|by|is|was|deep|fill|live|size|fee|exit|enter|hold|long|short|stop|take|across|compare|candles?|data|price|prices|hits?|reach(?:es)?|touch(?:es)?|gets|goes|drops|falls|rises|breaks|account|perps?|spot|futures|pro|advanced|show|open|switch|to|did|do|does|what|how|when|then|it|this|that|crosses|rsi|ema|sma|atr|macd|vwap|close|high|low|volume|funding|\d+(?:\.\d+)?k?|\d{1,2}[mhdwM])$/i
+const NOT_A_COIN = /^(?:add|plus|include|remove|rm|del|delete|drop|minus|without|set|only|just|tell|let|know|alert|notify|oversold|overbought|uptrend|downtrend|upper|lower|avg|hist|signal|on|at|in|from|to|with|and|or|the|a|an|for|of|my|me|now|vs|here|chart|test|off|over|under|above|below|next|by|is|was|deep|fill|live|size|fee|exit|enter|hold|long|short|stop|take|across|compare|candles?|data|price|prices|hits?|reach(?:es)?|touch(?:es)?|gets|goes|drops|falls|rises|breaks|account|perps?|spot|futures|pro|advanced|show|open|switch|to|did|do|does|what|how|when|then|it|this|that|crosses|rsi|ema|sma|atr|macd|vwap|close|high|low|volume|funding|\d+(?:\.\d+)?k?|\d{1,2}[mhdwM])$/i
+
+/** A word a list of coins stands behind: "across btc eth", and what /lab-watch does with its coins ("add btc eth on kraken"). */
+const OPENS_LIST = /^(?:across|add|plus|include|remove|rm|del|delete|drop|minus|without|set|only|just)$/i
 
 export type Asked = { id: BrokerId | 'home'; /** The coin as typed, or null: the one on the chart. */ coin: string | null; /** Taken along from a list of words beside the coin ("btc eth sol on kraken"): it stays as typed when the broker has no such coin. */ isListed?: boolean }
 
+/** A crypto coin's name in words. "bitcoin cash" is read as one name, never as Bitcoin. Names that are everyday words (near, optimism, sand) stay out. */
+const COIN_NAMES: Readonly<Record<string, string>> = {
+  bitcoin: 'BTC', bitcoincash: 'BCH', ethereum: 'ETH', ethereumclassic: 'ETC', solana: 'SOL', dogecoin: 'DOGE', ripple: 'XRP',
+  cardano: 'ADA', litecoin: 'LTC', chainlink: 'LINK', polkadot: 'DOT', monero: 'XMR', zcash: 'ZEC', filecoin: 'FIL', uniswap: 'UNI', bittensor: 'TAO', arbitrum: 'ARB',
+}
+
+/** The large coins, then their names in words: what a mistyped coin is held against. */
+export const COIN_WORDS: readonly string[] = ['HYPE', ...Object.values(COIN_NAMES), ...Object.keys(COIN_NAMES)]
+
+/** The ticker of a coin said by its name in words ("solana" -> "SOL", "bitcoin cash" -> "BCH"), or null. */
+export const coinNamed = (typed: string): string | null => {
+  const n = typed.toLowerCase().replace(/[^a-z0-9]/g, '')
+  return Object.hasOwn(COIN_NAMES, n) ? (COIN_NAMES[n] as string) : null
+}
+
 /** A typed pair as its coin and money side: "btc/eur", "BTC-USD", "BTCUSDT.P", "xbt". */
 export function pairOf(typed: string): { base: string; quote: string | null } {
+  const named = coinNamed(typed)
+  if (named !== null) return { base: named, quote: null }
   const t = typed.trim().replace(/^\$/, '').replace(/\.p$/i, '')
   const cut = /^([A-Za-z0-9.]+)[/-]([A-Za-z]{3,4})$/.exec(t)
-  if (cut) return { base: cut[1] as string, quote: (cut[2] as string).toUpperCase() }
+  if (cut) return { base: coinNamed(cut[1] as string) ?? (cut[1] as string), quote: (cut[2] as string).toUpperCase() }
   const glued = /^([A-Z0-9.]{2,16}?)(USDT|USDC|USD|EUR|GBP)$/.exec(t.toUpperCase())
   return glued ? { base: t.slice(0, (glued[1] as string).length), quote: glued[2] as string } : { base: t, quote: null }
 }
+
+/** "btc eur kraken" is BTC/EUR there: the money said behind a coin makes the pair. */
+export const moneyBeside = (text: string): string =>
+  text.replace(/\b(?!(?:usd|eur|gbp)\b)([a-z][a-z0-9]{1,9})\s+(usd[tc]?|eur|gbp)(?=\s|$)/gi, (all, c: string, money: string) => (NOT_A_COIN.test(c) || NAME.test(c) ? all : `${c}/${money}`))
 
 type Word = { gap: string; head: string; body: string; tail: string }
 
@@ -138,9 +167,9 @@ type Word = { gap: string; head: string; body: string; tail: string }
  * Every broker a text names, each with the coin beside it, and the text with the full names in their place: "kraken btc
  * 1h", "btc/eur on kraken", "btc 1h kraken", "KRAKEN:BTCUSD", or the broker alone ("kraken 4h": the coin on the chart).
  */
-export function brokerWords(text: string): { asked: Asked[]; fill: (names: readonly string[]) => string } {
+export function brokerWords(text: string): { asked: Asked[]; fill: (names: readonly string[]) => string; /** A list that can be read two ways, with the commas that make it clear ("btc, eth kraken, sol"); else null. */ unclear: string | null } {
   // "kraken: btc" is the broker and its coin; "btc 1h kraken: rsi < 30 hold 5" ends the coin there and its colon stays.
-  const words: Word[] = [...text.replace(new RegExp(`^(\\s*(?:${NAMES_RE})):\\s+(?=[A-Za-z$])`, 'i'), '$1 ').matchAll(/(\s*)([("'[]*)([^\s]*?)((?:'s)?[)\]"',;:!?.]*)(?=\s|$)/g)]
+  const words: Word[] = [...moneyBeside(text).replace(/\b(?:bitcoin\s+cash|ethereum\s+classic)\b/gi, w => coinNamed(w) as string).replace(new RegExp(`^(\\s*(?:${NAMES_RE})):\\s+(?=[A-Za-z$])`, 'i'), '$1 ').matchAll(/(\s*)([("'[]*)([^\s]*?)((?:'s)?[)\]"',;:!?.]*)(?=\s|$)/g)]
     .filter(m => m[0] !== '')
     .map(m => ({ gap: m[1] ?? '', head: m[2] ?? '', body: m[3] ?? '', tail: m[4] ?? '' }))
   const asked: Asked[] = []
@@ -178,26 +207,46 @@ export function brokerWords(text: string): { asked: Asked[]; fill: (names: reado
     return { list, end: k }
   }
   const first = brokers[0]
-  // "btc kraken eth coinbase on 4h": the coins and brokers in a row end on a broker, so each has its coin before it.
-  // "BTC ETH kraken sol": they end on a coin, so it is the coin after.
-  let end = first ?? 0
-  while (words[end + 1] !== undefined && (isCoin(end + 1) || NAME.test((words[end + 1] as Word).body))) end++
-  const isAfterFirst = first !== undefined && isCoin(first + 1) && !NAME.test((words[end] as Word).body) && !bare(first - 1, /^(?:on|at|from)$/i)
+  // The coins and brokers in a row around the first broker, up to a comma.
+  let [start, end] = [first ?? 0, first ?? 0]
+  while (words[end + 1] !== undefined && (words[end] as Word).tail === '' && (isCoin(end + 1) || NAME.test((words[end + 1] as Word).body))) end++
+  while (isCoin(start - 1) && (words[start - 1] as Word).tail === '') start--
+  // A list ("btc kraken eth coinbase sol") begins the text, or stands after "across", "and" or a comma. One that opens with a coin has
+  // each broker behind its coin, and a coin with none is the chart's; in a sentence ("the dip kraken btc") that ends on a coin it is the one after.
+  const isList = first !== undefined && (start === 0 || bare(start - 1, /^and$/i) || bare(start - 1, OPENS_LIST) || /[,;]/.test(words[start - 1]?.tail ?? ''))
+  const isAfterFirst = first !== undefined && isCoin(first + 1) && !NAME.test((words[end] as Word).body) && !bare(first - 1, /^(?:on|at|from)$/i) && !(isList && start < first)
+  // "btc eth kraken sol": only ETH at Kraken, or BTC too? "kraken btc eth bybit sol": is ETH at Kraken? Asked back, never guessed.
+  const row = words.slice(start, end + 1)
+  const kinds = row.map(w => (NAME.test(w.body) ? 'B' : 'c')).join('')
+  const isUnclear = isList && (/^cc+Bc/.test(kinds) || /^B(?=.*B).*cc.*c$/.test(kinds))
+  const clear = (): string => {
+    let of = ''
+    const said = row.flatMap((w, i) => {
+      if (NAME.test(w.body)) of = w.body
+      else return [`${w.body}${kinds[0] === 'B' ? ` ${of}` : kinds[i + 1] === 'B' ? ` ${row[i + 1]?.body}` : ''}`]
+      return []
+    })
+    const say = (ws: readonly Word[]) => ws.map(w => `${w.gap}${w.head}${w.body}${w.tail}`).join('')
+    return `${say(words.slice(0, start))} ${said.join(', ')}${row.at(-1)?.tail ?? ''}${say(words.slice(end + 1))}`.trim()
+  }
+  const unclear = isUnclear ? clear() : null
   for (const i of brokers) {
     const next = isCoin(i + 1) && (words[i] as Word).tail === '' ? i + 1 : null
     const prev = before(i)
     const id = idOf((words[i] as Word).body)
     if (prev && !(isAfterFirst && next !== null)) {
       // "btc eth sol on kraken", "across btc, eth and sol kraken": one broker after a list of coins is the broker of all of them.
-      if (brokers.length === 1) {
+      // "btc, eth kraken, sol": the list goes on behind it, so it is ETH's alone.
+      const goesOn = isCoin(i + 1) || (bare(i + 1, /^(?:and|or|&)$/i) && isCoin(i + 2))
+      if (brokers.length === 1 && !goesOn) {
         const { list, end: k } = listed(prev.coin, -1)
-        if (k < 0 || bare(k, /^across$/i)) for (const c of list.reverse()) now.set(c, asked.push({ id, coin: (words[c] as Word).body, isListed: true }) - 1)
+        if (k < 0 || bare(k, OPENS_LIST)) for (const c of list.reverse()) now.set(c, asked.push({ id, coin: (words[c] as Word).body, isListed: true }) - 1)
       }
       now.set(prev.coin, asked.push({ id, coin: (words[prev.coin] as Word).body }) - 1)
       now.set(i, 'gone')
       if (prev.on !== null) now.set(prev.on, 'gone')
     } else if (next !== null) {
-      const { list } = brokers.length === 1 && (i === 0 || bare(i - 1, /^across$/i)) ? listed(next, 1) : { list: [] }
+      const { list } = brokers.length === 1 && (i === 0 || bare(i - 1, OPENS_LIST)) ? listed(next, 1) : { list: [] }
       now.set(next, asked.push({ id, coin: (words[next] as Word).body }) - 1)
       now.set(i, 'gone')
       for (const c of list) now.set(c, asked.push({ id, coin: (words[c] as Word).body, isListed: true }) - 1)
@@ -214,7 +263,7 @@ export function brokerWords(text: string): { asked: Asked[]; fill: (names: reado
       })
       .join('')
       .replace(/^\s+/, '')
-  return { asked, fill }
+  return { asked, fill, unclear }
 }
 
 /** Whether a text names a broker at all: the quick look before anything else is done. */

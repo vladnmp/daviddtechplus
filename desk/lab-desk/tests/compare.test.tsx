@@ -79,7 +79,7 @@ test('/lab-chart compare and the chart tool lay a coin over the chart and take i
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(String((await pane.find({ type: 'Svg' }))?.props?.source ?? '')).toContain(`stroke="${COMPARE_INK}"`)
   await pane.unmount()
-  expect((await $.command.run(typed('lab-chart', 'compare off'))).text).toBe('Compare off: ETH taken off the chart.')
+  expect((await $.command.run(typed('lab-chart', 'compare off'))).text).toBe('Compare off: ETH taken off the chart.\nNext: /lab-ind trend')
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = String((await $.tool.call({ tool: CHART_TOOL_NAME, compare: 'SOL' })).result ?? '')

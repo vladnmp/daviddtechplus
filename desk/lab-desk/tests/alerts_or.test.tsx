@@ -59,7 +59,7 @@ test('above one price or below another: both are set, and the lower one is told 
   const d = await desk($, on)
   const said = await d.say('BTC above 105,000 or below 90,000')
   expect(d.kept()).toEqual(['BTC above 105000', 'BTC below 90000'])
-  expect(said).toBe('Alerts set: BTC above 105,000 · BTC below 90,000. The desk tells you once for each when it gets there, while Claude Code is open. A price reached while it was closed is told at the next open. /lab-alert lists them.')
+  expect(said).toBe('Alerts set: BTC above 105,000 · BTC below 90,000. The desk tells you once for each when it gets there, while Claude Code is open. A price reached while it was closed is told at the next open.\nNext: /lab-alert list')
   expect(await d.say('')).toMatch(/1\. BTC above 105,000\n2\. BTC below 90,000\n/)
   d.w.setPrice('BTC', 89_000)
   await d.pass(31_000)
@@ -126,14 +126,14 @@ test('one of the two can not be set: neither is, and the reply says what to type
     ['BTC above 105,000 or below 99,000', 'BTC is already below 99,000 (now 97,123), so neither is set.\nNext: /lab-alert BTC above 105,000'],
     ['BTC above 95,000 or below 90,000', 'BTC is already above 95,000 (now 97,123), so neither is set.\nNext: /lab-alert BTC below 90,000'],
     ['BTC above 105,000 or below that low', 'The second price can\'t be read, so nothing is set.\nNext: /lab-alert BTC above 105,000'],
-    ['BTC above 105,000 or stop below 90,000', 'One price per alert: /lab-alert BTC above 105,000, then /lab-alert BTC below 90,000.'],
-    ['BTC above 105,000 or rsi < 30', 'One alert at a time: /lab-alert BTC above 105,000, then /lab-alert BTC rsi < 30.'],
-    ['BTC above 105,000, rsi below 30', 'One alert at a time: /lab-alert BTC above 105,000, then /lab-alert BTC rsi below 30.'],
+    ['BTC above 105,000 or stop below 90,000', 'One price per alert: /lab-alert BTC above 105,000, then /lab-alert BTC below 90,000.\nNext: /lab-alert BTC above 105,000'],
+    ['BTC above 105,000 or rsi < 30', 'One alert at a time: /lab-alert BTC above 105,000, then /lab-alert BTC rsi < 30.\nNext: /lab-alert BTC above 105,000'],
+    ['BTC above 105,000, rsi below 30', 'One alert at a time: /lab-alert BTC above 105,000, then /lab-alert BTC rsi below 30.\nNext: /lab-alert BTC above 105,000'],
     ['BTC above 105,000 or less than 90,000', 'The second price can\'t be read, so nothing is set.\nNext: /lab-alert BTC above 105,000'],
     // A coin it does not know: the price is never given to the first one.
     ['BTC above 105,000 or XYZQ above 5', 'The second price can\'t be read, so nothing is set.\nNext: /lab-alert BTC above 105,000'],
     // As before: "and" is one condition of two, which a price alert is not.
-    ['BTC above 105,000 and below 90,000', 'One price per alert: /lab-alert BTC above 105,000, then /lab-alert BTC below 90,000.'],
+    ['BTC above 105,000 and below 90,000', 'One price per alert: /lab-alert BTC above 105,000, then /lab-alert BTC below 90,000.\nNext: /lab-alert BTC above 105,000'],
   ]
   for (const [words, want] of cases) {
     expect({ words, said: await d.say(words) }).toEqual({ words, said: want })
@@ -165,7 +165,7 @@ test('in practice no price is known: a second one with no side is asked for with
 test('room for one alert only: neither of two is set, and the reply says how to make room', { timeoutMs: 60_000 }, async ($, on) => {
   const nine = Array.from({ length: 9 }, (_, i): PriceAlert => ({ coin: 'SOL', dir: 'above', price: 200 + i, note: '', at: NOW }))
   const d = await desk($, on, { alerts: nine })
-  expect(await d.say('BTC above 105,000 or below 90,000')).toBe('10 alerts at most and 9 wait, so none of the 2 is set. Take 1 off first: /lab-alert remove 1.')
+  expect(await d.say('BTC above 105,000 or below 90,000')).toBe('10 alerts at most and 9 wait, so none of the 2 is set. Take 1 off first: /lab-alert remove 1.\nNext: /lab-alert list')
   const tool = String((await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ coin: 'BTC', when: 'above 105,000 or below 90,000' }] } as never)).result ?? '')
   expect(tool).toContain('10 alerts at most and 9 wait, so none of the 2 is set. Take 1 off first: /lab-alert remove 1.')
   expect(d.kept()).toHaveLength(9)

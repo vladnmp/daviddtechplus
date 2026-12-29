@@ -35,7 +35,7 @@ test('a condition reads as a condition alert; a price stays a price alert', () =
   expect(parseWhenAlert('65000', market, 'BTC', '1h', 1)).toBeNull()
   const a = parseWhenAlert('SOL rsi < 30', market, 'BTC', '4h', 1)
   expect(a).toMatchObject({ coin: 'SOL', when: 'ta.rsi(close, 14) < 30', interval: '4h' })
-  expect(alertText(a as never)).toBe('SOL when ta.rsi(close, 14) < 30 on 4h')
+  expect(alertText(a as never)).toBe('SOL when rsi < 30 on 4h')
   // No coin named: the chart's coin; an interval in the words wins over the chart's.
   expect(parseWhenAlert('ema 20 crosses above ema 50 on 1d', market, 'BTC', '1h', 1)).toMatchObject({ coin: 'BTC', interval: '1d', when: 'ta.ema(close, 20) crosses above ta.ema(close, 50)' })
   expect((parseWhenAlert('SOL rsi < eval(1)', market, null, null, 1) as { error: string }).error).toMatch(/^Alert: /)
@@ -98,7 +98,7 @@ test('/lab-alert waits for a condition, says it once, and refuses one already tr
   await clock.advance(61_000)
   expect(toasts.filter(t => t.startsWith('Alert:'))).toHaveLength(0)
   await clock.advance(61 * 60_000)
-  expect(toasts.filter(t => t.startsWith('Alert: SOL: close > 500000 on 1h was true at the 13:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h.'))).toHaveLength(1)
+  expect(toasts.filter(t => t.startsWith('Alert: SOL: close > 500000 on 1h was true at the 13:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h'))).toHaveLength(1)
   expect(store.get('alerts')).toEqual([])
   await clock.advance(61_000)
   expect(toasts.filter(t => t.startsWith('Alert:'))).toHaveLength(1)
@@ -154,15 +154,15 @@ test('an alert with "and" waits for every part, shows each part\'s numbers, and 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const set = (await $.command.run(typed('lab-alert', 'SOL close > 500000 and rsi < 101'))).text ?? ''
-  expect(set).toMatch(/^Alert set: SOL when close > 500000 and ta\.rsi\(close, 14\) < 101 on 1h\. At the last 1h close: [\d,.]+ vs 500,000; [\d.]+ vs 101\.00\./)
+  expect(set).toMatch(/^Alert set: SOL when close > 500000 and rsi < 101 on 1h\. At the last 1h close: [\d,.]+ vs 500,000; [\d.]+ vs 101\.00\./)
   // One part true is not enough.
   await clock.advance(31_000)
   expect(toasts.filter(t => t.startsWith('Alert:'))).toHaveLength(0)
   jump = true
   await clock.advance(62 * 60_000)
-  const said = toasts.filter(t => t.startsWith('Alert: SOL: close > 500000 and ta.rsi(close, 14) < 101 on 1h was true at the 13:00 close ('))
+  const said = toasts.filter(t => t.startsWith('Alert: SOL: close > 500000 and rsi < 101 on 1h was true at the 13:00 close ('))
   expect(said).toHaveLength(1)
-  expect(said[0]).toMatch(/\(999,999 vs 500,000; [\d.]+ vs 101\.00\)\. Next: \/lab-chart SOL 1h\.$/)
+  expect(said[0]).toMatch(/\(999,999 vs 500,000; [\d.]+ vs 101\.00\)\. Next: \/lab-chart SOL 1h$/)
   expect(store.get('alerts')).toEqual([])
   for (const t of [set, ...toasts]) expect(t).not.toMatch(banned)
 })
@@ -231,7 +231,7 @@ test('true on the forming candle says nothing; the alert is said once, after tha
   expect(toasts.filter(t => t.startsWith('Alert:'))).toHaveLength(0)
   // Past 13:00 (and the minute the candles are kept): said once, with the close it was true at.
   await clock.advance(32 * 60_000)
-  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 500000 on 1h was true at the 13:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h.'])
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 500000 on 1h was true at the 13:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h'])
   expect(store.get('alerts')).toEqual([])
   await clock.advance(2 * 60_000)
   expect(toasts.filter(t => t.startsWith('Alert:'))).toHaveLength(1)
@@ -255,7 +255,7 @@ test('"already true" reads the closed candles; "forming" keeps the candle still 
   // The forming candle jumps past the level: the forming alert is said within the minute the candles are kept.
   isForming = true
   await clock.advance(61_000)
-  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 500000 on 1h is true now (999,999 vs 500,000) · on the forming candle. Next: /lab-chart SOL 1h.'])
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 500000 on 1h is true now (999,999 vs 500,000) · on the forming candle. Next: /lab-chart SOL 1h'])
   expect(store.get('alerts')).toEqual([])
   // The same kind of condition on closed candles is not true yet, so it is set and waits for the close.
   const closedSet = (await $.command.run(typed('lab-alert', 'SOL close > 600000'))).text ?? ''
@@ -294,11 +294,11 @@ test('alerts saved before 1.5.3 load as closed-candle alerts; a saved forming on
   ])
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.advance(61_000)
-  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 400000 on 1h is true now (999,999 vs 400,000) · on the forming candle. Next: /lab-chart SOL 1h.'])
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 400000 on 1h is true now (999,999 vs 400,000) · on the forming candle. Next: /lab-chart SOL 1h'])
   await clock.advance(62 * 60_000)
   expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual([
-    'Alert: SOL: close > 400000 on 1h is true now (999,999 vs 400,000) · on the forming candle. Next: /lab-chart SOL 1h.',
-    'Alert: SOL: close > 500000 on 1h was true at the 13:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h.',
+    'Alert: SOL: close > 400000 on 1h is true now (999,999 vs 400,000) · on the forming candle. Next: /lab-chart SOL 1h',
+    'Alert: SOL: close > 500000 on 1h was true at the 13:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h',
   ])
   expect(store.get('alerts')).toEqual([])
 })

@@ -9,6 +9,8 @@ import type { Funding } from './honest'
 import { fundingBetween } from './honest'
 import { afterStudy, day, parseCondition, pct, spread, MIN_CASES } from './history'
 import type { Spread } from './history'
+import { BROKERS, baseAt, brokerKey, brokerName, pairOf } from './venues'
+import type { BrokerId } from './venues'
 
 /** Alerts kept on this PC (the server keeps 30 days; the scorecard needs longer). */
 export const MAX_KEPT = 2000
@@ -118,6 +120,38 @@ export function alertCoin(a: TvAlert, market: Market | null): string | null {
   return market ? resolveCoin(market, a.coin) : a.coin
 }
 
+/** The exchange an alert names, without TradingView's mark for late data ("COINBASE_DLY"). */
+const exchangeOf = (a: TvAlert): string => (a.exchange ?? '').replace(/_DLY?$/i, '').toUpperCase()
+
+/**
+ * The pair an alert was made on, where it is one of a broker the desk reads ("KRAKEN" and "BTCEUR" -> "kraken:BTC/EUR",
+ * "BYBIT" and "SOLUSDT.P" -> "bybit:SOL/USDT"); null for any other. A perp at Kraken or Coinbase is not the spot pair.
+ */
+export function alertPair(a: TvAlert): string | null {
+  const id = exchangeOf(a).toLowerCase() as BrokerId
+  if (!Object.hasOwn(BROKERS, id) || !a.ticker || (/(?:\.P|PERP)$/i.test(a.ticker) && !BROKERS[id].isPerp)) return null
+  const { base, quote } = pairOf(a.ticker)
+  return quote !== null && BROKERS[id].quotes.includes(quote) ? brokerKey({ id, base: baseAt(id, base), quote }) : null
+}
+
+/** Whether an alert belongs on a coin's chart: the pair it was made on, or the coin at Hyperliquid. */
+export const isAlertOn = (a: TvAlert, coin: string, market: Market | null): boolean => alertPair(a) === coin || alertCoin(a, market) === coin
+
+/** What an alert is about and in which money: "BTC/EUR Kraken" and " EUR"; dollars are said by nobody. */
+function alertWhere(a: TvAlert): { name: string; money: string } {
+  const { base, quote } = a.ticker ? pairOf(a.ticker) : { base: '', quote: null }
+  const money = a.coin && quote !== null && !quote.startsWith('USD') ? ` ${quote}` : ''
+  const own = brokerName(alertPair(a) ?? '')
+  if (own !== null) return { name: own, money }
+  const at = exchangeOf(a)
+  const said = at === '' || at === 'HYPERLIQUID' ? '' : ` ${at.length > 5 ? at[0] + at.slice(1).toLowerCase() : at}`
+  if (a.coin && quote !== null && (said !== '' || money !== '')) return { name: `${base.toUpperCase()}/${quote}${said}`, money }
+  return { name: a.coin ?? a.ticker ?? '?', money: '' }
+}
+
+/** Whether a group's alerts were made on another exchange's prices than the Hyperliquid candles they are graded on. */
+export const isElsewhere = (g: Group): boolean => g.alerts.some(a => alertWhere(a).name !== (a.coin ?? a.ticker ?? '?'))
+
 /** How long a candle of an interval as typed is ("45m", "3h", "2d", "1M"), or null. */
 function lengthOf(interval: string): number | null {
   const m = /^(\d{1,4})([mhdwM])$/.exec(interval)
@@ -139,9 +173,11 @@ const otherChart = (a: TvAlert): string | null => (a.interval && !INTERVALS[a.in
 
 const SIDE_WORD = { long: 'long', short: 'short', close: 'close' } as const
 
-/** "RSI dip · SOL 4h · long at 151.2" */
+/** "RSI dip · SOL 4h · long at 151.2", "RSI dip · BTC/EUR Kraken 1h · long at 45400 EUR" */
 export function alertLine(a: TvAlert): string {
-  const what = [a.name ?? a.rule ?? 'alert', `${a.coin ?? a.ticker ?? '?'}${a.interval ? ` ${a.interval}` : ''}`, a.side ? `${SIDE_WORD[a.side]}${a.price ? ` at ${a.price}` : ''}` : a.price ? `at ${a.price}` : null]
+  const at = alertWhere(a)
+  const price = a.price ? `at ${a.price}${at.money}` : ''
+  const what = [a.name ?? a.rule ?? 'alert', `${at.name}${a.interval ? ` ${a.interval}` : ''}`, a.side ? `${SIDE_WORD[a.side]} ${price}`.trim() : price]
   return what.filter(Boolean).join(' · ')
 }
 
@@ -173,9 +209,9 @@ export function toastText(a: TvAlert, now?: number): string {
 /** Pins for the chart's coin and interval: ▲ long, ▼ short, • close or no side, the newest MAX_PINS_SHOWN. */
 export function alertPins(kept: readonly TvAlert[], coin: string, interval: string, market: Market | null): { t: number; dir: 'up' | 'down' | 'dot'; price?: number; label: string }[] {
   return kept
-    .filter(a => alertCoin(a, market) === coin && alertInterval(a) === interval)
+    .filter(a => isAlertOn(a, coin, market) && alertInterval(a) === interval)
     .slice(-MAX_PINS_SHOWN)
-    .map(a => ({ t: a.at, dir: a.side === 'long' ? 'up' : a.side === 'short' ? 'down' : 'dot', ...(a.side !== 'long' && a.side !== 'short' && a.price ? { price: a.price } : {}), label: (a.name ?? a.rule ?? 'alert').slice(0, 24) }) as const)
+    .map(a => ({ t: a.at, dir: a.side === 'long' ? 'up' : a.side === 'short' ? 'down' : 'dot', ...(a.side !== 'long' && a.side !== 'short' && a.price && (alertWhere(a).money === '' || alertPair(a) === coin) ? { price: a.price } : {}), label: (a.name ?? a.rule ?? 'alert').slice(0, 24) }) as const)
 }
 
 // ---------------------------------------------------------------------------
@@ -412,7 +448,7 @@ export function scoreText(sc: Score): string {
   const dirWord = sc.way
   if (sc.count === 0) return `${g.name} · ${g.coin} ${frameWords(g)}: nothing to grade${leftOut(sc)}.`
   const fund = sc.isFundingPart ? 'Hyperliquid was busy, so not all funding is counted' : 'funding counted'
-  const lines = [`${g.name} · ${g.coin} ${frameWords(g)}${sc.side ? ` · ${sc.side}` : ''}: ${sc.count} alert${sc.count === 1 ? '' : 's'} from ${day(sc.from)} to ${day(sc.to)} UTC${leftOut(sc)}, ${sc.graded} graded (at each step, alerts closer together than that count once; ${fund}, no fees${dirWord === 'their way' && sc.steps.some(s => s.stats) ? '; any candle here has the same share of longs and shorts' : ''}).`]
+  const lines = [`${g.name} · ${g.coin} ${frameWords(g)}${sc.side ? ` · ${sc.side}` : ''}: ${sc.count} alert${sc.count === 1 ? '' : 's'} from ${day(sc.from)} to ${day(sc.to)} UTC${leftOut(sc)}, ${sc.graded} graded${isElsewhere(g) ? " on Hyperliquid's candles" : ''} (at each step, alerts closer together than that count once; ${fund}, no fees${dirWord === 'their way' && sc.steps.some(s => s.stats) ? '; any candle here has the same share of longs and shorts' : ''}).`]
   for (const s of sc.steps) lines.push(stepRow(s, dirWord))
   const v = scoreVerdict(sc)
   if (v) lines.push(`  ${v}`)
@@ -448,13 +484,16 @@ export function scoreRow(sc: Score): string {
   return `${head}, 20 on: median ${pct(s.stats.median, 1)}, ${sc.way} ${share(s.stats.up)} vs ${anyOf(sc)} ${share(s.base.up)}`
 }
 
-/** Alerts the desk can't grade: not a Hyperliquid perp (stocks, currency pairs, or a ticker it can't read). */
+/** Alerts the desk can't grade: not a crypto coin on Hyperliquid (stocks, currency pairs, or a ticker it can't read). */
 export function ungradedLine(groups: readonly Group[]): string | null {
   const off = groups.filter(g => g.coin === null)
   if (off.length === 0) return null
   const n = off.reduce((a, g) => a + g.alerts.length, 0)
   const names = off.map(g => `${g.name} (${g.alerts[0]?.ticker ?? '?'})`).join(', ')
-  return `${n} alert${n === 1 ? '' : 's'} not graded here, not a Hyperliquid perp: ${names}. Each keeps the DaviddTech+ forecast range it came with.`
+  // Said of the ones that came with a range alone.
+  const ranged = off.reduce((a, g) => a + g.alerts.filter(x => x.dplus).length, 0)
+  const keeps = ranged === 0 ? '' : ranged < n ? ` ${ranged} of them came with a DaviddTech+ forecast range and keep${ranged === 1 ? 's' : ''} it.` : n === 1 ? ' It keeps the DaviddTech+ forecast range it came with.' : ' Each keeps the DaviddTech+ forecast range it came with.'
+  return `${n} alert${n === 1 ? '' : 's'} not graded here, not a crypto coin on Hyperliquid: ${names}.${keeps}`
 }
 
 /** The latest alerts, newest first, one line each. */

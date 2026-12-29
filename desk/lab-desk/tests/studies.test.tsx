@@ -143,9 +143,9 @@ test('preset chips under the chart add a set, light up, and take it off again', 
   expect((await show())?.value).toBe('trend')
   expect(store.get('studies')).not.toContain('rsi 14')
   await $.command.run(typed('lab-ind', 'rsi'))
-  // A mix of its own shows as such, and picking it again changes nothing.
+  // A mix of its own shows as such (by its names where the row has room for them: pd_pickers), and picking it again changes nothing.
   expect((await show())?.value).toBe('mine')
-  expect(((await show())?.options as { value: string; label?: string }[]).at(-1)?.label).toMatch(/^Your own: /)
+  expect(((await show())?.options as { value: string; label?: string }[]).at(-1)?.label).toMatch(/^Your own/)
   await pane.select({ key: 'show', value: 'none' })
   expect(store.get('studies')).toEqual([])
   await pane.unmount()

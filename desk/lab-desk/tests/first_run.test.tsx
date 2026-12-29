@@ -23,7 +23,7 @@ test('the words for a chart with no candles: busy, not answering, unreachable, o
     'Hyperliquid is busy. The chart tries again in 30 s.',
     'Hyperliquid is busy. The chart tries again in 60 s.',
     'Hyperliquid did not answer (error 503). The chart tries again in 30 s.',
-    'Could not reach Hyperliquid (fetch failed). Check the internet connection. The chart tries again in 15 s.',
+    'No answer from Hyperliquid, check your internet. The chart tries again in 15 s.',
     'Hyperliquid sent no candles for FOO. Pick another coin from the Coin menu.',
     // The terminal pane has no Coin menu: it names the command instead.
     'Hyperliquid sent no candles for FOO. Pick another coin with /lab-chart BTC.',

@@ -76,7 +76,7 @@ test('/lab-trades week, 3 days and month, and chart_trades days: the trips close
       'By coin: SOL 3 trips +$61 · HYPE 2 trips -$210 · BTC 1 trip +$7.',
       'Under 10 trips in this window, so no made-money share yet.',
       'Still open: long ETH since Sat 09:00 UTC.',
-      'Next: /lab-trades review checks for leaks across all 90 days.',
+      'Next: /lab-trades review',
       'Market data: Hyperliquid public API',
     ].join('\n'),
   )
@@ -96,7 +96,7 @@ test('/lab-trades week, 3 days and month, and chart_trades days: the trips close
   expect(await run('')).toMatch(/^Trades of 0xe7e7…e7e7 over the last 90 days: 7 finished round trips, 1 still open/)
   // Nothing closed in the window: says so, and points at all 90 days.
   const quiet = await tool({ wallet: W2, days: 7 })
-  expect(quiet).toMatch(/^No trades closed in the last 7 days\.\n\(0xe8e8…e8e8 was read once and not kept; their own address stays 0xe7e7…e7e7\.\)\nNext: \/lab-trades shows all 90 days\.\nMarket data: Hyperliquid public API$/)
+  expect(quiet).toMatch(/^No trades closed in the last 7 days\.\n\(0xe8e8…e8e8 was read once and not kept; their own address stays 0xe7e7…e7e7\.\)\nNext: \/lab-trades\nMarket data: Hyperliquid public API$/)
   expect(nextSuggestion(quiet)).toBe('/lab-trades')
   for (const t of [week, three, quiet]) expect(t).not.toMatch(banned)
   // A new address with a window: the window pins nothing, so the last address's pins come off.
@@ -104,7 +104,7 @@ test('/lab-trades week, 3 days and month, and chart_trades days: the trips close
   expect(tradePins()).toBe(true)
   // Plain words work; words it does not know name the windows it does.
   expect(await run('last week')).toMatch(/^Trades of 0x[0-9a-f]{4}…[0-9a-f]{4} closed in the last 7 days|^No trades closed in the last 7 days\./)
-  expect(await run('yesterday')).toBe('/lab-trades week, month or 3 days shows the trips closed in that time; /lab-trades alone shows all 90 days.')
+  expect(await run('yesterday')).toBe('/lab-trades week, month or 3 days shows the trips closed in that time; /lab-trades alone shows all 90 days.\nNext: /lab-trades')
   expect(await run('0x12')).toMatch(/^That is not a wallet address/)
   expect(await run(`${W2} week`)).toMatch(/^No trades closed in the last 7 days\./)
   expect(store.get('tvWallet')).toBe(W2)

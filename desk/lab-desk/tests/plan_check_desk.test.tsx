@@ -267,7 +267,7 @@ test('resting orders with no plan drawn (L2): every stop and take profit with it
   const text = await at([sized('BTC', 'A', '45235', 'Stop Market', '0.25'), TAKE, limit('BTC', 'A', '50000', '0.1'), trigger('ETH', 'A', '3000', 'Stop Market')])
   const line = 'Resting orders: stop 45,235 for 0.25 BTC · take profit 49,005 for the whole position.'
   // The words, the resting orders, then the Next (1.5.7: the Next last, as everywhere).
-  expect(text.split('\n').slice(1)).toEqual([line, 'Next: /lab-second-look long BTC here sets it against your own rules and the market now.', 'Market data: Hyperliquid public API'])
+  expect(text.split('\n').slice(1)).toEqual([line, 'Next: /lab-second-look long BTC here', 'Market data: Hyperliquid public API'])
   expect(nextSuggestion(text)).toBe('/lab-second-look long BTC here')
   // chart_read and chart say it right after the position's words.
   for (const reply of [await d.read(), await d.chart({ coin: 'BTC' })]) expect(reply).toMatch(/^Your BTC long: .* orders\.\nResting orders: stop 45,235 for 0\.25 BTC · take profit 49,005 for the whole position\.$/m)
@@ -288,7 +288,7 @@ test('resting orders with no plan drawn (L2): every stop and take profit with it
   expect(none).not.toMatch(/Resting orders/)
   // No position: as before.
   d.book.main = flat
-  expect(await at([STOP])).toMatch(/^No open BTC position for 0x12ab…9f3c\. .*\nNext: \/lab-trades shows the trips closed in the last 90 days\.\nMarket data: Hyperliquid public API$/)
+  expect(await at([STOP])).toMatch(/^No open BTC position for 0x12ab…9f3c\. .*\nNext: \/lab-trades\nMarket data: Hyperliquid public API$/)
 })
 
 test('a stop that is not reduce-only: never "No resting stop" above a line that names one', LONG_RUN, async ($, on) => {

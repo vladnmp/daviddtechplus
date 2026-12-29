@@ -25,7 +25,7 @@ test('a mark drawn here keeps what the other window drew meanwhile, on every coi
   expect(d.marks()).toEqual(['ETH 3000', 'BTC 90000', 'BTC 95000', 'SOL 200'])
   // And they are on this window's chart from then on, for Claude as well.
   await d.say('lab-chart', 'BTC 1h')
-  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: level 90,000 · plan /)
+  expect(await d.say('lab-mark', 'list')).toMatch(/^BTC marks: 1\. level 90,000 · 2\. plan /)
 })
 
 test('marks cleared in the other window do not come back with a mark drawn here', LONG, async ($, on) => {
@@ -371,7 +371,7 @@ test('undo of twelve marks keeps the three drawn since, and names the old ones t
   const text = await d.say('lab-mark', 'undo')
   expect(d.marks()).toHaveLength(12)
   expect(d.marks()).toEqual(expect.arrayContaining(['BTC 70001', 'BTC 70002', 'BTC 70003', 'BTC 90004', 'BTC 90012']))
-  expect(text).toMatch(/^9 marks back on BTC: level 90,004 · .*level 90,012\. BTC keeps 12 marks, so 3 did not fit: level 90,001 · level 90,002 · level 90,003\.\nNext: \/lab-mark lists them\.$/)
+  expect(text).toMatch(/^9 marks back on BTC: level 90,004 · .*level 90,012\. BTC keeps 12 marks, so 3 did not fit: level 90,001 · level 90,002 · level 90,003\.\nNext: \/lab-mark$/)
   // A mark drawn after it takes the oldest off, not one of the new ones.
   await d.say('lab-mark', '70004')
   expect(d.marks()).toEqual(expect.arrayContaining(['BTC 70001', 'BTC 70002', 'BTC 70003', 'BTC 70004']))
@@ -385,7 +385,7 @@ test('undo of ten alerts names the three that have no room, and a later undo sti
   const text = await d.say('lab-alert', 'undo')
   expect(d.alerts()).toHaveLength(10)
   expect(text).toMatch(/^7 alerts waiting again: /)
-  expect(text).toMatch(/ 10 alerts at most, so 3 have no room yet: BTC above 900,008.* · BTC above 900,009.* · BTC above 900,010.*\. Take some off, then \/lab-alert undo brings them\.\nNext: \/lab-alert lists them\.$/)
+  expect(text).toMatch(/ 10 alerts at most, so 3 have no room yet: BTC above 900,008.* · BTC above 900,009.* · BTC above 900,010.*\. Take some off, then \/lab-alert undo brings them\.\nNext: \/lab-alert$/)
   // Asked again at once: none goes, all three are still named.
   expect(await d.say('lab-alert', 'undo')).toMatch(/^No alerts waiting again\. 10 alerts at most, so 3 have no room yet: /)
   await d.say('lab-alert', 'remove 1')
@@ -488,10 +488,10 @@ test('a layout that could not be taken out stays, and the reply says so', LONG, 
   const d = await desk($, on, { layouts: { swing: ['ema 50'] } })
   await d.say('lab-chart', 'BTC 1h')
   d.down.writes.add('layouts')
-  expect(await d.say('lab-ind', 'forget swing')).toBe('The layout "swing" could not be taken out just now, so it stays. Try again in a minute: /lab-ind forget swing')
+  expect(await d.say('lab-ind', 'forget swing')).toBe('The layout "swing" could not be taken out just now, so it stays. Try again in a minute: /lab-ind forget swing\nNext: /lab-ind forget swing')
   expect(await d.chart({ forget_layout: 'swing' })).toContain('The layout "swing" could not be taken out just now')
   d.down.writes.clear()
-  expect(await d.say('lab-ind', 'forget swing')).toBe('Forgot layout "swing".')
+  expect(await d.say('lab-ind', 'forget swing')).toBe('Forgot layout "swing".\nNext: /lab-ind list')
   expect(d.kept('layouts')).toEqual({})
 })
 
@@ -523,7 +523,7 @@ test('no marks to clear: said, never "Marks cleared"', LONG, async ($, on) => {
   const text = await d.chart({ clear_marks: true })
   expect(text).toContain('No marks were on BTC.')
   expect(text).not.toContain('Marks cleared')
-  expect(await d.say('lab-mark', 'clear')).toBe('No marks were on BTC.')
+  expect(await d.say('lab-mark', 'clear')).toBe('No marks were on BTC.\nNext: /lab-mark list')
   await d.say('lab-mark', '90000')
   expect(await d.chart({ clear_marks: true })).toContain('Marks cleared on BTC.')
   expect(d.marks()).toEqual(['ETH 3000'])

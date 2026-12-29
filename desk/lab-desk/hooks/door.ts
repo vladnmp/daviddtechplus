@@ -29,6 +29,67 @@ export class DoorError extends Error {
   }
 }
 
+// ---- how long an answer is waited for -------------------------------------------------------------------------------
+
+/** An answer is waited for this long: one that never comes would hold up the command and every later read of that coin. */
+const ANSWER_MS = 20_000
+/**
+ * So long after that no further read waits for the same source: one time limit for a whole command, not one for each of
+ * its reads. Not when the source answered another read meanwhile: then that one question hangs, not the source.
+ */
+const HUSH_MS = 10_000
+const hushAt = new Map<string, number>()
+const heardAt = new Map<string, number>()
+/** A command that still waits after this long says so. */
+const WORD_MS = 2_000
+/** The reads open now: whose answer is waited for, and since when. */
+const readingNow = new Set<{ by: string; at: number }>()
+
+/** Notes a read as open; the function it gives back ends it. */
+export function nowReading(by: string, at: number): () => void {
+  const mine = { by, at }
+  readingNow.add(mine)
+  return () => void readingNow.delete(mine)
+}
+
+/** One read of a source's address with that limit (`isPatient`: without it); throws when nothing came. */
+export async function fetched($: EngineInterface, by: string, url: string, init: Parameters<EngineInterface['http']['fetch']>[1], isPatient = false): ReturnType<EngineInterface['http']['fetch']> {
+  const now = await $.clock.now()
+  const since = hushAt.get(by)
+  if (!isPatient && since !== undefined && Math.abs(now - since) < HUSH_MS) throw new Error(`${by} did not answer in time`)
+  const done = nowReading(by, now)
+  try {
+    const got = isPatient ? { value: await $.http.fetch(url, init) } : await inTime($, $.http.fetch(url, init), ANSWER_MS)
+    if (got === null) {
+      if ((heardAt.get(by) ?? -Infinity) < now) hushAt.set(by, await $.clock.now())
+      throw new Error(`${by} did not answer in time`)
+    }
+    hushAt.delete(by)
+    heardAt.set(by, await $.clock.now())
+    return got.value
+  } finally {
+    done()
+  }
+}
+
+/** Runs what a member asked for; when a read of it still waits after two seconds, one short line says whose answer it is. */
+export async function withWord<T>($: EngineInterface, run: () => Promise<T>): Promise<T> {
+  let timer: { cancel: () => void } | null = null
+  const look = async (): Promise<void> => {
+    const now = await $.clock.now()
+    const slow = [...new Set([...readingNow].filter(x => now - x.at >= WORD_MS - 100).map(x => x.by))]
+    if (slow.length > 0) $.ui.toast(`Still reading from ${slow.join(' and ')}, this can take a little while.`)
+    else if (timer) timer = $.clock.after(WORD_MS / 2, () => void look().catch(() => undefined))
+  }
+  timer = $.clock.after(WORD_MS, () => void look().catch(() => undefined))
+  try {
+    return await run()
+  } finally {
+    ;(timer as { cancel: () => void } | null)?.cancel()
+    timer = null
+  }
+}
+
 /** The kind behind an error a read threw: the door's own, `busy` for one the desk held back itself, else `down`. */
 export const kindOfError = (err: unknown): TroubleKind => (err instanceof DoorError ? err.kind : err instanceof HeldBack ? 'busy' : 'down')
 

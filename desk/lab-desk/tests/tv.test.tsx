@@ -89,7 +89,7 @@ test('/lab-tv on asks DaviddTech+ for the link, shows how to paste it, and reads
   expect(status).toMatch(/^TradingView alerts: on, reading https:\/\/vlad-64070--daviddtech-plus-tv\.modal\.run\/tv\/0123456789abcdef0123…\/recent every 10 seconds\./)
   expect(status).not.toContain(TOKEN)
   expect(status).toMatch(/12 kept on this PC\./)
-  expect(status).toMatch(/RSI dip · BTC 1h · long/)
+  expect(status).toMatch(/RSI dip · BTC\/USDT Binance 1h · long/)
   // The next read asks only for what came after the last one kept.
   expect(w.fetches.filter(f => f.includes('/tv/')).at(-1)).toBe(`GET ${HOOK}/recent?after=c`)
   for (const t of [text, status]) expect(t).not.toMatch(banned)

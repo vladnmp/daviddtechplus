@@ -198,7 +198,7 @@ export function thinLine(book: Book, usd: number, fee: number): string {
 /**
  * B12, room for costs: the mean result over every trade, seen and unseen, halved (a trade pays two sides), to 3
  * decimals. "" at or below zero, and where the test gives no verdict (under 30 unseen trades, or not run).
- * "Room for costs: 0.012% a side across all 43 trades."
+ * "Room for costs on top of the fee: 0.012% a side across all 43 trades." The results have the fee and funding taken off.
  */
 export function roomLine(r: TestResult): string {
   if (r.needs || r.unseen.n < MIN_UNSEEN) return ''
@@ -206,7 +206,7 @@ export function roomLine(r: TestResult): string {
   if (all.length === 0) return ''
   const room = all.reduce((p, t) => p + t.ret, 0) / all.length / 2
   if (!(room > 0)) return ''
-  return `Room for costs: ${sideText(room)} a side across all ${commas(all.length)} trades.`
+  return `Room for costs on top of the fee: ${sideText(room)} a side across all ${commas(all.length)} trades.`
 }
 
 /**

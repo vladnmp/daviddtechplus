@@ -51,7 +51,7 @@ test('L5-1: fill live on a deep book: the close result and its luck line as they
   expect(close).not.toMatch(/Thin market now|Live-like/)
   const lines = close.split('\n')
   const costs = lines.findIndex(x => x.startsWith('Unseen costs:'))
-  expect(lines[costs + 1]).toMatch(/^Room for costs: \d+\.\d{3}% a side across all [\d,]+ trades\.$/)
+  expect(lines[costs + 1]).toMatch(/^Room for costs on top of the fee: \d+\.\d{3}% a side across all [\d,]+ trades\.$/)
   expect(lines[costs + 2]).toMatch(/^Nearby settings/)
   const live = await run($, { fill: 'live' })
   expect(books(w)).toBe(2)
@@ -240,7 +240,7 @@ test('L5-4: no book in practice, deep, a candle file or across, each said in one
   })
   mem.files.set('lab-charts/UP_1d.csv', [FILE_HEADER, ...up].join('\n'))
   const upText = await run($, { file: 'lab-charts/UP_1d.csv', coin: 'UP', interval: undefined, fee: 0.01 })
-  expect(upText).toMatch(/^Room for costs: \d+\.\d{3}% a side across all [\d,]+ trades\.$/m)
+  expect(upText).toMatch(/^Room for costs on top of the fee: \d+\.\d{3}% a side across all [\d,]+ trades\.$/m)
   expect(upText).not.toMatch(/Thin market|Live-like/)
   expect(books(w)).toBe(0)
   // A market: its own book (the coin as the candles are asked, xyz kept).

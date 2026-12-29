@@ -2,8 +2,8 @@
 // funding annualisation and the number formats the desk prints. Pure: no `$`.
 
 import type { Candle, CoinCtx, Market } from '../types'
-import { fullName, BROKERS, brokerParts, isBrokerCoin } from './venues'
-import { ALIASES, bareWord, feeTimesOf, findMarket, isMarket, marketWords, nameOf, norm, usClosed } from './markets'
+import { fullName, BROKERS, brokerParts, isBrokerCoin, venueOf } from './venues'
+import { bareWord, feeTimesOf, findMarket, isMarket, marketWords, nameOf, usClosed } from './markets'
 import { readRows } from './shape'
 import type { Answer } from './shape'
 
@@ -136,6 +136,8 @@ export function parseMarket(raw: unknown, at: number, keep?: (u: { name?: unknow
       openInterest: num(ctx.openInterest),
       dayVolume: num(ctx.dayNtlVlm),
       ...(feeTimes !== null ? { feeTimes } : {}),
+      // No longer traded: its last price stands still, so no day's change and no funding are said of it.
+      ...(u.isDelisted === true ? { prevDay: null, funding: null, isGone: true as const } : {}),
     }
   })
   return Object.keys(coins).length > 0 ? { at, coins } : null
@@ -214,8 +216,11 @@ export function fmtTime(ms: number, interval: string): string {
 /** "BTC 97,123 +1.24%": a coin's price and 24h change, for the band and the widget. */
 export function coinLine(coin: string, ctx: CoinCtx | undefined): string {
   if (!ctx) return `${nameOf(coin)} -`
-  return `${nameOf(coin)} ${fmtPrice(ctx.price)} ${fmtPct(changePct(ctx), 1)}`
+  return `${nameOf(coin)} ${fmtPrice(ctx.price)} ${changeWords(ctx)}`
 }
+
+/** The day's change of a coin in a list, or that it is no longer traded. */
+export const changeWords = (ctx: CoinCtx | undefined): string => (ctx?.isGone ? 'no longer traded' : fmtPct(changePct(ctx), 1))
 
 /** The watchlist line above the prompt, cut to `columns` with an ellipsis. */
 export function bandText(coins: readonly string[], market: Market | null, columns: number): string {
@@ -263,21 +268,24 @@ export function freshText(dataAt: number | null, checked: number, periodMs: numb
 }
 
 /** The status line (plain text): "Lab desk READ-ONLY · as of 14:32:05 UTC · BTC 65,137 -1.2% · funding +10.95%/yr". */
-export function statusText(coin: string, ctx: CoinCtx | undefined, dataAt: number | null, checked: number, periodMs: number): string {
+export function statusText(coin: string, ctx: CoinCtx | undefined, dataAt: number | null, checked: number, periodMs: number, isMissed = false): string {
   const head = 'Lab desk READ-ONLY'
   const name = nameOf(coin)
+  // The price could not be read, as the pane says it: nothing is loading.
+  if (!ctx && isMissed) return `${head} · ${venueOf(coin)} does not answer · ${name} -`
   // A market's price missing while its candles are fresh: the markets read is down, nothing is loading.
   if (!ctx && dataAt !== null && isMarket(coin)) return `${head} · ${freshText(dataAt, checked, periodMs)} · ${name} - · price not read just now`
   if (!ctx || dataAt === null) return `${head} · loading · ${name} -`
   // A market's live funding is noise (it swings to hundreds of %/yr), so it is left out; a US market says when it is shut.
-  const tail = isMarket(coin) ? (usClosed(coin, checked) ? ' · US market closed' : '') : ` · ${coinFacts(coin, ctx.funding)}`
+  const tail = isMarket(coin) ? (usClosed(coin, checked) ? ' · US market closed' : '') : ` · ${coinFacts(coin, ctx)}`
   return `${head} · ${freshText(dataAt, checked, periodMs)} · ${name} ${fmtPrice(ctx.price)} ${fmtPct(changePct(ctx), 1)}${tail}`
 }
 
 /** A crypto coin's fact beside its price: its funding on Hyperliquid; at another broker what it is there ("spot on Kraken", "perp on Binance"). */
-export function coinFacts(coin: string, funding: number | null): string {
+export function coinFacts(coin: string, ctx: Pick<CoinCtx, 'funding' | 'isGone'> | null): string {
   const b = brokerParts(coin)
-  return b ? `${BROKERS[b.id].isPerp ? 'perp' : 'spot'} on ${BROKERS[b.id].name}` : fundingText(funding)
+  if (ctx?.isGone) return 'no longer traded on Hyperliquid'
+  return b ? `${BROKERS[b.id].isPerp ? 'perp' : 'spot'} on ${BROKERS[b.id].name}` : fundingText(ctx?.funding ?? null)
 }
 
 /** The words of /lab-watch: coins, upper-cased, de-duplicated, at most six; a market's name of several words stays one ("S&P 500"). */
@@ -294,7 +302,8 @@ export function watchArgs(args: string, max = MAX_WATCH): string[] {
     }
     // "$NVDA" and "sol." are NVDA and SOL.
     const c = bareWord(w).toUpperCase()
-    if (c !== '' && (/^[A-Z0-9]{1,12}$/.test(c) || /^XYZ:[A-Z0-9]{1,12}$/.test(c) || ALIASES[norm(c)] !== undefined)) seen.add(c)
+    // A word that is no coin stays in too: the watchlist names it instead of dropping it quietly.
+    if (/[A-Z0-9]/.test(c)) seen.add(c)
   }
   return [...seen].slice(0, max)
 }

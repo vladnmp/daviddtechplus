@@ -138,7 +138,7 @@ test('finding 2: a condition alert set after a close from an old read is judged 
   // The one set before 12:00 is said for the 12:00 close, once.
   await clock.advance(61_000)
   await clock.advance(61_000)
-  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 500000 on 1h was true at the 12:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h.'])
+  expect(toasts.filter(t => t.startsWith('Alert:'))).toEqual(['Alert: SOL: close > 500000 on 1h was true at the 12:00 close (999,999 vs 500,000). Next: /lab-chart SOL 1h'])
   for (const t of [a, b, ...toasts]) expect(t).not.toMatch(banned)
 })
 
@@ -207,7 +207,7 @@ test('finding 3: /lab-mark plan and Claude\'s chart tool keep the moment a plan 
   // Drawn from the last candle shown (11:00), counted only from 12:20:01 on.
   expect(plans.every(m => m.t === NOW - H)).toBe(true)
   const list = (await $.command.run(typed('lab-mark', ''))).text ?? ''
-  expect(list).toMatch(/plan \(a drawing only\) long from [\d,]+, stop [\d,]+, take profit [\d,]+, from 2026-11-16 12:20: Counts from the next candle\./)
+  expect(list).toMatch(/plan \(just a drawing\) long from [\d,]+, stop [\d,]+, take profit [\d,]+, from 2026-11-16 12:20: Counts from the next candle\./)
   expect(list).not.toMatch(banned)
 })
 
@@ -223,7 +223,7 @@ test('finding 3: the chart draws no exit for a plan drawn now, whatever the cand
   const now: Mark = { ...old, at: (candles.at(-1) as Candle).t + 1 }
   const svg = deskSvg({ candles, cursor: 0, fan: null, marks: [now] }, '1h', 'BTC', null)
   expect(svg).not.toMatch(dot)
-  expect(svg).toContain('Plan, a drawing only · Counts from the next candle')
+  expect(svg).toContain('Plan, just a drawing · Counts from the next candle')
 })
 
 test('finding 3: in bar replay a plan drawn now starts at the close of the last candle shown, and counts as the replay walks on', { timeoutMs: 20000 }, async ($, on) => {

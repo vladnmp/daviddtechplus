@@ -195,7 +195,7 @@ export type WorldOptions = {
   /** What the xyz dex answers with status 200 instead of its usual text, when this gives a string. */
   xyzBody?: () => string | undefined
   /** More main-dex coins, e.g. SPX (a crypto coin) next to the S&P 500 market. */
-  mainExtra?: { name: string; markPx: string; prevDayPx: string }[]
+  mainExtra?: { name: string; markPx: string; prevDayPx: string; isDelisted?: boolean }[]
   /** What clearinghouseState answers for a wallet on a dex (null: the main dex), or null for 503; '[]' when absent. */
   position?: (user: string, dex: string | null) => unknown
   /** What frontendOpenOrders answers for a wallet on a dex, or null for 503; '[]' when absent. */
@@ -265,7 +265,7 @@ export function engine(on: On, opts: WorldOptions = {}): World {
   const mainRows: Record<string, unknown>[] = [...CTX_FIXTURE[1], ...extra.map(x => ({ funding: '0.00001', openInterest: '1000.0', markPx: x.markPx, midPx: x.markPx, prevDayPx: x.prevDayPx, dayNtlVlm: '1000000.0', oraclePx: x.markPx }))]
   const ctxText = () =>
     JSON.stringify([
-      { ...CTX_FIXTURE[0], universe: [...CTX_FIXTURE[0].universe, ...extra.map(x => ({ name: x.name, szDecimals: 1, maxLeverage: 3 }))] },
+      { ...CTX_FIXTURE[0], universe: [...CTX_FIXTURE[0].universe, ...extra.map(x => ({ name: x.name, szDecimals: 1, maxLeverage: 3, ...(x.isDelisted ? { isDelisted: true } : {}) }))] },
       mainRows.map((c, i) => {
         const p = moved[names[i] ?? '']
         return p === undefined ? c : { ...c, markPx: String(p), midPx: String(p) }

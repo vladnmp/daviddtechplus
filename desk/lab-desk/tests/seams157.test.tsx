@@ -102,7 +102,7 @@ test('a coin to compare whose candles the desk cannot read is not said to be on 
   await $.session.start(START)
   const run = async (args: string) => (await $.command.run(typed('lab-chart', args))).text ?? ''
   await run('BTC 1h')
-  expect(await run('compare ETH')).toBe('Could not load ETH candles (Hyperliquid sent candles the desk cannot read).')
+  expect(await run('compare ETH')).toBe('Hyperliquid changed how it sends candles, so ETH is not on the chart yet. Try again in a minute.\nNext: /lab-chart compare ETH')
   d.door.how = () => null
   expect(await run('compare ETH')).toMatch(/^ETH is on the BTC chart as a % line/)
 })

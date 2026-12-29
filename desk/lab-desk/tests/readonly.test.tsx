@@ -110,7 +110,7 @@ test('/lab-chart reset closes the pane, turns the watchlist off and wipes every 
   expect(ask).toMatch(/\nNext: \/lab-chart reset everything$/)
   expect([...store.keys()].sort()).toEqual(['forecast:BTC:5', 'tips', 'tourStep', 'watch'])
   const answer = await $.command.run(typed('lab-chart', 'reset everything'))
-  expect(answer.text).toBe('Desk reset: chart closed, watchlist off, 4 saved items wiped. The desk keeps nothing now.\nNext: /lab-chart BTC 1h opens a fresh chart.')
+  expect(answer.text).toBe('Desk reset: chart closed, watchlist off, 4 saved items wiped. The desk keeps nothing now. Files saved in lab-charts/ stay. The tour starts again in your next session; /lab tour starts it now.\nNext: /lab-chart BTC 1h')
   expect(store.size).toBe(0)
   expect(w.closes).toContain('lab-desk-chart')
   expect(w.statuses.at(-1)).toBeUndefined()

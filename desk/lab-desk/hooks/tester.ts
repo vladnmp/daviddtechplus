@@ -9,7 +9,7 @@ import { PALETTES, fmtTick, niceTicks } from './draw'
 import { fmtPrice } from './data'
 import type { TestResult, TestSpec, Trade } from './honest'
 import { MIN_UNSEEN, chanceText, holdMade, stopSaid, triesSaid } from './honest'
-import { conditionSeries } from './history'
+import { MIN_CASES, conditionSeries } from './history'
 import { dropShort, tradesDrop } from './drawdown_mc'
 import { BEST_LEFT_OUT, withoutBest } from './livefill'
 import type { Theme } from './svg'
@@ -289,6 +289,9 @@ export function testerSvg(o: TesterInput): string {
   const K = inks(theme, o.palette ?? PALETTES.classic)
   const kind = outcomeOf(r)
   const side = r.spec.side
+  // Under MIN_CASES trades a part has no numbers here, as in the reply (partLine): only how many there were.
+  const [hasRule, hasSeen] = [u.n >= MIN_CASES, r.seen.n >= MIN_CASES]
+  const tradesSaid = (n: number) => (n === 0 ? 'No trades' : `${n} trade${n === 1 ? '' : 's'}`)
   const cs = o.candles
   const out: string[] = []
   const add = (s: string) => out.push(s)
@@ -349,7 +352,15 @@ export function testerSvg(o: TesterInput): string {
   const dateOf = c0 && cN && new Date(c0.t).getUTCFullYear() !== new Date(cN.t).getUTCFullYear() ? dayMonthYear : dayMonth
   const stretch = c0 && cN ? `${dateOf(c0.t)} to ${dateOf(cN.t)}` : ''
   const holdWord = side === 'long' ? `Just holding ${o.name}, same stretch` : `Just staying short ${o.name}, same stretch`
-  tile(L, 'This rule, on the part it never saw', u.n > 0 ? resultPct(u.total) : 'No trades', ruleInk, `${commas(u.n, 0)} trade${u.n === 1 ? '' : 's'}${stretch ? ` · ${stretch}` : ''}`)
+  const total = hasRule ? resultPct(u.total) : tradesSaid(u.n)
+  tile(L, 'This rule, on the part it never saw', total, hasRule ? ruleInk : C.text, `${hasRule ? `${commas(u.n, 0)} trades` : u.n > 0 ? `under ${MIN_CASES}, so no numbers` : 'so no numbers'}${stretch ? ` · ${stretch}` : ''}`)
+  // Small, beside that total (from 30 trades on): the same total without its 3 best trades.
+  const best = withoutBest(u.trades)
+  if (best) {
+    const bx = L + 16 + textWidth(total, 36, true) + 10
+    const small = [false, true].map(round => `${resultPct(best.without, round)} without best ${BEST_LEFT_OUT}`).find(x => bx + textWidth(x, 12) <= L + tileW - 8)
+    if (small) add(text(bx, y + 64, small, 12, C.text))
+  }
   tile(L + tileW + 16, holdWord, resultPct(u.hold), C.text, side === 'long' ? 'what the price did by itself' : 'what a short did by itself')
   y += tileH
 
@@ -360,7 +371,7 @@ export function testerSvg(o: TesterInput): string {
   {
     // The legend right of the title: a swatch of each line and its name.
     const items = [
-      { s: 'This rule', ink: ruleInk, w: 2.5 },
+      ...(hasRule || hasSeen ? [{ s: 'This rule', ink: hasRule ? ruleInk : C.text, w: 2.5 }] : []),
       { s: holdName, ink: C.text, w: 1.5 },
     ]
     let x = R
@@ -379,7 +390,7 @@ export function testerSvg(o: TesterInput): string {
   const bottom = dataTop + plotH
   const split = L + Math.round((PR - L) * SEEN_W)
   if (c0 && cN && cN.t > c0.t) {
-    const pts = steps(u.trades, c0.t)
+    const pts = steps(hasRule ? u.trades : [], c0.t)
     const held = cs.slice(r.cut).map(c => [c.t, holdMade(c.c / c0.c - 1, side)] as [number, number])
     const ruleLo = Math.min(0, ...pts.map(p => p[1]))
     const ruleHi = Math.max(0, ...pts.map(p => p[1]))
@@ -394,7 +405,7 @@ export function testerSvg(o: TesterInput): string {
     const rSpan = Math.max(0.01, ruleHi - ruleLo)
     let lo = Math.min(ruleLo, hLo)
     let hi = Math.max(ruleHi, hHi)
-    if (rSpan < (hi - lo) / 4) {
+    if (hasRule && rSpan < (hi - lo) / 4) {
       const room = rSpan * 3
       const below = Math.max(0, ruleLo - hLo)
       const above = Math.max(0, hHi - ruleHi)
@@ -417,7 +428,7 @@ export function testerSvg(o: TesterInput): string {
     // The seen part, squeezed into the left 30% on a surface: the rule's line on the shared scale when it fits, else
     // squeezed to fit (never stretched past it), its zero on the shared zero line when that leaves it room.
     add(`<rect x="${L}" y="${top}" width="${split - L}" height="${bottom - top}" fill="${C.tile}"/>`)
-    const sp = steps(r.seen.trades, r.from)
+    const sp = steps(hasSeen ? r.seen.trades : [], r.from)
     const sLo = Math.min(0, ...sp.map(p => p[1]))
     const sHi = Math.max(0, ...sp.map(p => p[1]))
     const kShared = plotH / (hi - lo)
@@ -429,17 +440,19 @@ export function testerSvg(o: TesterInput): string {
     const ys = (v: number) => zeroSeen - v * kSeen
     const xs = (t: number) => L + ((t - r.from) / Math.max(1, r.cutT - r.from)) * (split - L)
     if (!anchored) add(`<line x1="${L}" x2="${split}" y1="${crisp(zeroSeen)}" y2="${crisp(zeroSeen)}" stroke="${C.zero}" stroke-width="1"/>`)
-    add(`<path d="${stepPath(sp, xs, ys, split)}" fill="none" stroke="${C.text}" stroke-width="1.5" stroke-linejoin="round"/>`)
+    if (hasSeen) add(`<path d="${stepPath(sp, xs, ys, split)}" fill="none" stroke="${C.text}" stroke-width="1.5" stroke-linejoin="round"/>`)
     add(text(L + 8, top + 17, 'Seen part (shrunk)', 12, C.text))
-    if (r.seen.n > 0) {
+    if (!hasSeen) add(text((L + split) / 2, (dataTop + bottom) / 2 + 24, r.seen.n > 0 ? `${tradesSaid(r.seen.n)}, no numbers` : 'No trades', 12, C.text, MID))
+    if (hasSeen) {
       // Its end value at the band's edge, above the line (6 px clear of it) or under it, wherever the line leaves room.
       const seenEnd = (sp[sp.length - 1] as [number, number])[1]
       const said = resultPct(seenEnd, true)
+      // A step goes up or down as well as along, so each place is held against the whole way of the line there.
       const from = split - 8 - textWidth(said, 12) - 4
-      const near = sp.map((p, q) => ({ y: ys(p[1]), x2: q + 1 < sp.length ? xs((sp[q + 1] as [number, number])[0]) : split })).filter(p => p.x2 >= from).map(p => p.y)
-      const free = (base: number) => base - 10 >= dataTop && base + 3 <= bottom && near.every(v => v < base - 12 || v > base + 5)
+      const near = sp.map((p, q) => ({ y: ys(p[1]), y2: ys((sp[Math.min(q + 1, sp.length - 1)] as [number, number])[1]), x2: q + 1 < sp.length ? xs((sp[q + 1] as [number, number])[0]) : split })).filter(p => p.x2 >= from)
+      const free = (base: number) => base - 10 >= dataTop && base + 3 <= bottom && near.every(v => Math.max(v.y, v.y2) < base - 12 || Math.min(v.y, v.y2) > base + 5)
       const yEnd = ys(seenEnd)
-      const base = [yEnd - 14, yEnd + 18, yEnd - 28, yEnd + 32].find(free) ?? (yEnd - 14 < dataTop + 10 ? yEnd + 18 : yEnd - 14)
+      const base = [yEnd - 14, yEnd + 18, yEnd - 28, yEnd + 32, dataTop + 11, bottom - 4, yEnd - 46, yEnd + 50, yEnd - 70, yEnd + 74].find(free) ?? (yEnd - 14 < dataTop + 10 ? yEnd + 18 : yEnd - 14)
       add(text(split - 8, base, said, 12, C.text, `${END}${halo(C.tile)}`))
     }
     add(text(split + 8, top + 17, 'Never seen from here', 12, C.bright))
@@ -452,8 +465,8 @@ export function testerSvg(o: TesterInput): string {
     add(`<line x1="${anchored ? L : split}" x2="${PR}" y1="${crisp(y0)}" y2="${crisp(y0)}" stroke="${C.zero}" stroke-width="1"/>`)
     // The rule: its area to the zero line (up above it, down below), then its step line.
     const line = stepPath(pts, xu, yv, PR)
-    add(`<path d="${line} V${r1(y0)} Z" fill="${K.goodFill}" fill-opacity="${C.zone}" clip-path="url(#${id}a)"/>`)
-    add(`<path d="${line} V${r1(y0)} Z" fill="${K.badFill}" fill-opacity="${C.zone}" clip-path="url(#${id}b)"/>`)
+    if (hasRule) add(`<path d="${line} V${r1(y0)} Z" fill="${K.goodFill}" fill-opacity="${C.zone}" clip-path="url(#${id}a)"/>`)
+    if (hasRule) add(`<path d="${line} V${r1(y0)} Z" fill="${K.badFill}" fill-opacity="${C.zone}" clip-path="url(#${id}b)"/>`)
     // Holding: when it ends off the scale, its line stops where it first leaves the plot that way, with a small arrow
     // there; a short trip past the other edge runs along that edge.
     const ruleEnd = (pts[pts.length - 1] as [number, number])[1]
@@ -478,16 +491,16 @@ export function testerSvg(o: TesterInput): string {
       const ax = clamp(leaves.x, split + 6, PR - 6)
       add(leaves.dir === 'down' ? `<path d="M${r1(ax)} ${bottom} l-4 -7 h8 Z" fill="${C.text}"/>` : `<path d="M${r1(ax)} ${dataTop} l-4 7 h8 Z" fill="${C.text}"/>`)
     }
-    add(`<path d="${line}" fill="none" stroke="${ruleInk}" stroke-width="2.5" stroke-linejoin="round" clip-path="url(#${id}p)"/>`)
+    if (hasRule) add(`<path d="${line}" fill="none" stroke="${ruleInk}" stroke-width="2.5" stroke-linejoin="round" clip-path="url(#${id}p)"/>`)
     // End dots and the tags in the gutter: the rule's filled, holding's in plain words (at the edge, with an arrow,
     // when its line was cut there).
-    add(`<circle cx="${PR}" cy="${r1(yv(ruleEnd))}" r="4" fill="${ruleInk}"/>`)
+    if (hasRule) add(`<circle cx="${PR}" cy="${r1(yv(ruleEnd))}" r="4" fill="${ruleInk}"/>`)
     if (!holdOut) add(`<circle cx="${PR}" cy="${r1(yv(holdEnd))}" r="4" fill="${C.text}"/>`)
-    const ruleTag = `Rule ${u.n > 0 ? resultPct(u.total, true) : '0%'}`
+    const ruleTag = `Rule ${resultPct(u.total, true)}`
     const holdTag = `${side === 'long' ? 'Holding' : 'Short'} ${resultPct(holdEnd, true)}`
     const tags = spreadTags(
       [
-        { y: yv(ruleEnd), s: ruleTag, ink: ruleInk, filled: true, isAnchor: true },
+        ...(hasRule ? [{ y: yv(ruleEnd), s: ruleTag, ink: ruleInk, filled: true, isAnchor: true }] : []),
         { y: holdOut === 'up' ? dataTop : holdOut === 'down' ? bottom : yv(holdEnd), s: holdTag, ink: C.text, filled: false, ...(holdOut ? { arrow: holdOut } : {}) },
       ] as Tag[],
       22,
@@ -555,9 +568,7 @@ export function testerSvg(o: TesterInput): string {
   const won = Math.round(u.winShare * u.n)
   const facts: [string, string][] = [
     ['Trades', commas(u.n, 0)],
-    ['Trades won', u.n > 0 ? `${won} of ${u.n}` : '0'],
-    ['Average trade', u.n > 0 ? resultPct(u.avg) : '0.0%'],
-    ['Deepest drop', u.n > 0 ? resultPct(u.maxDrawdown) : '0.0%'],
+    ...(hasRule ? ([['Trades won', `${won} of ${u.n}`], ['Average trade', resultPct(u.avg)], ['Deepest drop', resultPct(u.maxDrawdown)]] as [string, string][]) : []),
   ]
   facts.forEach(([label, value], k) => {
     const fx = L + k * ((R - L) / 4)
@@ -565,25 +576,20 @@ export function testerSvg(o: TesterInput): string {
     add(text(fx, y + 42, value, 22, C.bright, HEAVY))
   })
   if (u.trades.some(t => t.open)) add(text(L + textWidth(facts[0]?.[1] ?? '', 22, true) + 8, y + 42, 'the last still open', 12, C.text))
+  if (!hasRule) add(text(R, y + 12, `Under ${MIN_CASES} trades: no share won, average or drop.`, 12, C.text, END))
   // Beside the fourth fact's name: a drop inside a trade that came back is not in it.
-  if (u.n > 0) add(text(L + 3 * ((R - L) / 4) + textWidth(facts[3]?.[0] ?? '', 12) + 8, y + 12, 'at trade closes', 12, C.text))
+  if (hasRule) add(text(L + 3 * ((R - L) / 4) + textWidth(facts[3]?.[0] ?? '', 12) + 8, y + 12, 'at trade closes', 12, C.text))
   // Small, under the deepest drop (the fourth fact, from 30 trades on): its middle 90% with the same trades reshuffled.
   const drop = tradesDrop(u.trades)
   if (drop) {
     const fx = L + 3 * ((R - L) / 4)
     add(text(fx, y + 60, fit(dropShort(drop), 12, R - fx), 12, C.text))
   }
-  // Small, under the average trade (the third fact, from 30 trades on): all of them together without the 3 best.
-  const best = withoutBest(u.trades)
-  if (best) {
-    const fx = L + 2 * ((R - L) / 4)
-    add(text(fx, y + 60, fit(`${resultPct(best.without)} without best ${BEST_LEFT_OUT}`, 12, (R - L) / 4 - 8), 12, C.text))
-  }
-  y += drop || best ? 58 : 42
+  y += drop ? 58 : 42
 
   // ---- Two grey lines: the earlier part, and what the check counted; the source and date at the right.
   const s = r.seen
-  const first = s.n > 0 ? `The earlier 70%, seen while making the rule: ${resultPct(s.total)}, ${s.n} trade${s.n === 1 ? '' : 's'}, ${Math.round(s.winShare * 100)}% won.` : 'The earlier 70%, seen while making the rule: no trades.'
+  const first = s.n > 0 && !hasSeen ? `The earlier 70%, seen while making the rule: ${tradesSaid(s.n)}, under ${MIN_CASES}, so no numbers.` : s.n > 0 ? `The earlier 70%, seen while making the rule: ${resultPct(s.total)}, ${s.n} trade${s.n === 1 ? '' : 's'}, ${Math.round(s.winShare * 100)}% won.` : 'The earlier 70%, seen while making the rule: no trades.'
   // The luck check's own count (luckLine): the tries that saw the unseen part, next to every try there. With tries on
   // the coin's other timeframes the sum over all of them, as the luck line ends with it.
   const all = triesSaid(r, where)
@@ -597,7 +603,7 @@ export function testerSvg(o: TesterInput): string {
         ? `Judged on its own: earlier tries on ${where} could not be run again.`
         : r.tries > 1
           ? `Judged on its own, ${r.tries} tries on ${where} so far.`
-          : `The first rule tried on ${where}.`
+          : `One rule tried so far on ${where}.`
   const fee = `${Number((r.spec.fee * 100).toFixed(4))}% a side`
   const second = `${counted} ${hasFunding ? `Fees (${fee}) and funding counted.` : `Fees (${fee}) counted.`}`
   const brand = `DaviddTech Lab · ${dayMonthYear(o.at)}`

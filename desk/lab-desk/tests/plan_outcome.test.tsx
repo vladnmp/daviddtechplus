@@ -43,7 +43,7 @@ test('a plan older than the candles held is not judged again from the first one 
     const held = long500.slice(300)
     expect(planOutcome(m, held)).toEqual({ kind: 'old', see: '4h' })
     expect(said(m, held)).toBe('started before these candles; see it on 4h')
-    expect(markText(m, undefined, held)).toBe('plan (a drawing only) long from 100, stop 97, take profit 104, from 2026-10-01 00:00: started before these candles; see it on 4h')
+    expect(markText(m, undefined, held)).toBe('plan (just a drawing) long from 100, stop 97, take profit 104, from 2026-10-01 00:00: started before these candles; see it on 4h')
     expect(words(m, held)).toContain(`Plan from 100 · ${said(m, held)}`)
     // Time passing never turns a stop into "Entry not reached yet".
     expect(said(m, long500.slice(30, 330))).toBe('started before these candles; see it on 4h')
@@ -105,7 +105,7 @@ test('when the order inside the entry\'s candle is not certain it says so, and n
   expect(said(m, all)).toBe('Entry, stop and take profit inside one candle (1 Oct 00:00): which came first is not known')
   for (const c of [stop, take, all]) {
     expect(markText(m, undefined, c)).toContain(`: ${said(m, c)}`)
-    expect(words(m, c)).toContain(`Plan, a drawing only · ${said(m, c)}`)
+    expect(words(m, c)).toContain(`Plan, just a drawing · ${said(m, c)}`)
     expect(deskSvg({ candles: c, cursor: 0, fan: null, marks: [m] }, '1h', 'BTC', null)).not.toMatch(/r="2\.6"/)
     expect(said(m, c)).not.toMatch(BANNED)
   }
@@ -148,8 +148,8 @@ test('a plan that starts inside a candle that touched its entry: before the star
   }
   // The same words in the list, the reply and the picture, which draws no end.
   expect(markText(made, undefined, h1)).toContain(`, from 2026-10-01 02:30: ${unsure}`)
-  expect(planWords(made, 'BTC', h1)).toContain(` ${unsure}. A drawing only`)
-  expect(words(made, h1).replace(/&#39;|&apos;/g, "'")).toContain(`Plan, a drawing only · ${unsure}`)
+  expect(planWords(made, 'BTC', h1)).toContain(` ${unsure}. Just a drawing`)
+  expect(words(made, h1).replace(/&#39;|&apos;/g, "'")).toContain(`Plan, just a drawing · ${unsure}`)
   expect(deskSvg({ candles: h1, cursor: 0, fan: null, marks: [made] }, '1h', 'BTC', null)).not.toMatch(/r="2\.6"/)
   expect(unsure).not.toMatch(BANNED)
   const then = (...rows: Row[]) => said(made, series([near, near, ...rows]))
@@ -403,7 +403,7 @@ test('one old plan, one set of words: /lab-mark, the chart tool, chart_read and 
   const chart = String((await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'BTC', add: ['ema 20'] })).result ?? '')
   const read = String((await $.tool.call({ tool: READ_TOOL_NAME, candles: 1 })).result ?? '')
   for (const t of [list, chart, read]) {
-    expect(t).toContain(`plan (a drawing only) long from 100, stop 97, take profit 104, from 2026-11-13 12:30: ${how}.`)
+    expect(t).toContain(`plan (just a drawing) long from 100, stop 97, take profit 104, from 2026-11-13 12:30: ${how}.`)
     expect(t).not.toMatch(/Entry not reached yet|Neither reached yet|Price reached/)
   }
   await $.command.run(typed('lab-chart', 'save'))

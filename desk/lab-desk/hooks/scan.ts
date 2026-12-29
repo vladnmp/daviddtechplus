@@ -5,7 +5,10 @@
 import type { Candle } from '../types'
 import type { Node } from './formula'
 import { evalFormula, formulaWarmup, parseFormula, printFormula } from './formula'
-import { cmdOf, nameOf } from './markets'
+import { shutSaid } from './brokersay'
+import { cmdOf, isMarket, nameOf } from './markets'
+import { bareRule, oddTime, timeWords } from './typed'
+import { homeCoin, venueOf } from './venues'
 
 export type ScanOp = '<' | '>' | '<=' | '>=' | 'crosses above' | 'crosses below'
 export type Scan = { left: Node; op: ScanOp; right: Node; text: string; interval: string | null; name?: string; and?: Scan[] }
@@ -82,12 +85,25 @@ export function expandWords(text: string): string {
     .replace(/(?<![.\w])atr(?:\s+(\d+))?\b(?!\s*\()/g, (_, n: string | undefined) => `ta.atr(${n ?? 14})`)
 }
 
+/** A rule as the desk keeps it, in the words a member types: "ta.rsi(close, 14) < 30" is "rsi < 30". Words that would not read back as the same rule stay as kept. */
+export function plainRule(rule: string): string {
+  const said = rule
+    .replace(/\bta\.rsi\(close, 14\)/g, 'rsi')
+    .replace(/\bta\.atr\(14\)/g, 'atr')
+    .replace(/\bta\.(ema|sma|hma|wma|rma|rsi)\(close, (\d+)\)/g, '$1 $2')
+    .replace(/\bta\.atr\((\d+)\)/g, 'atr $1')
+  if (said === rule) return rule
+  const back = parseScan(said, { funding: true })
+  return 'error' in back || back.text !== rule ? rule : said
+}
+
 /**
  * "rsi < 30 on 4h" → the two sides, the comparison and the interval; or a plain error. "rsi < 30 and close > ema 200"
  * gives the first condition with the rest in `and`; all of them must hold.
  */
 export function parseScan(input: string, opts: { funding?: boolean } = {}): Scan | { error: string } {
-  const raw = plainOps(input)
+  // "when rsi < 30", "if close > ema 200": the word joins, as the desk itself says an alert ("BTC when rsi < 30 on 1h").
+  const raw = bareRule(plainOps(input))
   // "rsi < 30 and" with nothing after it (or before it): the same plain line as an empty side in the middle.
   if (/(?:^|\s)and\s*$|^\s*and\s/i.test(raw)) return { error: `Scan: say a condition on each side of "and", e.g. rsi < 30 and close > ema 200.` }
   const pieces = raw.split(/\s+and\s+/i).map(x => x.trim())
@@ -96,7 +112,9 @@ export function parseScan(input: string, opts: { funding?: boolean } = {}): Scan
   const said = opts.funding ? raw.replace(/(\d)\s*%/g, '$1') : raw
   const expanded = expandNamed(said)
   const name = expanded !== said ? said.trim().toLowerCase().replace(/\s+(?:on\s+)?(?:1m|5m|15m|1h|4h|1d|1w)$/, '').replace(/\s+/g, ' ') : undefined
-  let text = expanded.trim()
+  let text = timeWords(expanded).trim()
+  const odd = oddTime(text)
+  if (odd) return { error: `Scan: there are no ${odd.said} candles here. Timeframes: 1m 5m 15m 1h 4h 1d 1w.` }
   const usage = `Try: ${SCAN_EXAMPLES.map(x => `/lab-scan ${x}`).join(' · ')} · or by name: ${Object.keys(NAMED_SCANS).join(', ')}`
   if (text === '') return { error: usage }
   let interval: string | null = null
@@ -106,6 +124,12 @@ export function parseScan(input: string, opts: { funding?: boolean } = {}): Scan
   if (iv && !isNumber) {
     interval = (iv[2] ?? '').toLowerCase()
     text = text.slice(0, iv.index)
+  }
+  // "4h rsi < 30": the timeframe said first.
+  const lead = interval === null ? /^(?:on\s+)?(1m|5m|15m|1h|4h|1d|1w)\s+(?=[a-z(])/i.exec(text) : null
+  if (lead) {
+    interval = (lead[1] ?? '').toLowerCase()
+    text = text.slice(lead[0].length)
   }
   // "macd crosses above signal": the avg of the MACD said in the same condition, at its lengths.
   const lens = /(?<![.\w])macd((?:\s+\d+){2,3})/i.exec(text)?.[1] ?? ''
@@ -148,7 +172,7 @@ function parseParts(pieces: readonly string[], opts: { funding?: boolean }): Sca
   if (intervals.length > 1) return { error: `Scan: one interval for all the conditions, said once at the end, e.g. rsi < 30 and close > ema 200 on 4h.` }
   const [first, ...rest] = parts as [Scan, ...Scan[]]
   // With "and", the name says each part: "uptrend (close > ta.ema(close, 200)) and ta.rsi(close, 14) > 40".
-  const name = parts.some(p => p.name) ? parts.map(p => (p.name ? `${p.name} (${p.text})` : p.text)).join(' and ') : undefined
+  const name = parts.some(p => p.name) ? parts.map(p => (p.name ? `${p.name} (${plainRule(p.text)})` : plainRule(p.text))).join(' and ') : undefined
   const one = (p: Scan): Scan => ({ left: p.left, op: p.op, right: p.right, text: p.text, interval: null })
   return { ...one(first), text: parts.map(p => p.text).join(' and '), interval: intervals[0] ?? null, ...(name ? { name } : {}), and: rest.map(one) }
 }
@@ -217,20 +241,34 @@ export function hitNumbers(hit: NonNullable<ScanHit>): string {
   return (hit.parts ?? [hit]).map(p => (p ? `${fmtScan(p.left)} vs ${fmtScan(p.right)}` : 'not enough candles yet')).join('; ')
 }
 
-/** The answer: matches first, then the rest with their numbers, then a next step; `open` is the chart open on this interval. */
-export function scanText(scan: Scan, interval: string, rows: readonly { coin: string; hit: ScanHit | 'error' }[], open: string | null = null): string {
+/**
+ * The answer: matches first, then the rest with their numbers, then a next step; `open` is the chart open on this
+ * interval, `again` the scan as it was typed. "No matches" is said of the coins that were read alone: a coin whose
+ * candles could not be read (hit 'error') is named as that, and with none read nothing was scanned. `shut`: those whose
+ * broker refuses requests from here, where waiting does not help.
+ */
+export function scanText(scan: Scan, interval: string, rows: readonly { coin: string; hit: ScanHit | 'error' }[], open: string | null = null, again = `${scan.text} on ${interval}`, shut: readonly string[] = []): string {
   const yes = rows.filter(r => r.hit !== 'error' && r.hit?.match)
   const no = rows.filter(r => r.hit !== 'error' && r.hit && !r.hit.match)
-  const odd = rows.filter(r => r.hit === 'error' || r.hit === null)
+  const [unread, young] = [rows.filter(r => r.hit === 'error'), rows.filter(r => r.hit === null)]
+  const namesOf = (list: readonly { coin: string }[]) => list.map(r => nameOf(r.coin)).join(', ')
   const nums = (r: { hit: ScanHit | 'error' }) => (r.hit && r.hit !== 'error' ? hitNumbers(r.hit) : '')
-  const label = scan.name ? (scan.and ? scan.name : `${scan.name} (${scan.text})`) : scan.text
+  const label = scan.name ? (scan.and ? scan.name : `${scan.name} (${plainRule(scan.text)})`) : plainRule(scan.text)
   // The scan reads the candle still forming, as a screener does; condition alerts wait for its close.
   const lines = [`Scan: ${label} on ${interval}, latest candle (forming candle), ${rows.length} coin${rows.length === 1 ? '' : 's'}.`]
-  lines.push(yes.length > 0 ? `Matches: ${yes.map(r => `${nameOf(r.coin)} (${nums(r)})`).join(', ')}.` : 'No matches right now.')
+  const [closed, busy] = [unread.filter(r => shut.includes(r.coin)), unread.filter(r => !shut.includes(r.coin))]
+  const by = [...new Set(closed.map(r => venueOf(r.coin)))].join(' and ')
+  if (closed.length > 0 && closed.length === rows.length) return `Scan: ${label} on ${interval}: ${shutSaid(by, `the candles of ${namesOf(closed)} could not be read and nothing was scanned`)}.\nNext: /lab-chart ${closed.some(r => isMarket(r.coin)) ? 'BTC' : homeCoin(closed[0]?.coin ?? 'BTC')} ${/Kraken/.test(by) ? 'coinbase' : 'kraken'} ${interval}`
+  if (unread.length > 0 && unread.length === rows.length) return `Scan: ${label} on ${interval}: the candles of ${namesOf(unread)} could not be read just now, so nothing was scanned. Try again in a minute.\nNext: /lab-scan ${again}`
+  const asked = yes.length + no.length
+  if (yes.length > 0) lines.push(`Matches: ${yes.map(r => `${nameOf(r.coin)} (${nums(r)})`).join(', ')}.`)
+  else if (asked > 0) lines.push(unread.length > 0 ? `No matches in the ${asked} coin${asked === 1 ? '' : 's'} read.` : 'No matches right now.')
   if (no.length > 0) lines.push(`Not now: ${no.map(r => `${nameOf(r.coin)} (${nums(r)})`).join(', ')}.`)
-  if (odd.length > 0) lines.push(`No answer for: ${odd.map(r => `${nameOf(r.coin)} (${r.hit === 'error' ? 'no candles' : 'not enough candles'})`).join(', ')}.`)
+  if (young.length > 0) lines.push(`Not enough candles yet for this: ${namesOf(young)}.`)
+  if (busy.length > 0) lines.push(`Could not be read just now, so not scanned: ${namesOf(busy)}. Try again in a minute.`)
+  if (closed.length > 0) lines.push(`${shutSaid(by, `not scanned: ${namesOf(closed)}`)}.`)
   // Only a match is worth opening, and not the chart already open (it is scanned first).
   const first = yes.find(r => r.coin !== open)?.coin
-  lines.push(first ? `Next: /lab-chart ${cmdOf(first)} ${interval} opens it, or /lab-watch changes the coins scanned.` : 'Next: /lab-watch picks the coins to scan.')
+  lines.push(first ? `Next: /lab-chart ${cmdOf(first)} ${interval}` : busy.length > 0 ? `Next: /lab-scan ${again}` : 'Next: /lab-watch')
   return lines.join('\n')
 }

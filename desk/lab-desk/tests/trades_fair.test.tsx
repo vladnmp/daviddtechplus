@@ -246,7 +246,7 @@ test('fills: a read that stopped partway says which dates it covers, everywhere,
   // The week is wholly in the missing part: never "No trades closed".
   first(true)
   const week = await run('week')
-  expect(week).toBe(`The newest trades are missing: Hyperliquid stopped answering partway. Ask again in a minute.\nThe read stops at ${upTo} UTC, before the last 7 days, so nothing of that time is in it.\nMarket data: Hyperliquid public API`)
+  expect(week).toBe(`The newest trades are missing: Hyperliquid stopped answering partway. Ask again in a minute.\nThe read stops at ${upTo} UTC, before the last 7 days, so nothing of that time is in it.\nNext: /lab-trades week\nMarket data: Hyperliquid public API`)
   first(true)
   const month = await run('month')
   expect(month).toMatch(/^The newest trades are missing: /)
@@ -490,7 +490,7 @@ test('/lab-trades says the closes on an older position; "No perp trades" only wh
     [
       'No round trip of 0xabab…abab started in the last 90 days.',
       'On positions opened before these 90 days, so not counted here: ETH 3 closes, realised +$6,000 before fees.',
-      'Next: /lab-chart ETH opens its chart.',
+      'Next: /lab-chart ETH',
       'Market data: Hyperliquid public API',
     ].join('\n'),
   )

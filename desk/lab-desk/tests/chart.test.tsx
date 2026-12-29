@@ -92,7 +92,7 @@ test('refresh runs on the clock while the pane is up and stops when /lab-chart c
   await clock.advance(30_000)
   expect(candleReads(w.requests)).toBe(3)
 
-  expect((await $.command.run(typed('lab-chart', 'close'))).text).toBe('Chart pane closed.')
+  expect((await $.command.run(typed('lab-chart', 'close'))).text).toBe('Chart pane closed.\nNext: /lab-chart BTC 1h')
   expect(w.closes).toEqual(['lab-desk-chart'])
   expect(w.statuses.at(-1)).toBeUndefined()
   await clock.advance(300_000)
@@ -115,10 +115,10 @@ test('close, an unknown coin and an unreachable API each answer in a line', { ti
   const w = engine(on)
   mock.clock(on, { now: NOW })
   mock.store(on)
-  expect((await $.command.run(typed('lab-chart', 'NOPE'))).text).toBe('No perp named NOPE on Hyperliquid. Try BTC, ETH, SOL or HYPE.')
+  expect((await $.command.run(typed('lab-chart', 'NOPE'))).text).toBe('No perp named NOPE on Hyperliquid. Try BTC, ETH, SOL or HYPE.\nNext: /lab-chart BTC 1h')
   expect(w.opens).toHaveLength(0)
-  expect((await $.command.run(typed('lab-chart', 'close'))).text).toBe('Chart pane closed.')
-  expect((await $.command.run(typed('lab-chart', 'BTC ETH SOL'))).text).toContain('Usage: /lab-chart')
+  expect((await $.command.run(typed('lab-chart', 'close'))).text).toBe('No chart was open.\nNext: /lab-chart BTC 1h')
+  expect((await $.command.run(typed('lab-chart', 'BTC ETH SOL'))).text).toMatch(/^\/lab-chart takes a coin, a broker \(Hyperliquid, Kraken, Coinbase, Binance, Bybit\) and a timeframe \(1m 5m 15m 1h 4h 1d 1w\)\.\nNext: \/lab-chart BTC$/)
 })
 
 test('Hyperliquid down: the command says so and opens nothing', { timeoutMs: 20000 }, async ($, on) => {
@@ -126,7 +126,7 @@ test('Hyperliquid down: the command says so and opens nothing', { timeoutMs: 200
   mock.clock(on, { now: NOW })
   mock.store(on)
   const r = await $.command.run(typed('lab-chart', 'BTC'))
-  expect(r.text).toContain('Hyperliquid could not be reached (Hyperliquid answered 503)')
+  expect(r.text).toBe('Hyperliquid did not answer, so the chart was not opened. Try again in a minute.\nNext: /lab-chart BTC')
   expect(w.opens).toHaveLength(0)
 })
 
@@ -148,7 +148,7 @@ test('switching interval while a refresh runs: the new interval still loads when
   await ui.unmount()
 })
 
-test('a refresh that never answers does not freeze the chart: after 45 s the next tick starts a new one', { timeoutMs: 20000 }, async ($, on) => {
+test('a refresh that never answers does not freeze the chart: it is given up after 20 s, and the next tick starts a new one', { timeoutMs: 20000 }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   let held = 0
   const w = engine(on, {
@@ -159,8 +159,8 @@ test('a refresh that never answers does not freeze the chart: after 45 s the nex
   expect(candleReads(w.requests)).toBe(1)
   await clock.advance(30_000)
   expect(candleReads(w.requests)).toBe(2)
-  await clock.advance(30_000)
+  await clock.advance(19_000)
   expect(candleReads(w.requests)).toBe(2)
-  await clock.advance(30_000)
+  await clock.advance(11_000)
   expect(candleReads(w.requests)).toBe(3)
 })

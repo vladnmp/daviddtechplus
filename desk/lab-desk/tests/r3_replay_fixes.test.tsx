@@ -53,9 +53,9 @@ test('T1-2 a refused alert does not end with "/lab-alert lists them."', { timeou
   on('ui.toast', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
-  expect((await $.command.run(typed('lab-alert', 'BTC rsi < 30 and'))).text).not.toMatch(/lists them/)
-  expect((await $.command.run(typed('lab-alert', 'SOL close > 1'))).text).not.toMatch(/lists them/)
-  expect((await $.command.run(typed('lab-alert', 'SOL rsi < 30 on 4h'))).text).toMatch(/^Alert set: .+ \/lab-alert lists them\.$/)
+  expect((await $.command.run(typed('lab-alert', 'BTC rsi < 30 and'))).text).not.toMatch(/lists them|lab-alert list/)
+  expect((await $.command.run(typed('lab-alert', 'SOL close > 1'))).text).not.toMatch(/lists them|lab-alert list/)
+  expect((await $.command.run(typed('lab-alert', 'SOL rsi < 30 on 4h'))).text).toMatch(/^Alert set: .+\nNext: \/lab-alert list$/)
 })
 
 test('T1-3 the Swarm does not credit the whole need to "its averages"', { timeoutMs: 20000 }, async ($, on) => {

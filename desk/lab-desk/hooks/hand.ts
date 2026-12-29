@@ -249,9 +249,18 @@ export type Move =
 
 export const VIEW_WORDS = 'view: now, earlier, later, zoom in, zoom out, auto, "120 candles", a UTC time to end at ("2026-12-14T16:00"), "prices 58000 to 61000", or fit.'
 
+/** Words typed after /lab-chart that move the view: "now", "back to live", "earlier", "2026-12-14", "120 candles". Null for any other, and for a coin's own ticker ("NOW", "$FIT"). */
+export function viewWord(text: string): string | null {
+  const w = text.trim().replace(/\s+/g, ' ')
+  if (/^\$|^[A-Z]+$/.test(w)) return null
+  if (/^(?:go |back )?(?:to )?(?:the )?(?:now|live)(?: chart)?$/i.test(w)) return 'now'
+  return moveOf(w) ? w : null
+}
+
 /** The chart tool's view word as a move; null when it is none. */
 export function moveOf(text: string): Move | null {
   const w = text.trim().toLowerCase().replace(/\s+/g, ' ')
+  if (/^fit (?:the )?prices?$/.test(w)) return { k: 'fit' }
   if (w === 'earlier' || w === 'later' || w === 'zoom in' || w === 'zoom out' || w === 'auto' || w === 'fit') return { k: w }
   const n = /^([\d,]+) ?(?:candles?|bars?)$/.exec(w)
   if (n) {

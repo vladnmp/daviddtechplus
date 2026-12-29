@@ -75,10 +75,10 @@ test('/lab-scan checks the chart coin and the watchlist and names the matches', 
   await $.command.run(typed('lab-watch', 'ETH SOL'))
   const before = w.requests.length
   const text = (await $.command.run(typed('lab-scan', 'rsi < 30'))).text ?? ''
-  expect(text).toMatch(/^Scan: ta\.rsi\(close, 14\) < 30 on 1h, latest candle \(forming candle\), 3 coins\./)
+  expect(text).toMatch(/^Scan: rsi < 30 on 1h, latest candle \(forming candle\), 3 coins\./)
   expect(text).toMatch(/\nMatches: SOL \([\d.]+ vs 30\.00\)\./)
   expect(text).toMatch(/\nNot now: BTC \([\d.]+ vs 30\.00\), ETH /)
-  expect(text).toMatch(/\nNext: \/lab-chart SOL 1h opens it/)
+  expect(text).toMatch(/\nNext: \/lab-chart SOL 1h/)
   const asked = w.requests.slice(before).map(b => JSON.parse(b) as { type: string; req?: { coin: string } })
   expect(asked.filter(b => b.type === 'candleSnapshot').map(b => b.req?.coin)).toEqual(['BTC', 'ETH', 'SOL'])
   // A second scan inside a minute reuses the candles.
@@ -87,7 +87,7 @@ test('/lab-scan checks the chart coin and the watchlist and names the matches', 
   expect(w.requests.slice(again).filter(b => b.includes('candleSnapshot')).length).toBe(0)
   // Claude scans through chart_read.
   const r = String((await $.tool.call({ tool: READ_TOOL_NAME, scan: 'close > ema 20 on 4h' })).result ?? '')
-  expect(r).toMatch(/^Scan: close > ta\.ema\(close, 20\) on 4h/)
+  expect(r).toMatch(/^Scan: close > ema 20 on 4h/)
   // In bar replay the scan waits: live candles would give it away.
   await $.command.run(typed('lab-chart', 'replay 10'))
   expect((await $.command.run(typed('lab-scan', 'rsi < 30'))).text).toMatch(/^The scan waits while Practice \(Replay\) is on/)
@@ -99,7 +99,7 @@ test('scans by name: oversold, uptrend, golden cross, in scans and alerts', () =
   expect(scan('Golden  Cross on 1d')).toMatchObject({ text: 'ta.sma(close, 50) crosses above ta.sma(close, 200)', name: 'golden cross', interval: '1d' })
   expect(scan('downtrend').text).toBe('close < ta.ema(close, 200)')
   for (const name of Object.keys(NAMED_SCANS)) expect('error' in parseScan(name)).toBe(false)
-  expect(scanText(scan('overbought 4h'), '4h', [{ coin: 'BTC', hit: { match: true, left: 75, right: 70 } }])).toMatch(/^Scan: overbought \(ta\.rsi\(close, 14\) > 70\) on 4h/)
+  expect(scanText(scan('overbought 4h'), '4h', [{ coin: 'BTC', hit: { match: true, left: 75, right: 70 } }])).toMatch(/^Scan: overbought \(rsi > 70\) on 4h/)
   expect(('error' in parseScan('') ? parseScan('') as { error: string } : { error: '' }).error).toMatch(/or by name: oversold, overbought/)
   const market = { at: 0, coins: { SOL: { coin: 'SOL', price: 180, prevDay: 180, funding: null, openInterest: null, dayVolume: null } } }
   expect(parseWhenAlert('SOL oversold', market, 'BTC', '1h', 1)).toMatchObject({ coin: 'SOL', when: 'ta.rsi(close, 14) < 30', interval: '1h' })
@@ -140,7 +140,7 @@ test('"and" joins up to 4 conditions: every one must hold, one interval, the num
   expect(youngText).toMatch(/^Not now: NEW \([\d.]+ vs 101\.00; [\d.,]+ vs 0\.000?; not enough candles yet\)\.$/m)
   // Names work per part, and the text reads back through the parser (alerts keep it).
   const named = scan('oversold and uptrend')
-  expect(named).toMatchObject({ name: 'oversold (ta.rsi(close, 14) < 30) and uptrend (close > ta.ema(close, 200))', text: 'ta.rsi(close, 14) < 30 and close > ta.ema(close, 200)' })
+  expect(named).toMatchObject({ name: 'oversold (rsi < 30) and uptrend (close > ema 200)', text: 'ta.rsi(close, 14) < 30 and close > ta.ema(close, 200)' })
   expect(scan(named.text).text).toBe(named.text)
   expect(scan('volume > 5m and rsi < 30')).toMatchObject({ text: 'volume > 5000000 and ta.rsi(close, 14) < 30', interval: null })
   const err = (t: string) => {
@@ -161,12 +161,12 @@ test('"and" joins up to 4 conditions: every one must hold, one interval, the num
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const typedScan = (await $.command.run(typed('lab-scan', 'rsi < 101 and close > 0'))).text ?? ''
-  expect(typedScan).toMatch(/^Scan: ta\.rsi\(close, 14\) < 101 and close > 0 on 1h, latest candle/)
+  expect(typedScan).toMatch(/^Scan: rsi < 101 and close > 0 on 1h, latest candle/)
   expect(typedScan).toMatch(/\nMatches: BTC \([\d.]+ vs 101\.00; [\d,.]+ vs 0\.00\)/)
   const r = String((await $.tool.call({ tool: READ_TOOL_NAME, scan: 'oversold and uptrend on 4h' })).result ?? '')
-  expect(r).toMatch(/^Scan: oversold \(ta\.rsi\(close, 14\) < 30\) and uptrend \(close > ta\.ema\(close, 200\)\) on 4h, latest candle/)
+  expect(r).toMatch(/^Scan: oversold \(rsi < 30\) and uptrend \(close > ema 200\) on 4h, latest candle/)
   const mixed = String((await $.tool.call({ tool: READ_TOOL_NAME, scan: 'uptrend and rsi > 40' })).result ?? '')
-  expect(mixed).toMatch(/^Scan: uptrend \(close > ta\.ema\(close, 200\)\) and ta\.rsi\(close, 14\) > 40 on 1h, latest candle/)
+  expect(mixed).toMatch(/^Scan: uptrend \(close > ema 200\) and rsi > 40 on 1h, latest candle/)
   const market = { at: 0, coins: { SOL: { coin: 'SOL', price: 180, prevDay: 180, funding: null, openInterest: null, dayVolume: null } } }
   expect(parseWhenAlert('SOL oversold and uptrend on 4h', market, 'BTC', '1h', 1)).toMatchObject({ coin: 'SOL', when: 'ta.rsi(close, 14) < 30 and close > ta.ema(close, 200)', interval: '4h' })
   for (const t of [typedScan, r, err('rsi < 30 on 1h and close > ema 200 on 4h')]) expect(t).not.toMatch(/\b(buy|sell|signals?|targets?|edge)\b/i)

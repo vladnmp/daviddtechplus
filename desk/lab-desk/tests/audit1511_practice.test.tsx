@@ -112,7 +112,7 @@ test('practice: the price alerts waiting are listed without their price, in the 
   expect(list).toMatch(/^2 alerts wait until the chart is live again\./)
   expect(list).toMatch(/\n1\. BTC above a price\n2\. SOL below a price\n/)
   const gone = [await r.run('lab-alert', 'remove 1'), String((await $.tool.call({ tool: CHART_TOOL_NAME, remove_alerts: ['SOL'] } as never)).result ?? '')]
-  expect(gone[0]).toBe('Removed BTC above a price.')
+  expect(gone[0]).toBe('Removed BTC above a price.\nNext: /lab-alert list')
   expect(gone[1]).toContain('Removed SOL below a price.')
   await r.run('lab-alert', 'ETH below 1234')
   await r.run('lab-alert', 'clear')

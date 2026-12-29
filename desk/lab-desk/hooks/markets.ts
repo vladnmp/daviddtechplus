@@ -2,7 +2,7 @@
 // the clock as perps named `xyz:TICKER` (case-sensitive). Stored state keeps the exact name; everything a person
 // reads says the plain name (Gold, S&P 500, NVDA). Pure helpers: no reads, no clock.
 import type { Market } from '../types'
-import { fullName, brokerName } from './venues'
+import { HOME, brokerName, coinNamed, fullName, thousandAt } from './venues'
 
 export const XYZ = 'xyz:'
 
@@ -88,9 +88,10 @@ export function nameOf(coin: string): string {
   return NAMES[t]?.[0] ?? t
 }
 
-/** The one word a "Next: /lab-chart …" line or a file name uses: "sp500", "eurusd", "gold", "nvda"; crypto unchanged. */
+/** The one word a "Next: /lab-chart …" line or a file name uses: "sp500", "eurusd", "gold", "nvda"; NOW, COIN and the like in capitals, for in small letters they are everyday words; crypto unchanged. */
 export function cmdOf(coin: string): string {
-  return isMarket(coin) ? norm(nameOf(coin)) : coin
+  const w = isMarket(coin) ? norm(nameOf(coin)) : coin
+  return EVERYDAY_WORDS.has(w) ? w.toUpperCase() : w
 }
 
 /** The facts line's words for what a market is. */
@@ -157,11 +158,17 @@ export function everydayWord(typed: string): boolean {
   return !t.startsWith('$') && w !== w.toUpperCase() && EVERYDAY_WORDS.has(w.toLowerCase())
 }
 
+/** The same in a line that holds words that are no coin ("show me btc", "btc eth for now"): ME, MOVE and NOT are crypto coins too, and typed small there they are the word. */
+export const saidAround = (typed: string): boolean => everydayWord(typed) || /^(?:me|move|not)$/.test(typed)
+
 function strict(m: Market, typed: string): string | null {
   if (m.coins[typed]) return typed
   const lower = typed.toLowerCase()
   return Object.keys(m.coins).find(name => name.toLowerCase() === lower) ?? null
 }
+
+/** A coin typed with its dollars ("ETH/USDT", "btc-usd", "SOLUSDT.P") as the coin alone: the perps here are priced in dollars. Euro and other pairs are another price. */
+const dollarPair = (typed: string): string | null => /^([a-z0-9]{2,12}?)(?:[/-])?(?:usdt|usdc|usd)(?:\.p)?$/i.exec(typed)?.[1] ?? null
 
 /**
  * For a coin slot (a command's coin word, a tool's coin field): a crypto coin first, exactly as before, then a
@@ -174,13 +181,36 @@ export function findMarket(m: Market | null, typed: string): string | null {
   const there = fullName(want)
   if (there !== null) return there
   if (!m || want === '') return null
-  const hit = strict(m, want)
+  // "BTC-PERP" is how the desk itself writes a perp.
+  const hit = strict(m, want) ?? (/.[-_/ ]?perp$/i.test(want) ? strict(m, want.replace(/[-_/ ]?perp$/i, '')) : null)
   if (hit) return hit
+  // PEPE, SHIB and the like are listed by the thousand there: kPEPE.
+  const byThousand = thousandAt(want)
+  if (byThousand !== null && m.coins[byThousand]) return byThousand
   const n = norm(want.replace(/^xyz:/i, ''))
   if (n === '') return null
   const k = ALIASES[n] ?? XYZ + n.toUpperCase()
-  return m.coins[k] ? k : null
+  if (m.coins[k]) return k
+  if (ALIASES[n] !== undefined) return null
+  const named = coinNamed(want) ?? dollarPair(want) ?? want
+  const thousand = thousandAt(named)
+  return strict(m, named) ?? (thousand !== null && m.coins[thousand] ? thousand : null)
 }
+
+/** Whether a coin was typed by its plain name and is listed by the thousand ("pepe", "PEPE/USDT": kPEPE): a price said for one PEPE is no price of kPEPE. */
+export const isByThousand = (typed: string, coin: string): boolean => {
+  const plain = dollarPair(bareWord(typed)) ?? bareWord(typed)
+  return /^k[A-Z]/.test(coin) && thousandAt(plain) === coin && plain.toUpperCase() === coin.slice(1)
+}
+
+/** Why a price said for such a coin is not taken: its unit is not known. `last` (its price now) tells which of the two was meant. */
+export function thousandWords(coin: string, price: number, last: number | null): { why: string; price: number } {
+  const off = (p: number) => Math.abs(Math.log(p / (last ?? p)))
+  return { why: `${HOME} counts ${coin.slice(1)} by the thousand: one ${coin} is 1,000 ${coin.slice(1)}, and so is its price`, price: last !== null && price > 0 && off(price * 1000) < off(price) ? Number((price * 1000).toPrecision(12)) : price }
+}
+
+/** The same said once where such a coin was opened by its plain name; '' for every other. */
+export const thousandNote = (typed: string | null, coin: string): string => (typed !== null && isByThousand(typed, coin) ? ` ${thousandWords(coin, 0, null).why}.` : '')
 
 /**
  * Splits typed words on spaces, joining two to four neighbours when together they make a market's name, the longest
@@ -192,7 +222,7 @@ export function marketWords(text: string): string[] {
   for (let i = 0; i < words.length; i++) {
     // A window starts and ends on a word with a letter or digit, so "gold >" never swallows the '>'; inside it only
     // "/", "&" or "-" may stand alone ("eur / usd", "S & P500"), so "kospi > 200" stays three words.
-    const n = [4, 3, 2].find(n => i + n <= words.length && words.slice(i, i + n).every((w, k) => norm(w) !== '' || (k > 0 && k < n - 1 && /^[/&-]$/.test(w))) && ALIASES[norm(words.slice(i, i + n).join(' '))] !== undefined)
+    const n = [4, 3, 2].find(n => i + n <= words.length && words.slice(i, i + n).every((w, k) => norm(w) !== '' || (k > 0 && k < n - 1 && /^[/&-]$/.test(w))) && (ALIASES[norm(words.slice(i, i + n).join(' '))] !== undefined || coinNamed(words.slice(i, i + n).join(' ')) !== null))
     if (n) { out.push(words.slice(i, i + n).join(' ')); i += n - 1 } else out.push(words[i] ?? '')
   }
   return out
@@ -218,7 +248,7 @@ export function plain(text: string): string {
 }
 
 /** Whether a text still holds an exact name (xyz:GOLD, kraken:BTC/USD) for plain to say in words. */
-export const hasExact = (text: string): boolean => text.includes('xyz:') || /\b(?:kraken|coinbase|binance|bybit):[A-Z0-9.]+\//.test(text)
+export const hasExact = (text: string): boolean => text.includes('xyz:') || /\bhyperliquid:[A-Za-z]/.test(text) || /\b(?:kraken|coinbase|binance|bybit):[A-Z0-9.]+\//.test(text)
 
 /** The belt outside code: a fenced block (the Python export's COIN, which must stay exact) is left as written. */
 export function plainOutsideCode(text: string): string {

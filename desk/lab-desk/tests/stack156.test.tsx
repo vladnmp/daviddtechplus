@@ -133,10 +133,10 @@ const waitingAlerts = (n: number) => Array.from({ length: n }, (_, i): PriceAler
 test('alerts that do not all fit say how many must go first', { timeoutMs: 20000 }, async ($, on) => {
   const d = await desk($, on, {}, new Map<string, unknown>([['alerts', waitingAlerts(10)]]))
   const pair = 'BTC above 105,000 or below 90,000'
-  expect(await d.run('lab-alert', pair)).toBe('10 alerts at most and 10 wait, so none of the 2 is set. Take 2 off first: /lab-alert remove 1 takes one off.')
-  expect(await d.run('lab-alert', 'BTC above 105,000')).toBe('10 alerts at most. /lab-alert remove 1 makes room.')
+  expect(await d.run('lab-alert', pair)).toBe('10 alerts at most and 10 wait, so none of the 2 is set. Take 2 off first: /lab-alert remove 1 takes one off.\nNext: /lab-alert list')
+  expect(await d.run('lab-alert', 'BTC above 105,000')).toBe('10 alerts at most. /lab-alert remove 1 makes room.\nNext: /lab-alert list')
   await d.run('lab-alert', 'remove 1')
-  expect(await d.run('lab-alert', pair)).toBe('10 alerts at most and 9 wait, so none of the 2 is set. Take 1 off first: /lab-alert remove 1.')
+  expect(await d.run('lab-alert', pair)).toBe('10 alerts at most and 9 wait, so none of the 2 is set. Take 1 off first: /lab-alert remove 1.\nNext: /lab-alert list')
   await d.run('lab-alert', 'remove 1')
   expect(await d.run('lab-alert', pair)).toMatch(/^Alerts? set: /)
   expect(d.store.get('alerts')).toHaveLength(10)

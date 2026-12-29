@@ -50,7 +50,7 @@ test('an alert on a coin it does not know shows both kinds of alert', () => {
 })
 
 test('typed: /lab-test help, a stray hold or across, a wrong wallet and a long watchlist say what to type', { timeoutMs: 20000 }, async ($, on) => {
-  engine(on)
+  engine(on, { mainExtra: ['DOGE', 'AVAX', 'XRP', 'LINK'].map(name => ({ name, markPx: '10', prevDayPx: '9.9' })) })
   mock.clock(on, { now: NOW })
   memStore(on)
   on('ui.toast', () => ({ value: undefined }))
@@ -60,7 +60,7 @@ test('typed: /lab-test help, a stray hold or across, a wrong wallet and a long w
   expect(await run('lab-test', 'rsi < 30 hold abc')).toBe('Test: "hold" takes a number of candles, e.g. hold 10.\nNext: /lab-test rsi < 30 exit rsi > 50 hold 10')
   expect(await run('lab-test', 'rsi < 30 across')).toMatch(/^Test: "across" takes 2 to 5 coins at the end, e\.g\. across BTC ETH SOL\./)
   expect(await run('lab-test', 'rsi < 30 exit rsi > 50 fee')).toMatch(/^Test: "fee" takes a % a side/)
-  expect(await run('lab-trades', '0x123')).toBe('That is not a wallet address (0x and 40 letters or digits). Type /lab-trades and your public Hyperliquid address.')
+  expect(await run('lab-trades', '0x123')).toBe('That is not a wallet address (0x and 40 letters or digits). Type /lab-trades and your public Hyperliquid address.\nNext: /lab-trades')
   const w = await run('lab-watch', 'BTC ETH SOL HYPE BTC DOGE AVAX XRP LINK')
   expect(w).toMatch(/^Watchlist above the prompt: BTC, ETH, SOL, HYPE, DOGE, AVAX /)
   expect(w).toContain(' 6 at most, so XRP, LINK were left out.')

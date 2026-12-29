@@ -210,7 +210,7 @@ test('#4 SPX given to a chart-tool alert (a price or a condition) or a second lo
   const note = 'SPX here is a crypto coin; the S&P 500 is sp500.'
   const times = (t: string) => t.split('SPX here is a crypto coin').length - 1
   const price = await call($, CHART_TOOL_NAME, { alerts: [{ coin: 'SPX', price: 7000 }] })
-  expect(price).toContain(`Alert set: SPX above 7,000. The desk tells you once when it gets there, while Claude Code is open. A price reached while it was closed is told at the next open. ${note}`)
+  expect(price).toContain(`Alert set: SPX above 7,000. 7,000 is far from the price now (1.2000). The desk tells you once when it gets there, while Claude Code is open. A price reached while it was closed is told at the next open. ${note}`)
   expect(times(price)).toBe(1)
   const when = await call($, CHART_TOOL_NAME, { alerts: [{ coin: 'spx', when: 'rsi < 30' }] })
   expect(when).toContain(note)

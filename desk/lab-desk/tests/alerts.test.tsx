@@ -173,11 +173,15 @@ test('reachedSince: the first candle since the alert was set and the desk last c
   expect(missedText({ ...up, note: 'range top' }, { t: NOW - 3 * H, price: 100_050 }, 98_700.5)).toBe('BTC got to 100,000 while the desk was not checking (16 Nov, about 09:00 UTC). Now 98,701. range top.')
 })
 
-test('saidLine: the last 24 hours only, newest first, at most 3, nothing when none', () => {
+test('saidLine: the last 24 hours only, newest first, at most 10 with how many there were, nothing when none', () => {
   expect(saidLine([], NOW)).toBe('')
   expect(saidLine([{ text: 'old.', t: NOW - 25 * H }], NOW)).toBe('')
   const said = [1, 2, 3, 4].map(k => ({ text: `T${k}.`, t: NOW - (5 - k) * H }))
-  expect(saidLine([{ text: 'old.', t: NOW - 25 * H }, ...said], NOW)).toBe('Alerts said lately: T4. (16 Nov 11:00 UTC) · T3. (16 Nov 10:00 UTC) · T2. (16 Nov 09:00 UTC)')
+  expect(saidLine([{ text: 'old.', t: NOW - 25 * H }, ...said], NOW)).toBe('Alerts said lately: T4. (16 Nov 11:00 UTC) · T3. (16 Nov 10:00 UTC) · T2. (16 Nov 09:00 UTC) · T1. (16 Nov 08:00 UTC)')
+  const many = Array.from({ length: 12 }, (_, k) => ({ text: `T${k + 1}.`, t: NOW - (12 - k) * 60_000 }))
+  const line = saidLine(many, NOW)
+  expect(line).toMatch(/^Alerts said lately \(the newest 10 of 12\): T12\. /)
+  expect(line.match(/T\d+\./g)).toHaveLength(10)
 })
 
 test('an alert reached overnight is told once on the next check with when it got there, then dropped', { timeoutMs: 20000 }, async ($, on) => {
@@ -201,7 +205,7 @@ test('an alert reached overnight is told once on the next check with when it got
   const ask = candleAsks(w)[0]
   expect({ interval: ask?.interval, isFromSeen: (ask?.startTime ?? Infinity) <= NOW - 8 * H }).toEqual({ interval: '1m', isFromSeen: true })
   expect((store.get('alertsSeenAt') as number) > NOW).toBe(true)
-  expect(store.get('alertsSaid')).toEqual([{ text: said, t: store.get('alertsSeenAt') }])
+  expect(store.get('alertsSaid')).toEqual([{ text: said, t: store.get('alertsSeenAt'), isMissed: true }])
   // A second check says nothing and, with no gap now, reads no candles.
   await clock.advance(31_000)
   expect(toasts.filter(t => t.startsWith('Alert:'))).toHaveLength(1)
@@ -228,7 +232,7 @@ test('with no gap since the last check no candles are read, and the reply says i
   const store = memStore(on)
   const { toasts } = heard(on)
   const set = (await $.command.run(typed('lab-alert', `BTC above ${Math.round(w.price('BTC') + 500)}`))).text ?? ''
-  expect(set).toMatch(/^Alert set: BTC above [\d,]+\. The desk tells you once when it gets there, while Claude Code is open\. A price reached while it was closed is told at the next open\. \/lab-alert lists them\.$/)
+  expect(set).toMatch(/^Alert set: BTC above [\d,]+\. The desk tells you once when it gets there, while Claude Code is open\. A price reached while it was closed is told at the next open\.\nNext: \/lab-alert list$/)
   // The first alert stamps the time, so the check never reaches back before it.
   expect(store.get('alertsSeenAt')).toBe(NOW)
   for (let k = 0; k < 3; k++) await clock.advance(31_000)

@@ -75,14 +75,14 @@ test('clear then undo: marks, alerts and indicators come back in this session; u
   const cleared = await run($, 'lab-mark', 'clear')
   expect(cleared).toBe('Marks cleared on BTC.\nNext: /lab-mark undo')
   expect(nextSuggestion(cleared)).toBeNull()
-  expect(await run($, 'lab-mark', 'undo')).toMatch(/^1 mark back on BTC: .*65,?000.*\.\nNext: \/lab-mark lists them\.$/)
+  expect(await run($, 'lab-mark', 'undo')).toMatch(/^1 mark back on BTC: .*65,?000.*\.\nNext: \/lab-mark$/)
   expect(await run($, 'lab-mark', 'undo')).toMatch(/^Nothing to bring back: undo brings back what the last clear took off, in this session\.\nNext: /)
   // Alerts.
   await run($, 'lab-alert', 'BTC above 200000')
   const gone = await run($, 'lab-alert', 'clear')
   expect(gone).toBe('1 alert cleared.\nNext: /lab-alert undo')
   expect(nextSuggestion(gone)).toBeNull()
-  expect(await run($, 'lab-alert', 'undo')).toMatch(/^1 alert waiting again: .*200,?000.*\.\nNext: \/lab-alert lists them\.$/)
+  expect(await run($, 'lab-alert', 'undo')).toMatch(/^1 alert waiting again: .*200,?000.*\.\nNext: \/lab-alert$/)
   // Indicators.
   await run($, 'lab-ind', 'ema 50')
   const off = await run($, 'lab-ind', 'clear')
@@ -126,7 +126,7 @@ test('the return line: where the member left it, said once what is new, and last
   expect(lines).toContain('More: /lab help · /lab tour · /lab new')
   expect(lines.filter(l => /More: /.test(l)).length).toBe(1)
   expect(lines.at(-1)).toBe('Next: ask Claude "explain this chart"')
-  expect(store.get('newSeen')).toBe('1.5.11')
+  expect(store.get('newSeen')).toBe('1.5.12')
   // Said once: the next /lab has no "New in" line.
   expect(await run($, 'lab', '')).not.toMatch(/New in /)
   // Closing the pane keeps where it was left, in a few bytes.

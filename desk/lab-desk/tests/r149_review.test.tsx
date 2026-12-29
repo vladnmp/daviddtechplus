@@ -198,7 +198,7 @@ test('#7 #14 /lab-fee says years of Binance candles pay Binance\'s fee; a deep W
   world(on)
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   expect((await $.command.run(typed('lab-fee', '0.035'))).text).toContain("runs on years of Binance candles (the Workshop's usual on crypto) pay Binance's 0.05%.")
-  expect((await $.command.run(typed('lab-fee', 'sol 0.02'))).text).toBe("SOL's fee is set: 0.02% a side for every test on SOL. Other coins and markets keep theirs. Runs on years of Binance candles pay Binance's 0.05%.\nNext: /lab-fee shows the fees the tests use.")
+  expect((await $.command.run(typed('lab-fee', 'sol 0.02'))).text).toBe("SOL's fee is set: 0.02% a side for every test on SOL. Other coins and markets keep theirs. Runs on years of Binance candles pay Binance's 0.05%.\nNext: /lab-fee")
   const card = await call($, WORKSHOP_TOOL_NAME, { action: 'card', name: 'sol dip', coin: 'SOL', interval: '1d', rule: 'rsi < 40 exit rsi > 50' })
   expect(card).toMatch(/^Fee: 0\.05% a side \(Binance's fee, as it runs on years of Binance candles\)\.$/m)
   const run = await call($, WORKSHOP_TOOL_NAME, { action: 'run', name: 'sol dip' })
@@ -223,8 +223,8 @@ test('#9 an out-of-range fee on a name that is no coin says so, with a Next line
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run(typed('lab-fee', 'nope 5'))).text).toBe('No Hyperliquid perp or market named NOPE.\nNext: /lab-fee shows the fees the tests use.')
-  expect((await $.command.run(typed('lab-fee', 'gold 5'))).text).toBe("A fee a side is between 0 and 1%, so 5% can't be right.\nNext: /lab-fee gold shows its fee now.")
+  expect((await $.command.run(typed('lab-fee', 'nope 5'))).text).toBe('No Hyperliquid perp or market named NOPE.\nNext: /lab-fee')
+  expect((await $.command.run(typed('lab-fee', 'gold 5'))).text).toBe("A fee a side is between 0 and 1%, so 5% can't be right.\nNext: /lab-fee gold")
 })
 
 test('#11 #13 #18 typed "across" keeps market names of several words, and markets only are said as markets', { timeoutMs: 60_000 }, async ($, on) => {

@@ -2,12 +2,13 @@
 // last one before the data and source lines, and it runs as typed (or it is a question for Claude).
 
 import { COMMANDS } from '../hooks/help'
-import { nextSuggestion } from '../hooks/tour'
+import { nextTip } from '../hooks/nextline'
 
 const NAMES = COMMANDS.map(c => c.name)
-/** The clause that may follow a command ("/lab-chart ETH 4h opens it"): what Tab leaves out (NEXT_VERB in tour.ts). */
-const CLAUSE = /^ (opens|paints|lists|says|puts|picks|changes|removes|hides|jumps|goes|checks|stops|makes|draws|shows|adds|saves|loads|turns|sets|finds|runs|gives|scores|again)\b/
 const UNDO = /\b(off|clear|remove|reset|stop|forget|none|undo)\b/i
+/** What the desk said behind a command before 1.5.12: the prompt box now takes the line whole, so nothing may stand there but the member's own words. */
+const CLAUSE = / (opens|paints|lists|says|tells|puts|picks|changes|removes|hides|jumps|goes|checks|stops|makes|draws|shows|adds|saves|loads|turns|sets|finds|runs|gives|scores|brings|again)\b/
+const OWN_WORDS = /^\/lab-(?:rules add|second-look|test|after|scan|swarm|mark|workshop) /
 /** Lines that may stand under the Next line. */
 const CLOSING = /^(Market data: |Source: |Price data: )/
 
@@ -26,8 +27,7 @@ export function nextOf(reply: string): Next | null {
   const ask = /^Next: ask Claude "([^"]+)"/.exec(line)?.[1] ?? null
   if (ask !== null) return { line, ask, command: null }
   const rest = line.slice(6)
-  const tab = nextSuggestion(line)
-  return { line, ask, command: tab !== null && rest.startsWith(tab) ? tab : rest }
+  return { line, ask, command: rest }
 }
 
 /** What is wrong with a reply's Next line, or '' when it holds to the rule (or the reply has none). */
@@ -47,9 +47,10 @@ export function nextProblem(reply: string): string {
   if (!NAMES.includes(name)) return `no such command: ${line}`
   if (/<[a-z ]+>|…/i.test(line)) return `a gap to fill in: ${line}`
   const rest = line.slice(6)
-  const tab = nextSuggestion(reply)
+  if (!OWN_WORDS.test(rest) && CLAUSE.test(rest)) return `words of the desk behind the command: ${line}`
+  if (/ (?:then|or) \/lab/.test(rest) || (/[.,;]$/.test(rest) && !rest.startsWith('/lab-rules add '))) return `more than one command: ${line}`
+  const tab = nextTip(reply)
   // Tab never offers a word that takes something away, nor a formula with brackets: the line itself is the command.
-  if (tab === null) return (UNDO.test(rest) || /[()]/.test(rest)) && !/[.,;]$/.test(rest) ? '' : `Tab offers nothing: ${line}`
-  if (tab === rest) return ''
-  return rest.startsWith(tab) && CLAUSE.test(rest.slice(tab.length)) ? '' : `Tab offers "${tab}" of: ${line}`
+  if (tab === null) return UNDO.test(rest) || /[()"]|:(?:\s|$)/.test(rest) ? '' : `Tab offers nothing: ${line}`
+  return tab === rest ? '' : `Tab offers "${tab}" of: ${line}`
 }

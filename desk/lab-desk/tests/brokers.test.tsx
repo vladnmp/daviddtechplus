@@ -58,7 +58,9 @@ test('names: a broker said before, after or with "on" reads as its coin; other w
   for (const s of ['btc kraken eth bybit', 'across btc kraken eth bybit on 4h', 'close > open hold 3 across btc kraken, eth bybit on 4h deep', 'kraken btc bybit eth', 'across kraken btc bybit eth on 1h'])
     expect([s, read(s)]).toEqual([s, 'kraken:btc bybit:eth'])
   expect(read('rsi < 30 across btc kraken eth kraken sol kraken on 1h')).toBe('kraken:btc kraken:eth kraken:sol')
-  expect(read('BTC ETH kraken sol')).toBe('kraken:sol')
+  // 1.5.12: a broker belongs to the coin before it; whether BTC is Kraken's too is asked back, with the commas that say it.
+  expect(read('BTC ETH kraken sol')).toBe('kraken:ETH')
+  expect(brokerWords('BTC ETH kraken sol').unclear).toBe('BTC, ETH kraken, sol')
   // One broker after a list of coins is the broker of all of them.
   for (const s of ['btc eth sol on kraken', 'btc, eth and sol on kraken', 'rsi < 30 hold 5 across btc eth sol on kraken on 4h', 'across btc eth sol kraken', 'kraken: btc eth sol', 'across kraken btc eth and sol on 4h'])
     expect([s, read(s)]).toEqual([s, 'kraken:btc kraken:eth kraken:sol'])
@@ -295,11 +297,12 @@ test('a broker closed to the member\'s country says so and names one that answer
   const d = await desk($, on)
   d.b.how.binance = { status: 451, text: '{"code":0,"msg":"Service unavailable from a restricted location"}' }
   d.b.how.bybit = { status: 403, text: 'The distribution is configured to block access from your country.' }
-  for (const [name, args, who, next] of [['lab-chart', 'btc binance', 'Binance', 'BTC kraken 1h'], ['lab-test', 'eth bybit rsi < 30 hold 10', 'Bybit', 'ETH kraken 1h'], ['lab-alert', 'sol above 500 on binance', 'Binance', 'SOL kraken 1h']] as const) {
+  for (const [name, args, who, next] of [['lab-chart', 'btc binance', 'Binance', 'lab-chart BTC kraken 1h'], ['lab-test', 'eth bybit rsi < 30 hold 10', 'Bybit', 'lab-test eth kraken rsi < 30 hold 10'], ['lab-alert', 'sol above 500 on binance', 'Binance', 'lab-alert sol above 500 on kraken']] as const) {
     const said = await d.cmd(name, args)
-    expect(said).toContain(`${who} does not answer from your country or network`)
-    expect(said).toContain('Try Kraken or Coinbase.')
-    expect(said).toContain(`Next: /lab-chart ${next}`)
+    expect(said).toContain(`${who} refuses requests from here`)
+    expect(said).toContain('Waiting does not help. Try Kraken or Coinbase.')
+    // 1.5.12: the next step is the line asked for, at a broker that answers; not always the chart.
+    expect(said).toContain(`Next: /${next}`)
     expect(said).not.toContain('Try again')
   }
   expect(await d.tool('chart', { coin: 'BTC Binance' })).toContain('Next: ask Claude "the same on Kraken"')

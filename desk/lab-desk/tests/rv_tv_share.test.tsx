@@ -63,7 +63,7 @@ test('TV 3: two in one second, odd text, an unknown coin: all listed, none lost'
   const said = (await d.cmd('lab-tv', 'list')).replace(/\n/g, ' // ')
   expect(['One', 'Two', 'Four', 'FOO'].filter(x => !said.includes(x)).join(',') + (/5 kept/.test(said) ? '' : ` | ${said.slice(0, 250)}`)).toBe('')
   const score = (await d.cmd('lab-tv', 'score')).replace(/\n/g, ' // ')
-  expect(score).toMatch(/not graded here, not a Hyperliquid perp: Four \(FOOUSDT\)/)
+  expect(score).toMatch(/not graded here, not a crypto coin on Hyperliquid: Four \(FOOUSDT\)/)
 })
 
 test('an alert from a chart the Lab has no candles for: graded on the nearest ones, each chart its own card, and said', () => {

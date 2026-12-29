@@ -26,26 +26,31 @@ const DAY = 24 * HOUR
 const n = (v: unknown): number => (v === null || v === undefined || v === '' ? NaN : Number(v))
 const isRow = (c: Candle): boolean => [c.t, c.o, c.h, c.l, c.c].every(Number.isFinite)
 
+/** The same words for every broker's own way to say it (429, Kraken's "EGeneral:Too many requests", Bybit's 10006). */
+const busyAt = (name: string): BrokerError => new BrokerError('busy', `${name} is busy (too many requests)`)
+
 /** The JSON of a broker's answer, or its error in one of five kinds. */
 export function answerOf(id: BrokerId, status: number, text: string): unknown {
   const name = BROKERS[id].name
-  if (status === 429 || status === 418) throw new BrokerError('busy', `${name} says too many requests`)
-  if (status === 451 || status === 403) throw new BrokerError('place', `${name} refuses requests from this place`)
+  if (status === 429 || status === 418) throw busyAt(name)
+  if (status === 451 || status === 403) throw new BrokerError('place', `${name} refuses requests from here`)
   let raw: unknown
   try {
     raw = JSON.parse(text)
   } catch {
-    throw new BrokerError(status >= 400 || text.trim() === '' ? 'down' : 'changed', `${name} answered ${status} with no data`)
+    throw new BrokerError(status >= 400 || text.trim() === '' ? 'down' : 'changed', status >= 400 ? `${name} did not answer` : `${name} gave no prices just now`)
   }
   const o = (raw ?? {}) as { error?: unknown; code?: unknown; msg?: unknown; message?: unknown; retCode?: unknown; retMsg?: unknown }
   const said = Array.isArray(o.error) ? o.error.map(String).join(' ') : ''
-  if (id === 'kraken' && said !== '') throw new BrokerError(/unknown asset pair/i.test(said) ? 'gone' : /rate limit|too many/i.test(said) ? 'busy' : /unavailable|busy|internal/i.test(said) ? 'down' : 'changed', `Kraken: ${said.slice(0, 80)}`)
+  if (id === 'kraken' && /rate limit|too many/i.test(said)) throw busyAt(name)
+  if (id === 'kraken' && said !== '') throw new BrokerError(/unknown asset pair/i.test(said) ? 'gone' : /unavailable|busy|internal/i.test(said) ? 'down' : 'changed', `Kraken: ${said.slice(0, 80)}`)
   // A coin it dropped: Coinbase says so with a 400, Binance answers {} (both read 26 Dec 2026).
   if (id === 'binance' && status < 400 && !Array.isArray(raw) && Object.keys(o).length === 0) throw new BrokerError('gone', 'Binance no longer trades it')
   if (id === 'coinbase' && status >= 400) throw new BrokerError(status === 404 || /delisted/i.test(String(o.message)) ? 'gone' : status >= 500 ? 'down' : 'changed', `Coinbase: ${String(o.message ?? status).slice(0, 80)}`)
   if (id === 'binance' && status >= 400) throw new BrokerError(o.code === -1121 ? 'gone' : status >= 500 ? 'down' : 'changed', `Binance: ${String(o.msg ?? status).slice(0, 80)}`)
-  if (id === 'bybit' && o.retCode !== 0) throw new BrokerError(o.retCode === 10001 && /symbol/i.test(String(o.retMsg)) ? 'gone' : o.retCode === 10006 || o.retCode === 10018 ? 'busy' : status >= 500 ? 'down' : 'changed', `Bybit: ${String(o.retMsg ?? status).slice(0, 80)}`)
-  if (status >= 400) throw new BrokerError('down', `${name} answered ${status}`)
+  if (id === 'bybit' && (o.retCode === 10006 || o.retCode === 10018)) throw busyAt(name)
+  if (id === 'bybit' && o.retCode !== 0) throw new BrokerError(o.retCode === 10001 && /symbol/i.test(String(o.retMsg)) ? 'gone' : status >= 500 ? 'down' : 'changed', `Bybit: ${String(o.retMsg ?? status).slice(0, 80)}`)
+  if (status >= 400) throw new BrokerError('down', `${name} did not answer`)
   return raw
 }
 
@@ -84,6 +89,13 @@ const byTime = (rows: Candle[]): Candle[] => {
   return [...seen.values()].sort((a, b) => a.t - b.t)
 }
 
+/** The rows of a broker as candles: rows that came and cannot be read are an answer in another form, never "no candles". */
+function readable(id: BrokerId, rows: Candle[]): Candle[] {
+  const got = byTime(rows)
+  if (rows.length > 0 && got.length === 0) throw new BrokerError('changed', `${BROKERS[id].name} sent candles in another form`)
+  return got
+}
+
 /** A wait of so many ms (the engine's clock; none in a pure test). */
 export type Rest = (ms: number) => Promise<unknown>
 
@@ -119,7 +131,7 @@ export async function brokerCandles(get: BrokerGet, c: BrokerCoin, interval: str
     const since = to - from < 100 * step ? `&since=${Math.max(0, Math.floor((from - step) / 1000))}` : ''
     const rows = firstOf(await ask(`https://api.kraken.com/0/public/OHLC?pair=${sym}&interval=${min}${since}`))
     if (!Array.isArray(rows)) throw new BrokerError('changed', 'Kraken sent candles in another form')
-    return byTime((rows as unknown[][]).map(r => ({ t: n(r[0]) * 1000, o: n(r[1]), h: n(r[2]), l: n(r[3]), c: n(r[4]), v: n(r[6]) || 0 }))).filter(x => x.t + step > from && x.t <= to)
+    return readable(c.id, (rows as unknown[][]).map(r => ({ t: n(r[0]) * 1000, o: n(r[1]), h: n(r[2]), l: n(r[3]), c: n(r[4]), v: n(r[6]) || 0 }))).filter(x => x.t + step > from && x.t <= to)
   }
   // The others give a page between two times: every page asked by its own start.
   const [readIv, readSec] = c.id === 'coinbase' ? (COINBASE_FROM[interval] ?? ['', 0]) : [interval, step / 1000]
@@ -147,7 +159,7 @@ export async function brokerCandles(get: BrokerGet, c: BrokerCoin, interval: str
     if (!Array.isArray(rows)) throw new BrokerError('changed', 'Bybit sent candles in another form')
     return (rows as unknown[][]).map(r => ({ t: n(r[0]), o: n(r[1]), h: n(r[2]), l: n(r[3]), c: n(r[4]), v: n(r[5]) || 0 }))
   }, c.id === 'coinbase' ? () => rest(300) : undefined)
-  const rows = byTime(pages)
+  const rows = readable(c.id, pages)
   return (readIv === interval ? rows : gather(rows, step, first)).filter(x => x.t + step > from && x.t <= to)
 }
 

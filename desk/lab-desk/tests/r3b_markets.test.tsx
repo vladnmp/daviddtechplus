@@ -178,7 +178,7 @@ test('r3b K: a sign between two words never joins them into a name', () => {
 })
 
 test('r3b L: with the markets read down a mistyped market alert gets its own answer, never a retry that fails', () => {
-  for (const said of ['gold rsl < 30', 'gold 4h rsi < 30', 'gold above 4000 and below 4100', 's&p 500 crosses above 7400 and rsi < 30']) {
+  for (const said of ['gold rsl < 30', 'gold above 4000 and below 4100', 's&p 500 crosses above 7400 and rsi < 30']) {
     const now = parseWhenAlert(said, down, null, '1h', 1)
     expect([said, now]).toEqual([said, parseWhenAlert(said, live, null, '1h', 1)])
     expect(now !== null && 'error' in now && now.error.startsWith(MARKETS_AWAITED)).toBe(false)
@@ -187,8 +187,10 @@ test('r3b L: with the markets read down a mistyped market alert gets its own ans
   // "$4000" is no price: the price alert says so, as it does with markets live.
   expect(parseWhenAlert('gold above $4000', down, null, '1h', 1)).toBe(null)
   // A good condition still waits.
-  const good = parseWhenAlert('gold rsi < 30', down, null, '1h', 1)
-  expect(good !== null && 'error' in good && good.error.startsWith(MARKETS_AWAITED)).toBe(true)
+  for (const said of ['gold rsi < 30', 'gold 4h rsi < 30']) {
+    const good = parseWhenAlert(said, down, null, '1h', 1)
+    expect(good !== null && 'error' in good && good.error.startsWith(MARKETS_AWAITED)).toBe(true)
+  }
 })
 
 test('r3b M: the chart tool removes a waiting market alert by its plain name while the markets read is down', { timeoutMs: 20000 }, async ($, on) => {
@@ -224,7 +226,7 @@ test('r3b Q: on a market chart with the markets read down, the chart tool sets a
   opts.isXyzDown = true
   await clock.advance(70_000)
   const r = String((await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ when: 'rsi > 99' }] } as never)).result ?? '')
-  expect(r).toContain('Alert set: Gold when ta.rsi(close, 14) > 99 on 1h.')
+  expect(r).toContain('Alert set: Gold when rsi > 99 on 1h.')
   expect((store.get('alerts') as PriceAlert[]).map(a => [a.coin, a.when])).toEqual([['xyz:GOLD', 'ta.rsi(close, 14) > 99']])
   const b = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await b.unmount()

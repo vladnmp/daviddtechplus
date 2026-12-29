@@ -20,7 +20,7 @@ const oldie = (d: Rig['door']): void => {
 test('an alert on a coin that is no longer traded is not set, and says why: typed and by the AI, a price and a condition', LONG, async ($, on) => {
   const r = await started($, on, {}, {}, oldie)
   const ai = async (alerts: unknown[]) => String((await $.tool.call({ tool: CHART_TOOL, alerts } as never)).result ?? '')
-  for (const typed of ['OLDIE above 1', 'oldie 1', 'OLDIE above 1 or below 0.2', 'OLDIE rsi < 30', 'OLDIE rsi < 30 on 4h']) expect(await r.run('lab-alert', typed)).toBe(NOT_SET)
+  for (const typed of ['OLDIE above 1', 'oldie 1', 'OLDIE above 1 or below 0.2', 'OLDIE rsi < 30', 'OLDIE rsi < 30 on 4h']) expect((await r.run('lab-alert', typed)).split('\nNext: /lab-')[0]).toBe(NOT_SET)
   for (const asked of [{ coin: 'OLDIE', price: 1 }, { coin: 'OLDIE', when: 'rsi < 30 on 1h' }, { coin: 'OLDIE', when: 'price > 1' }]) {
     const text = await ai([asked])
     expect(text.split('\n')[0]).toBe(NOT_SET)

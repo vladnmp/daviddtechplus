@@ -65,11 +65,11 @@ for (const iv of ['4h', '1h'] as const) {
           expect(words).toContain(`Your long · stop ${position.stops[0]?.toLocaleString('en-US')} · take profit ${position.takes[0]?.toLocaleString('en-US')}`.slice(0, 20))
           expect(words).toMatch(/Plan 1 · [\d,]+/)
           expect(words).toMatch(/Plan 2 · [\d,]+/)
-          expect(words).not.toContain('a drawing only')
+          expect(words).not.toContain('just a drawing')
         }
       }
     // From 480 px the legend keeps its full words.
-    expect(wordsOf(deskSvg({ ...inputOf(cs, [], { width: 720 }), marks, position }, iv, 'BTC', null))).toContain('a drawing only')
+    expect(wordsOf(deskSvg({ ...inputOf(cs, [], { width: 720 }), marks, position }, iv, 'BTC', null))).toContain('just a drawing')
   })
 }
 

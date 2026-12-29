@@ -194,8 +194,8 @@ test("Wilder's averages (RSI, ATR and what is built on them) warm up for 10 leng
 
 test('errors point the right way: which intervals work, one condition at a time, 100k reads, a missing comma', () => {
   const err = (r: unknown) => (r && typeof r === 'object' && 'error' in r ? String((r as { error: string }).error) : 'no error')
-  expect(err(parseScan('rsi < 30 on 2h'))).toBe('Scan: "on 2h": the intervals are 1m, 5m, 15m, 1h, 4h, 1d, 1w.')
-  expect(err(parseCondition('rsi < 30 on 2h'))).toBe('Scan: "on 2h": the intervals are 1m, 5m, 15m, 1h, 4h, 1d, 1w.')
+  expect(err(parseScan('rsi < 30 on 2h'))).toBe('Scan: there are no 2h candles here. Timeframes: 1m 5m 15m 1h 4h 1d 1w.')
+  expect(err(parseCondition('rsi < 30 on 2h'))).toBe('Scan: there are no 2h candles here. Timeframes: 1m 5m 15m 1h 4h 1d 1w.')
   // A test says the part once ("Enter: ...", not "Enter: Scan: ..."); a side left empty says so, not the plot help.
   expect(err(parseTest({ enter: 'close > ema 1500', hold: 5 }))).toBe('Enter: ta.ema: the length must be a whole number from 1 to 1000.')
   expect(err(parseTest({ enter: 'rsi < 30', exit: 'rsi 0 > 50' }))).toMatch(/^Exit: ta\.rsi: /)

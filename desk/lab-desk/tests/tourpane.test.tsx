@@ -141,7 +141,7 @@ test('terminal: the same step in one row with the keys that work there; Explain 
   expect([await variant('guess-up'), await variant('replay-off')]).toEqual([undefined, 'primary'])
   await term.press({ key: 'replay-off' })
   expect(store.get('tourStep')).toBe(3)
-  expect(await row()).toBe('Tour 3 of 3 · ask Claude for your first test. Each different test is counted, so luck is judged fairly.')
+  expect(await row()).toBe('Tour 3 of 3 · ask Claude for your test. Each different test is counted, so luck is judged fairly.')
   // The row is counted: Skip gives its row back to the chart.
   const rowsWith = Number((await term.find({ type: 'Raster' }))?.props?.rows ?? 0)
   await term.unmount()

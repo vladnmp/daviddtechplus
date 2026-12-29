@@ -123,7 +123,7 @@ test('not found with markets live names them; SPX stays the crypto coin and poin
   engine(on, { markets: true, mainExtra: [{ name: 'SPX', markPx: '1.234', prevDayPx: '1.2' }] })
   mock.clock(on, { now: NOW })
   world(on)
-  expect((await $.command.run(typed('lab-chart', 'NOPE'))).text).toBe('No perp named NOPE on Hyperliquid. Try BTC, ETH, SOL or HYPE, or a market: Gold, S&P 500, NVDA.')
+  expect((await $.command.run(typed('lab-chart', 'NOPE'))).text).toBe('No perp named NOPE on Hyperliquid. Try BTC, ETH, SOL or HYPE, or a market: Gold, S&P 500, NVDA.\nNext: /lab-chart BTC 1h')
   const spx = (await $.command.run(typed('lab-chart', 'SPX'))).text ?? ''
   expect(spx).toContain('SPX 1h chart open')
   expect(spx).toContain('SPX here is a crypto coin; the S&P 500 is /lab-chart sp500.')
@@ -347,7 +347,7 @@ test('after on a market with enough candles: the Next line points to /lab-like o
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const after = String((await $.tool.call({ tool: HISTORY_TOOL_NAME, mode: 'after', coin: 'gold', when: 'rsi < 30', mark: false } as never)).result ?? '')
-  expect(after).toContain('Next: /lab-like gold 1h finds moments like now on its chart.')
+  expect(after).toContain('Next: /lab-like gold 1h')
   expect(after).not.toContain('xyz:')
 })
 

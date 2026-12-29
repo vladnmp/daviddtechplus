@@ -165,7 +165,7 @@ test('#8 what happened after: its Next lines name the coin, so they run on it wh
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await run($, 'lab-chart', 'gold 4h')
   const after = await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'ETH', when: 'rsi < 30', interval: '1h', mark: false })
-  expect(after).toContain('Next: /lab-test ETH rsi < 30 hold 10 on 1h turns it into a test with fees and funding, or /lab-like ETH 1h finds moments like now.')
+  expect(after).toContain('Next: /lab-test ETH rsi < 30 hold 10 on 1h')
   const typedNext = nextSuggestion(after) ?? ''
   expect(typedNext).toBe('/lab-test ETH rsi < 30 hold 10 on 1h')
   expect(await run($, 'lab-test', typedNext.replace(/^\/lab-test /, ''))).toMatch(/^Test: ETH 1h on Hyperliquid/)
@@ -302,6 +302,8 @@ test('#16 the markets-down /lab-watch Next names each waiting market once, so th
   const t = await run($, 'lab-watch', 'gold, nvda, xau')
   expect(t).toMatch(/ Try again in a minute\.\nNext: \/lab-watch gold nvda$/)
   expect(nextSuggestion(t)).toBe('/lab-watch gold nvda')
+  // With coins that are known beside it the whole line stays: gold alone would take their place.
+  expect(await run($, 'lab-watch', 'btc, eth, gold')).toMatch(/ Try again in a minute\.\nNext: \/lab-watch btc, eth, gold$/)
   await settle($)
 })
 
@@ -347,7 +349,7 @@ test('#18 the examples run as written: /lab-fee points to one with trades enough
   mock.clock(on, { now: NOW })
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(await run($, 'lab-fee', '0.035')).toContain('\nNext: /lab-test rsi < 40 hold 10 runs a test with it.')
+  expect(await run($, 'lab-fee', '0.035')).toContain('\nNext: /lab-test rsi < 40 hold 10')
   await run($, 'lab-chart', 'BTC 4h')
   expect(await run($, 'lab-test', 'gold 1h rsi < 40 hold 10')).toMatch(/^Test: Gold 1h on Hyperliquid/)
   expect(await run($, 'lab-test', 'rsi < 40 hold 10 across BTC gold sp500')).toMatch(/^Test across 3 coins on 4h: /)

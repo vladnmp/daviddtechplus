@@ -28,7 +28,7 @@ import {
   fmtClock,
   fmtPrice,
   fmtUsd,
-  fundingText,
+  changeWords,
   intervalOf,
   isStale,
   parseCandles,
@@ -36,9 +36,6 @@ import {
   refreshMs,
   resolveCoin,
   statusText,
-  MAX_WATCH,
-  watchArgs,
-  watchNames,
 } from './data'
 // 1.5.6: each stream adds its new import lines right under its own "1.5.6 imports" marker and leaves every
 // other import line as it is (a second import from the same module is fine), so no two import hunks touch.
@@ -46,18 +43,18 @@ import {
 import { GIVE_WAY_MS, HeldBack, Meter, PEAK_MS, SOFT_CAP, backoffTicks, baseWeight, capOf, isBeatStale, isTooMany, isTradeRead, itemWeight, itemsOf, loadLine, typeOf, weightOf } from './budget'
 import type { Tier } from './budget'
 import { flatTail } from './rows'
-import { buttonRows, chartAlt, chartCells, chartSize, chartSvg, fitLine, layoutFor, LINE_BELOW, lineCells, lineReadout, packCells, PALETTES, readout, textRows, timeAxis, unitRows } from './draw'
+import { buttonRows, chartAlt, chartCells, chartSize, chartSvg, fitLine, layoutFor, LINE_BELOW, lineReadout, packCells, PALETTES, readout, textRows, timeAxis, unitRows } from './draw'
 import type { PaletteName } from './draw'
 import { printFormula, splitTop } from './formula'
-import { LEARN } from './learn'
-import { EXPLAIN_ASK, TOUR, TOUR_DONE, TOUR_DONE_HINT, TOUR_DONE_TERM, TOUR_TEST_ASK, dropNext, nextSuggestion, tourAiLine, tourOnPane, tourTermForms, tourText, tourTitle } from './tour'
+import { LEARN, wordText } from './learn'
+import { EXPLAIN_ASK, TOUR, TOUR_DONE, TOUR_DONE_HINT, TOUR_DONE_TERM, TOUR_TEST_ASK, dropNext, tourAiLine, tourOnPane, tourTermForms, tourText, tourTitle } from './tour'
 import type { TourKey } from './tour'
-import { COMMANDS, commandHelp, helpAll, shortHelp } from './help'
+import { COMMANDS, commandHelp, helpAll, noAsk, shortHelp } from './help'
 // 1.5.6 imports: W
 import { tourSkipAi, tourSkipText } from './tour'
 import { newInLine, newText, sinceForms, sinceLine, visitOf, visitToKeep } from './nav'
 import type { LastVisit, Release } from './nav'
-import { NAMED_SCANS, SCAN_EXAMPLES, SCAN_MAX, SCAN_PARTS, hitNumbers, parseScan, scanCandles, scanText } from './scan'
+import { NAMED_SCANS, SCAN_EXAMPLES, SCAN_MAX, SCAN_PARTS, hitNumbers, parseScan, plainRule, scanCandles, scanText } from './scan'
 import type { ScanHit } from './scan'
 import type { Scan } from './scan'
 import { KINDS, MAX_LOWER, MAX_STUDIES, PRESETS, changeList, compareStudy, compute, example, fmtStudy, helpLines, listText, parseSpec, specId, specLabel, specsOf, valuesAt, warmup } from './indicators'
@@ -68,12 +65,20 @@ import { formulaSettles } from './indicators'
 import { isRebuilt, ofList, pinsOnlyWords, rebuildLists } from './testlist'
 import { intervalWord } from './layers'
 import type { TestListEntry } from '../types'
-import { deskCells } from './cells'
-import { MAX_MARKS, PLAN_FORM, addMarks, markFrom, markText, parseMark, planWords, priceOf, sameMark } from './marks'
+import { deskCells, leftSaid, narrowCells } from './cells'
+import type { Room } from './cells'
+import { sightSaid } from './sight'
+import { MAX_MARKS, PLAN_FORM, addMarks, farWords, isToCome, markFrom, markText, parseMark, plainMark, planWords, priceOf, sameMark } from './marks'
+import { isSamePlace, markPlace, marksNamed, meantOther, numbersGone, numbersMoved, numbersShown, removalOf } from './markwords'
+import { asFields } from './fields'
+import { askLine, brokerSaid, chartIn, indRoom, isSameAgain, menuStep, nearCoin, nearLine, nextAlone, nextTip, stepFor } from './nextline'
+import { bareRule, examplesAt, timeLast } from './typed'
+import { acrossNames, chartWords, holdWords, neverMet, onList, parseTestWords } from './testwords'
+import { coinInIdea, marketsDown, sideInIdea } from './idea'
 import { EXPORT_SPLIT, exportFile, markerPine, pineScript, pythonScript, strategyPine } from './export'
 import { FILE_HEADER, marketLabel, parseCandleFile } from './files'
 import type { ExportLang } from './export'
-import { MAX_ALERTS, MAX_WHEN, MISSED_FINE_MS, MISSED_GAP_MS, MISSED_MINUTE_MS, SAID_KEEP, alertText, closeWords, closedOnly, hitAlerts, hitText, isRuleStart, missedText, nextCloseAt, parseAlert, parseAlerts, parseWhenAlert, reachedSince, saidFrom, saidLine, setText, whenHitText, whenScanText } from './alerts'
+import { KRAKEN_REACH, MAX_ALERTS, moveWords, MAX_WHEN, MISSED_FINE_MS, MISSED_GAP_MS, MISSED_MINUTE_MS, SAID_KEEP, alertText, cameSince, closeWords, closedOnly, hitAlerts, hitText, isRuleStart, missedText, nextCloseAt, parseAlert, parseAlerts, parseWhenAlert, reachedSince, saidFrom, saidLine, setText, whenHitText, whenScanText } from './alerts'
 import { W, autoPitch, chartBarLabels, deskAlt, deskCentre, deskCount, deskFarthest, deskPitch, deskSvg, deskSvgAt, frameRight, pastInput, shareCard, showPickerLabel, skeletonSvg, spanWords, svgHeight, tradeLine, tradeRow, tradeStep, viewCount } from './svg'
 // 1.5.6 imports: T
 import { BOOK_WAIT_MS, FILL_SIZE, LIVE_NOT_HERE, NO_UNSEEN, SIZE_ALONE, bestLine, fillWords, liveLine, liveUnseen, noFillLine, parseBook, peekNote, roomLine, sizeOf, sizeThatFits, studiedAdd, studiedFrom, thinLine, withoutBest } from './livefill'
@@ -82,7 +87,7 @@ import { MIN_CASES } from './history'
 import { glanceOf } from './glance'
 import { contextLine } from './context'
 import type { GlanceTile } from './glance'
-import { MAX_PINS, MAX_SPANS, addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, madeOn, quietLegacy, removeLayers, tradeInfoOf } from './layers'
+import { MAX_LAYERS, MAX_PINS, MAX_SPANS, addLayers, layerGhost, layerMarks, layerStudies, layersFromStore, layersLine, madeOn, quietLegacy, removeLayers, tradeInfoOf } from './layers'
 import { AHEAD_DEFAULT, AHEAD_MAX, LIKE_WINDOW, afterStudy, afterText, baseReturns, conditionSeries, conditionWarmup, day, likeNow, likeText, parseCondition, pct, spread } from './history'
 import { FEE_DEFAULT, MAX_TRIES_KEPT, MIN_UNSEEN, ONE_BY_ONE, SEEN_SHARE, acrossText, candlesNeeded, cutIndex, feeGiven, fundingNote, honestTest, intervalClash, moodLine, moodSplit, neverTrue, parseTest, runTest, sealIndex, seedOf, seenFits, specKey, specWarmup, specWords, stopWords, testElsewhere, testText, triesSaid, withFunding } from './honest'
 import type { CoinRow, Elsewhere, Funding, TestResult, TestSpec, Trade } from './honest'
@@ -95,11 +100,24 @@ import { dropLine, tradesDrop } from './drawdown_mc'
 import type { DropRange } from './drawdown_mc'
 import { BINANCE_FEE, DEEP_BYTES, DEEP_MAX, DEEP_STEP, VIX_URL, binanceSymbol, klinesUrl, parseKlines, dvolCurrency, extrasOf, hourlyFunding, mergeByTime, packCapped, packHlFunding, packPoints, parseVix, readDvol, readFunding, readKlines, readOi, settledFunding, sourcesLine, bybitSymbol, toCoinUnits, unpackCandles, unpackHlFunding, unpackPoints, valuesAtClose, withExtras, withSettledFunding } from './deep'
 import type { Get, Point } from './deep'
+import { AWAY, awaySaid, hasMoved } from './moved'
+import { layersToCome, offScale } from './inview'
+import { outOfRange } from './limits'
+import { practiceFrom, practiceTime } from './practicefrom'
+import { busySaid, busyWords, heldSaid, noSeries } from './unread'
+import type { BusySeries } from './unread'
 import { SWARM_MAX, SWARM_MIN, runSwarm, splitRules, swarmText } from './swarm'
 import { brokerAnswer, brokerCoin, brokerText, clearBrokers, isFound, priceMissed, olderMissing, readPrices, seamOf, withBrokers } from './brokerdoor'
+import type { Resolved } from './brokerdoor'
 import type { BrokerId } from './venues'
-import { baseAt, BROKER_IDS, brokerKey, brokerParts, BROKERS, brokerWords, dollarBase, HOME, homeCoin, isBrokerCoin, namesBroker, pairOf, unitsOf, venueOf } from './venues'
-import { HL_FEE_PCT, MARKETS_AWAITED, MARKET_CHOICES, awaitedNames, bareWord, cmdOf, everydayWord, feeRound, feeWords, fileWord, findMarket, fundOf, isMarket, hasExact, kindOf, marketAwaited, marketFeePct, marketKeyOf, marketWord, marketWords, nameOf, otherMarkets, plain, plainOutsideCode, usClosed } from './markets'
+import { besideAt, failSaid, feeTail, fixedVolume, headSizes, homeNext, keptFees, lookPlace, makerFee, noCoinText, shutSaid, whyWords } from './brokersay'
+import type { Missed } from './brokersay'
+import { ailOf, dayText, goneSay, historyError, historyMiss, noCandles } from './missing'
+import type { NoHistory } from './missing'
+import { baseAt, BROKER_IDS, brokerKey, brokerParts, BROKERS, brokerWords, COIN_WORDS, coinNamed, dollarBase, HOME, homeCoin, isBrokerCoin, namesBroker, pairOf, unitsOf, venueOf } from './venues'
+import { HL_FEE_PCT, MARKETS_AWAITED, MARKET_CHOICES, awaitedNames, bareWord, cmdOf, everydayWord, feeRound, feeWords, fileWord, findMarket, fundOf, isMarket, hasExact, isByThousand, kindOf, marketAwaited, marketFeePct, marketKeyOf, marketWord, marketWords, nameOf, otherMarkets, plain, plainOutsideCode, thousandNote, thousandWords, usClosed } from './markets'
+import { watchKey, watchPlan, watchSigns, watchSteps } from './watchlist'
+import type { WatchNow } from './watchlist'
 // 1.5.6 imports: Y
 import { SIZE_SAME, hasStop, planCheck, restingLine, rowsOf } from './plancheck'
 import type { CheckIn, PlanIn } from './plancheck'
@@ -110,14 +128,14 @@ import { MIN_SCORED } from './spa'
 import { FEE_TIMES, JUDGING_FILES, OTHER_COINS, OTHER_COUNT, OTHER_PASS, WORKSHOP_VERSIONS, benchAdd, benchOf, cardSvg, cardText, caseTimes, fingerprint, forwardLine, homeHeld, ideaFile, lastingNext, lastingOf, otherCoins, slugOf, verdictLine, verdictOf, versionsOf } from './workshop'
 import type { BenchRow, Run } from './workshop'
 import { JUDGING_HASH } from './judging'
-import { ALERT_INK, ALERT_LAYER, FEED_DUE_MS, FEED_MS, REST_MS, alertCoin, alertInterval, alertPins, backtestOf, feedQuery, feedUrlOf, groupAlerts, keepAlerts, lastId, listText as tvListText, parseFeed, scoreGroup, scoreRow, scoreText, toastText, ungradedLine } from './live'
+import { ALERT_INK, ALERT_LAYER, FEED_DUE_MS, FEED_MS, REST_MS, alertCoin, alertInterval, alertPins, backtestOf, feedQuery, feedUrlOf, groupAlerts, isAlertOn, isElsewhere, keepAlerts, lastId, listText as tvListText, parseFeed, scoreGroup, scoreRow, scoreText, toastText, ungradedLine } from './live'
 import type { Score, TvAlert } from './live'
 // 1.5.6 imports: D
 import { FILLS_DAYS, TRADE_INK, TRADE_LAYER, alertHabits, clampDays, daysOf, fillsRequest, habitsText, keepFills, moveAfter, olderFills, olderText, parseFills, roundTrips, shortWallet, tripList, tripPins, tripsIn, tripsText, walletOf, windowText } from './fills'
 import type { Fill, Trip } from './fills'
 import { POSITION_KEEP_MS, dexOf, isSamePosition, lookOf, movePct, openPositions, ordersRequest, parsePosition, positionKey, positionMove, positionRequest, positionWords, sameCoin as samePositionCoin } from './position'
 import type { Position } from './position'
-import { RULES_EXAMPLES, RULES_FILE, RULES_HEAD, RULES_TEMPLATE, allRulesOf, leaksNow, reviewText, reviewTrips, ruleLine, rulesOf, secondLookText } from './review'
+import { RULES_EXAMPLES, RULES_FILE, RULES_HEAD, RULES_TEMPLATE, aboutRules, allRulesOf, leaksNow, reviewText, reviewTrips, ruleLine, rulesOf, secondLookText } from './review'
 import type { Review } from './review'
 import { ema as emaLine, rsi as rsiLine } from './indicators'
 // 1.5.6 imports: N
@@ -154,7 +172,7 @@ import { clearTroubles } from './troubles'
 // (end of T's slot)
 
 // 1.5.7 imports: R1
-import { DoorError, candlesIn, clearDoors, clockBack, clockOffWords, coinLook, coinState, deepNote, dropNote, inTime, inboxNote, inboxOver, infoAnswer, infoSilent, isRefusing, isStoreStuck, isUnknownLink, kindOfError, noteClock, noteKeys, noteList, noteValue, pricesIn, readNote, saveNote } from './door'
+import { DoorError, candlesIn, clearDoors, clockBack, clockOffWords, coinLook, coinState, deepNote, dropNote, fetched, inTime, inboxNote, inboxOver, infoAnswer, infoSilent, isRefusing, isStoreStuck, isUnknownLink, kindOfError, noteClock, noteKeys, noteList, noteValue, pricesIn, readNote, saveNote, withWord } from './door'
 import { isDeadAlert } from './alerts'
 import type { DeadAlert } from './alerts'
 import { bellNote } from './bellstore'
@@ -191,12 +209,12 @@ import { toldId, toldRow } from './stopnotice'
 // (end of K's slot)
 
 // 1.5.7 imports: W
-import { captionRows } from './forecast'
+import { captionRows, fanRange } from './forecast'
 // (end of W's slot)
 
 // 1.5.7 imports: M (the chart moved by hand)
 import type { HandView } from '../types'
-import { AUTO_ACROSS, DRAG, HAND_NONE, PRACTICE_STILL, VIEW_WORDS, answerOf, feedOf, freshHand, handOn, hintAfter, moveOf, movesAt, offSide, pitchAt, probeOf, rowForms, zoomBy } from './hand'
+import { AUTO_ACROSS, DRAG, HAND_NONE, PRACTICE_STILL, VIEW_WORDS, answerOf, feedOf, freshHand, handOn, hintAfter, moveOf, movesAt, offSide, pitchAt, probeOf, rowForms, viewWord, zoomBy } from './hand'
 import type { Move } from './hand'
 import { MOST_BARS, barLimits, faultWait, pitchFor, placeFor, roomFor, takesSettle } from './dragview'
 import type { Msg, Settle } from './dragview'
@@ -399,6 +417,8 @@ function wrapRows(items: number[], width: number, gap: number): number {
   }
   return rows
 }
+/** The picture, what is said under it, and the row of buttons: in this order, or with the buttons on top. */
+const buttonsLast = <T,>(isOnTop: boolean, picture: T, under: T, buttons: T): T[] => (isOnTop ? [buttons, picture, under] : [picture, under, buttons])
 /** Desktop: a button's px from its label (and its key chip). */
 const buttonPx = (label: string, hotkey = false) => Math.round(label.length * 7.2 + 18 + (hotkey ? 24 : 0))
 /** Desktop: lines a wrapped text of `chars` takes at `width` px. */
@@ -662,7 +682,7 @@ function missWords(why: MissWhy | null, coin?: string): string {
 const ALERT_MISSES = 3
 
 /** Alerts said on this PC whose notification was not sent: the last few are kept, so chart_read tells the member's AI once. */
-const UNSENT_KEEP = 5
+const UNSENT_KEEP = 50
 
 /** Starts the 30 s alert check, one that stopped cancelled first (ensureTimers restarts it the same way); it never checks at once. */
 function startAlertTimer($: EngineInterface): void {
@@ -882,19 +902,22 @@ async function alertTick($: EngineInterface): Promise<void> {
   if (deskHealth.alertsOkAt === 0) deskHealth.alertsOkAt = await lastCheckKept($, all, tickAt)
   // A live alert would give a replay away; they wait until the chart is live again.
   if ((await read($, replay)) > 0) return
-  const waiting = await dropUnreadable($, all, tickAt)
+  let waiting = await dropUnreadable($, all, tickAt)
   if (waiting.length === 0) return
   const keys = new Set(waiting.map(alertKeyOf))
   for (const k of deskHealth.alertLooks.keys()) if (!keys.has(k)) deskHealth.alertLooks.delete(k)
-  /** Those a check can judge: one on a coin that is gone is looked at too, but it is no miss. */
-  const live = waiting.filter(a => !isDeadAlert(a))
-  // After Hyperliquid said "too many requests" the next checks are skipped (1, then 2, then 4); each is a miss.
-  if (deskHealth.skipTicks > 0) {
+  // After Hyperliquid said "too many requests" the next checks are skipped (1, then 2, then 4); each is a miss. Those at other brokers go on.
+  const isPaused = deskHealth.skipTicks > 0
+  if (isPaused) {
     deskHealth.skipTicks--
     const why = deskHealth.missWhy ?? { kind: 'busy' }
-    await alertsLooked($, live, new Map(live.map(a => [alertKeyOf(a), why])), tickAt, false)
-    return void (await alertMissed($, why))
+    const held = waiting.filter(a => !isDeadAlert(a) && !isBrokerCoin(a.coin))
+    waiting = waiting.filter(a => isBrokerCoin(a.coin))
+    await alertsLooked($, held, new Map(held.map(a => [alertKeyOf(a), why])), tickAt, false)
+    if (waiting.length === 0) return void (await alertMissed($, why))
   }
+  /** Those a check can judge: one on a coin that is gone is looked at too, but it is no miss. */
+  const live = waiting.filter(a => !isDeadAlert(a))
   // The check before this one still waits for its answers: a miss for the alerts it has not judged, counted here and not
   // again when it ends; this one reads anew.
   if (deskHealth.alertsBusyAt !== null) {
@@ -922,7 +945,7 @@ async function alertTick($: EngineInterface): Promise<void> {
     finds.gone.push(a)
   }
   const note: LookNotes = { hit, isHit: a => hits.has(alertKeyOf(a)), failed, judged, isDead }
-  const looks = [pricesLook($, waiting, finds, note), ...byCandles(waiting).map(list => candlesLook($, list, finds, note))]
+  const looks = [pricesLook($, waiting, finds, note, isPaused), ...byCandles(waiting).map(list => candlesLook($, list, finds, note))]
   const ended = Promise.all(looks)
   // What is found by then is told by then; the rest when it comes.
   const isAllIn = (await inTime($, ended, CHECK_WAIT_MS)) !== null
@@ -938,13 +961,14 @@ async function alertTick($: EngineInterface): Promise<void> {
     const isLate = deskHealth.alertsBusyAt !== tickAt
     for (const a of done) counted.add(alertKeyOf(a))
     await alertsLooked($, done, hits, tickAt, isLate)
-    const hits429 = deskHealth.hits429
+    const { hits429, skipTicks } = deskHealth
     if (isGood || (done.length === 0 && !isChecked && isEnd)) {
       isChecked = true
       await alertChecked($, tickAt)
     } else if (!isChecked && !isLate) await alertMissed($, hits.get(alertKeyOf(done[0] as PriceAlert)) ?? { kind: 'down' })
     // The pause it asked for holds for all of them, also when some were read.
-    if (isEnd && isTooManyNow && !isLate) {
+    if (isPaused) Object.assign(deskHealth, { hits429, skipTicks })
+    else if (isEnd && isTooManyNow && !isLate) {
       deskHealth.hits429 = hits429
       alertsBackOff()
     }
@@ -1000,16 +1024,36 @@ function byCandles(waiting: readonly PriceAlert[]): PriceAlert[][] {
   return [...lists.values()]
 }
 
-/** The price alerts of one check, on the prices now, and the look back over a gap in the checks. */
-async function pricesLook($: EngineInterface, waiting: readonly PriceAlert[], finds: AlertFinds, note: LookNotes): Promise<void> {
+/**
+ * The price alerts of one check. Another broker's coin needs no word from Hyperliquid: when that fails, keeps nobody
+ * knows how long or is left in peace (`isPaused`), those alerts are judged on their broker's prices alone.
+ */
+async function pricesLook($: EngineInterface, waiting: readonly PriceAlert[], finds: AlertFinds, note: LookNotes, isPaused: boolean): Promise<void> {
+  const isTheirs = (a: PriceAlert): boolean => isBrokerCoin(a.coin)
+  const [theirs, rest] = [waiting.filter(a => !a.when && isTheirs(a)), waiting.filter(a => !isTheirs(a))]
+  let err: unknown = null
+  const home = isPaused ? inTime($, readPrices($, theirs.map(a => a.coin)), XYZ_WAIT_MS).then(() => null) : waiting.some(a => !a.when) ? marketNow($, 'set').catch((no: unknown) => ((err = no), null)) : Promise.resolve(null)
+  const alone = async (): Promise<Market | null> => {
+    const at = await $.clock.now()
+    return withBrokers({ at, coins: {} }, at)
+  }
+  // A read of Hyperliquid that hangs is waited for by its own alerts alone.
+  const isSlow = theirs.length > 0 && (await inTime($, home, XYZ_WAIT_MS + 1_000)) === null
+  // In a pause nothing was asked of Hyperliquid: neither the stamp of the last check nor a gap's end may move.
+  const isAlone = !isPaused && !rest.some(a => !a.when)
+  if (isSlow) await pricesJudged($, theirs, await alone(), finds, note, isAlone)
+  const m = await home
+  if (m) return pricesJudged($, isSlow ? rest : waiting, m, finds, note, !isSlow)
+  if (theirs.length > 0 && !isSlow) await pricesJudged($, theirs, await alone(), finds, note, isAlone)
+  // "Too many requests" is heard also when only another broker's alerts wait.
+  if (err !== null) note.failed(rest.filter(a => !a.when), err)
+  if (theirs.length > 0 && isAlone) return
+  await pricesJudged($, rest, null, finds, note, !isPaused)
+}
+
+/** Price alerts judged on the prices at hand (null: none could be read), and the look back over a gap in the checks. `isWhole`: all that wait are among them, so the stamp of the last check may move. */
+async function pricesJudged($: EngineInterface, waiting: readonly PriceAlert[], m: Market | null, finds: AlertFinds, note: LookNotes, isWhole: boolean): Promise<void> {
   const list = waiting.filter(a => !a.when)
-  const m =
-    list.length > 0
-      ? await marketNow($, 'set').catch((err: unknown) => {
-          note.failed(list, err)
-          return null
-        })
-      : null
   const at = await $.clock.now()
   if (m) finds.said.push(...hitAlerts(list, m).hit.map(({ alert, price }): AlertNews => ({ alert, text: hitText(alert, price), at, price })))
   // No price for its coin, though prices came: a market alert when the crypto prices came without the markets half (that
@@ -1028,6 +1072,7 @@ async function pricesLook($: EngineInterface, waiting: readonly PriceAlert[], fi
   await tellAlerts($, finds)
   if ((await read($, replay)) > 0) return
   for (const coin of gap.done) deskHealth.gapTo.set(coin, at)
+  if (!isWhole || !(gap.isRead || gap.isCryptoRead) || !(await awayKept($, list))) return
   if (gap.isRead) {
     deskHealth.gapTo.clear()
     deskHealth.gapFails = 0
@@ -1035,6 +1080,19 @@ async function pricesLook($: EngineInterface, waiting: readonly PriceAlert[], fi
   }
   // A market alert holds the stamp: the crypto alerts, checked live all the same, move their own on.
   else if (gap.isCryptoRead) await saveNote($, 'alertsSeenAtCrypto', at)
+}
+
+/**
+ * Where a silent broker's coin was last seen, kept in a note of its own before the stamp of the last check moves on without
+ * it: what that coin reached is told also after Claude Code was closed, and the other coins are looked back at from their
+ * own last check. False when it could not be saved: the stamp then holds.
+ */
+async function awayKept($: EngineInterface, list: readonly PriceAlert[]): Promise<boolean> {
+  const away = JSON.stringify(Object.fromEntries([...deskHealth.awayFrom].filter(([coin]) => isBrokerCoin(coin) && list.some(a => a.coin === coin))))
+  if (away === deskHealth.awaySaved) return true
+  if (!(await saveNote($, 'alertsAway', JSON.parse(away)))) return false
+  deskHealth.awaySaved = away
+  return true
 }
 
 /** The condition alerts of one coin and interval, judged on closed candles (kept a minute); one asked "forming" on the candle still forming. */
@@ -1159,14 +1217,14 @@ async function tellFound($: EngineInterface, said: readonly AlertNews[], gone: r
   if (told.length > 0) {
     const kept = await readNote($, 'alertsSaid')
     const isLeft = unsaved.has('alerts')
-    if (kept) await saveNote($, 'alertsSaid', [...saidFrom(kept.value), ...told.map(x => ({ text: x.text, t: now, ...(isLeft ? { of: alertKeyOf(x.alert) } : {}) }))].slice(-SAID_KEEP))
+    if (kept) await saveNote($, 'alertsSaid', [...saidFrom(kept.value), ...told.map(x => ({ text: x.text, t: now, ...(isLeft ? { of: alertKeyOf(x.alert) } : {}), ...(x.isMissed ? { isMissed: true as const } : {}) }))].slice(-SAID_KEEP))
   }
   return { told, dead, now, deadTexts }
 }
 
 /** The rest of the telling: the notifications and the bell, side by side. */
 async function tellOn($: EngineInterface, { told, dead, now, deadTexts }: AlertsTold & { deadTexts: string[] }): Promise<void> {
-  const [sent] = await Promise.all([notifyAll($, [...told.map(x => x.text), ...deadTexts], 'Lab desk alert'), tellBell($, { told, dead, now })])
+  const [sent] = await Promise.all([notifyAll($, [...told.map(x => x.text), ...deadTexts], 'Lab desk alert'), tellBell($, { told, dead, now }), told.some(x => x.isMissed) ? returnAgain($).catch(() => undefined) : undefined])
   // Said on this PC only (no notification went out): kept so the next chart_read tells the member's AI once.
   const unsent = told.filter((_, i) => sent[i] === false).map(x => ({ text: alertText(x.alert), t: now }))
   if (unsent.length === 0) return
@@ -1213,7 +1271,14 @@ async function missedAlerts($: EngineInterface, waiting: readonly PriceAlert[], 
   if (!m) return { isRead: false, isCryptoRead: false, done: [] }
   const seenNote = await readNote($, 'alertsSeenAt')
   const cryptoNote = seenNote && (await readNote($, 'alertsSeenAtCrypto'))
-  if (!seenNote || !cryptoNote) return { isRead: false, isCryptoRead: false, done: [] }
+  const awayNote = cryptoNote && (deskHealth.awaySaved === null ? await readNote($, 'alertsAway') : { value: undefined })
+  if (!seenNote || !cryptoNote || !awayNote) return { isRead: false, isCryptoRead: false, done: [] }
+  if (deskHealth.awaySaved === null) {
+    const kept = Object.entries(typeof awayNote.value === 'object' && awayNote.value !== null ? awayNote.value : {}).filter((x): x is [string, number] => typeof x[1] === 'number' && x[1] <= now)
+    for (const [coin, t] of kept) deskHealth.awayFrom.set(coin, Math.min(t, deskHealth.awayFrom.get(coin) ?? t))
+    // As it was read: a damaged entry is written over by the next check.
+    deskHealth.awaySaved = JSON.stringify(awayNote.value ?? {})
+  }
   const [seenAt, cryptoAt] = [seenNote.value, cryptoNote.value]
   // No stamp yet (alerts kept from 1.4.6): each alert is read from when it was set.
   const start = typeof seenAt === 'number' ? seenAt : Math.min(now, ...open.map(a => (typeof a.at === 'number' ? a.at : now)))
@@ -1268,19 +1333,33 @@ async function missedAlerts($: EngineInterface, waiting: readonly PriceAlert[], 
       missed(coin)
       continue
     }
-    const interval = now - from <= MISSED_MINUTE_MS ? '1m' : now - from < MISSED_FINE_MS ? '5m' : '1h'
+    const usual = now - from <= MISSED_MINUTE_MS ? '1m' : now - from < MISSED_FINE_MS ? '5m' : '1h'
+    // Kraken gives its newest 720 of each length: the shortest that reaches back over the whole gap, so no piece goes unread.
+    const isKraken = coin.startsWith('kraken:')
+    const interval = isKraken ? (['1m', '5m', '15m', '1h', '4h'].find(iv => (INTERVALS[iv] ?? 0) >= (INTERVALS[usual] ?? 0) && now - from < KRAKEN_REACH * (INTERVALS[iv] ?? 0)) ?? '1d') : usual
     const len = INTERVALS[interval] ?? 300_000
     const count = Math.min(MAX_CANDLES, Math.ceil((now - from) / len) + 2)
     // Read anew: candles kept from the check before end where this gap starts.
     const candles = await candlesOf(whenRead($, coin, interval, count, now, now, 'set'))
     // Over a day the gap starts inside a longer candle: up to its end, the finest ones Hyperliquid still has (its last 5,000 of each).
-    const edge = Math.ceil(from / len) * len
-    const fine = ['1m', '5m', '15m'].find(iv => (INTERVALS[iv] ?? len) < len && now - from < HISTORY_CANDLES * (INTERVALS[iv] ?? 0))
-    const fineLen = INTERVALS[fine ?? interval] ?? len
-    const head =
-      !candles || !fine || edge === from
-        ? []
-        : await candlesOf(post($, candleBody(coin, fine, edge, Math.ceil((edge - from) / fineLen) + 1), 'set').then(rows => candlesIn($, rows, coin, now)))
+    const fineAt = (t: number) => ['1m', '5m', '15m', '1h'].find(iv => (INTERVALS[iv] ?? len) < len && now - t < HISTORY_CANDLES * (INTERVALS[iv] ?? 0))
+    const own = open.filter(x => x.coin === coin)
+    // One set since then has such a candle of its own: the one it was set in.
+    const startOf = (a: PriceAlert): number => (typeof a.at === 'number' && a.at > from && a.at <= now ? a.at : from)
+    const edgeOf = (t: number): number => Math.ceil(t / len) * len
+    const heads = new Map<number, { rows: Candle[]; len: number }>()
+    let head: Candle[] | null = []
+    if (candles)
+      for (const t of [from, ...own.map(startOf)].sort((x, y) => x - y)) {
+        const [edge, fine] = [edgeOf(t), fineAt(t)]
+        if (head === null || !fine || edge === t || heads.has(edge)) continue
+        const fineLen = INTERVALS[fine] ?? len
+        const ask = () => candlesOf(post($, candleBody(coin, fine, edge, Math.ceil((edge - t) / fineLen) + 1), 'set').then(rows => candlesIn($, rows, coin, now)))
+        head = await ask()
+        // Kraken's newest at once, the older ones (another broker's) on their way: asked again, it waits for them.
+        if (isKraken && head?.[0] && head[0].t >= t + fineLen) head = await ask()
+        if (head) heads.set(edge, { rows: head, len: fineLen })
+      }
     if (!candles || !head) {
       // A coin that is gone has no gap left to read: it never holds the stamp of the others.
       if (coinState(coin) === 'gone') done.push(coin)
@@ -1289,12 +1368,14 @@ async function missedAlerts($: EngineInterface, waiting: readonly PriceAlert[], 
     }
     done.push(coin)
     if (m.coins[coin]) deskHealth.awayFrom.delete(coin)
-    for (const a of open.filter(x => x.coin === coin)) {
-      // The minute open at the last check counts whole: the alert was waiting then (one set within it is left out).
-      const since = (l: number) => (l === 60_000 ? Math.floor(from / l) * l : from)
-      const first = reachedSince(a, head, since(fineLen))
+    for (const a of own) {
+      const near = heads.get(edgeOf(startOf(a)))
+      // The minute open at the last check counts whole: the alert was waiting then (one set within it is left out). So does
+      // a longer candle nobody has finer ones for.
+      const since = (l: number) => (l === 60_000 || !near?.rows.length || (l === 3_600_000 && l === near.len) ? Math.floor(from / l) * l : from)
+      const first = near ? reachedSince(a, near.rows, since(near.len)) : null
       const hit = first ?? reachedSince(a, candles, since(len))
-      if (hit) said.push({ alert: a, at: hit.t, price: hit.price, isMissed: true, text: missedText(a, hit, m.coins[coin]?.price ?? candles[candles.length - 1]?.c ?? hit.price, first ? fineLen : len) })
+      if (hit) said.push({ alert: a, at: hit.t, price: hit.price, isMissed: true, text: missedText(a, hit, m.coins[coin]?.price ?? candles[candles.length - 1]?.c ?? hit.price, first && near ? near.len : len) })
     }
   }
   // Once more at the very next check, then 1, 2, 4 checks apart.
@@ -1375,7 +1456,7 @@ async function addWhenAlert($: EngineInterface, text: string, m: Market | null, 
   const now = scanCandles(scan, candles)
   const judged = candles.at(-1)
   if (now?.match)
-    return `${a.coin}: ${a.when} on ${iv} is already true ${a.forming ? 'on the forming candle' : `at the ${closeWords(judged ? closedAt(judged.t, iv) : at, iv)} close`} (${hitNumbers(now)}). The alert is not set. /${SCAN_COMMAND} ${a.when} on ${iv} checks it on every coin.`
+    return `${nameOf(a.coin)}: ${plainRule(a.when ?? '')} on ${iv} is already true ${a.forming ? 'on the forming candle' : `at the ${closeWords(judged ? closedAt(judged.t, iv) : at, iv)} close`} (${hitNumbers(now)}). The alert is not set. /${SCAN_COMMAND} ${plainRule(a.when ?? '')} on ${iv} checks it on every coin.`
   await setAlerts($, all => [...all, a])
   const where = now ? (a.forming ? ` Now ${hitNumbers(now)}.` : ` At the last ${iv} close: ${hitNumbers(now)}.`) : ''
   if (a.forming) return `Alert set: ${alertText(a)}.${where} Checked about once a minute while Claude Code is open; the forming candle can change before its close. The desk tells you once.`
@@ -1397,7 +1478,8 @@ async function alertsAsked($: EngineInterface, got: PriceAlert[] | { error: stri
   const waiting = ((await read($, alerts)) ?? []).length
   if (waiting + got.length > MAX_ALERTS) return alertRoom(waiting, got.length)
   await setAlerts($, all => [...all, ...got])
-  return `${setText(got)} ${alertTold(got.length, (await read($, replay)) > 0)}`
+  const isPractice = await replayIsOn($)
+  return `${setText(got, isPractice ? null : await read($, market))} ${alertTold(got.length, isPractice)}`
 }
 
 /** When a price alert just set is told; in bar replay the chart waits, and so do the alerts. */
@@ -1485,6 +1567,7 @@ async function setMarks($: EngineInterface, fn: (all: Mark[]) => Mark[], isBeat 
   const { all, isRead } = await allMarks($)
   const next = fn(all)
   await update($, marks, () => next)
+  numbersMoved(all, next)
   // One that came with this very change and went with it counts as had, too.
   for (const m of all) marksHad.add(rowId(m))
   await saveShared($, 'marks', next, isRead)
@@ -1668,7 +1751,7 @@ export const CHART_TOOL = {
       coin: { type: 'string', description: 'A coin, e.g. BTC (Hyperliquid), or with another broker: "BTC Kraken", "ETH/EUR Coinbase", Binance, Bybit ("kraken" alone: the chart coin there); every coin field takes these. Markets by plain name too, e.g. Gold, S&P 500, NVDA, EUR/USD; SPX is a crypto coin, not the index: the S&P 500 is "S&P 500"' },
       interval: { type: 'string', enum: ['1m', '5m', '15m', '1h', '4h', '1d', '1w'] },
       add: { type: 'array', items: { type: 'string' }, description: 'Indicators or sets to paint, e.g. ["ema 50", "rsi"], or your own formula in Pine: ["plot ta.ema(close, 20) - ta.ema(close, 50)"] (series close/open/high/low/volume/hl2/hlc3/ohlc4, + - * /, ta.ema/sma/rma/wma/hma/rsi/atr/stdev/highest/lowest/change, math.abs/max/min)' },
-      remove: { type: 'array', items: { type: 'string' }, description: 'Indicators to take off, e.g. ["ema 50"] or ["ema"]' },
+      remove: { type: 'array', items: { type: 'string' }, description: 'Indicators to take off, e.g. ["ema 50"] or ["ema"], or a drawing: ["mark 58000"]' },
       clear: { type: 'boolean', description: 'Take every indicator off first' },
       marks: {
         type: 'array',
@@ -1676,7 +1759,7 @@ export const CHART_TOOL = {
           'Draw on the chart for this coin: a level {price, label}, a zone {price, to, label}, a note on a candle {time (ISO UTC), label}, ' +
           'a trend line {kind: "trend", time, price, time2, to} or {kind: "trend", swing: "lows"} (through the last two swing lows; "highs" for tops), ' +
           'a Fibonacci retracement {kind: "fib", price (start, level 1), to (end, level 0)} or {kind: "fib"} alone for the recent swing, ' +
-          'or a plan {kind: "plan", price (entry), stop, take, time? (start, else now)}: TradingView\'s position tool, long or short by where the stop sits; the reply says which was reached first. A drawing only. ' +
+          'or a plan {kind: "plan", price (entry), stop, take, time? (start, else now)}: TradingView\'s position tool, long or short by where the stop sits; the reply says which was reached first. Just a drawing. ' +
           'Use for support and resistance, ranges, demand or supply zones, trends, pullback levels, plans, and to point at a candle when explaining it.',
         items: {
           type: 'object',
@@ -1699,7 +1782,7 @@ export const CHART_TOOL = {
       layout: { type: 'string', description: 'Load a saved indicator layout by name first (replaces the indicators); "list" lists the saved ones' },
       forget_layout: { type: 'string', description: 'Delete a saved layout by name' },
       save_layout: { type: 'string', description: 'After the changes, save the indicators on the chart as a layout under this name' },
-      compare: { type: 'string', description: 'Another coin over the chart as a % line (TradingView Compare), e.g. "ETH"; "off" removes it' },
+      compare: { type: 'string', description: 'Another coin over the chart as a % line, e.g. "ETH"; "off" removes it' },
       replay: {
         type: 'string',
         description:
@@ -1738,11 +1821,11 @@ export const CHART_TOOL = {
       view: { type: 'string', description: 'Move the chart: now (live), earlier, later, an ISO UTC time to end at, zoom in, zoom out, auto, "120 candles", "prices 58000 to 61000", fit (prices)' },
       trade: { type: 'string', description: 'The Trades picker: a trade number ("11"), newest, prev, next, older or newer (its page), all (the test\'s timeframe), test or swarm (that list), none' },
       guess: { type: 'string', enum: ['higher', 'lower'], description: 'Practice: the person\'s own guess for the next candle, never yours' },
-      undo: { type: 'boolean', description: 'Bring back what the last clear took off, this session' },
+      undo: { type: 'boolean', description: 'Bring back what the last clears took off, this session' },
       readout: { type: 'integer', minimum: 0, description: 'The terminal readout (h and l): candles back from the newest in view' },
       show_range: { type: 'boolean', description: 'Ask DaviddTech+ for the forecast range now (1 of their requests; only when they ask)' },
-      refresh: { type: 'boolean', description: 'Try again: read the candles again' },
-      watchlist: { type: 'string', description: 'The watchlist above the prompt (/lab-watch): coins ("BTC ETH SOL", up to 6), on or off' },
+      refresh: { type: 'boolean', description: 'Read the candles again' },
+      watchlist: { type: 'string', description: 'The watchlist above the prompt (/lab-watch): coins ("BTC ETH SOL", up to 6), "add DOGE", "remove SOL", list, undo, on or off' },
       fees: { type: 'string', description: 'Their own fee a side for every test (/lab-fee): "0.035", "BTC 0.02", "kraken 0.26", show or reset' },
       rules: { type: 'string', description: 'Their own rules (/lab-rules): list, or "add <rule>"' },
       settings: {
@@ -1750,7 +1833,7 @@ export const CHART_TOOL = {
         description: 'The desk settings: forecast (the forecast range when a chart opens), horizon (days ahead), palette (/config); context (/lab-chart context)',
         properties: { forecast: { type: 'string', enum: ['on', 'off'] }, horizon: { type: 'string', enum: ['5', '20'] }, palette: { type: 'string', enum: ['classic', 'colorblind'] }, context: { type: 'string', enum: ['on', 'off'] } },
       },
-      close: { type: 'boolean', description: 'Close the chart pane (/lab-chart close)' },
+      close: { type: 'boolean', description: 'Close the chart pane' },
       reset: { type: 'string', enum: ['ask', 'everything'], description: 'Start the desk over: ask lists what goes; everything only after they say yes to it' },
       alerts: {
         type: 'array',
@@ -1870,7 +1953,7 @@ export const SWARM_TOOL = {
     'The Swarm: runs 2 to 200 trading rules at once on one coin or market on the person\'s PC (seconds; a deep run of 200 rules up to about half a minute) and says which, if any, beat luck, judged all together so a big search is not fooled by its own best result. ' +
     'Use it when the person asks to "find something", "search for a rule", "try lots of ideas" on a coin. YOU write the rules: varied, plain, in /lab-test words, one per item, e.g. "rsi < 30 exit rsi > 50", "ema 20 crosses above ema 50 hold 24", "close > ema 200 and rsi < 40 hold 12", "rsi > 70 hold 6 short", "funding < 0 hold 24", "oi change 24 > 10 hold 12 short", "dvol > 70 hold 24". ' +
     'Mix families (trend, pullback, momentum, funding, open interest, fear gauges), sides and holds; near-copies are fine, the check allows for them. ' +
-    'It searches on the seen part (first 70%), runs a walk-forward inside it, and opens the sealed unseen part only for rules that beat luck. Every rule counts as a try on that coin. In bar replay it reads only up to the replay point. ' +
+    'It searches on the seen part (first 70%), runs a walk-forward inside it, and opens the unseen part for rules that beat luck. Every rule counts as a try on that coin. In bar replay it reads only up to the replay point. ' +
     '"None beat luck" is the usual and honest answer: say so plainly, never stretch a near miss. Report the luck line and the unseen part word for word, never promise future results. Read-only: it never places orders.',
   inputSchema: {
     type: 'object',
@@ -1894,10 +1977,12 @@ export const SWARM_TOOL = {
 async function learnText($: EngineInterface, name: string): Promise<string> {
   const kinds = Object.keys(KINDS) as Kind[]
   if (name.trim() === '') return `Ask about one: /${IND_COMMAND} what rsi. Any of: ${kinds.map(k => KINDS[k].name).join(', ')}.`
+  const word = wordText(name)
+  if (word !== null) return `${word}\nNext: /${IND_COMMAND} what rsi`
   const parsed = parseSpec(name)
   // "what trend": a set, said as one.
   const set = name.trim().toLowerCase()
-  if ('error' in parsed && Object.prototype.hasOwnProperty.call(PRESETS, set)) return `${set} is a set: ${(PRESETS[set] ?? []).join(', ')}. /${IND_COMMAND} what ema explains one.\nNext: /${IND_COMMAND} ${set} paints it.`
+  if ('error' in parsed && Object.prototype.hasOwnProperty.call(PRESETS, set)) return `${set} is a set: ${(PRESETS[set] ?? []).join(', ')}. /${IND_COMMAND} what ema explains one.\nNext: /${IND_COMMAND} ${set}`
   const spec: Spec | null = 'error' in parsed ? (/^\s*plot\b/i.test(name) ? { kind: 'plot', params: [] } : null) : parsed
   if (!spec) return 'error' in parsed ? parsed.error : ''
   const info = KINDS[spec.kind]
@@ -1932,7 +2017,7 @@ async function learnText($: EngineInterface, name: string): Promise<string> {
     lines.push(`${view.coin} ${view.interval}${old || ' now'}: ${now}${unsettled(spec, view.interval)}${isPainted ? ' (on the chart)' : ''}.`)
   }
   const id = spec.kind === 'plot' && !spec.expr ? example('plot') : specId(spec)
-  lines.push(isPainted ? `Next: ask Claude "explain ${specLabel(spec)} on this chart"` : `Next: /${IND_COMMAND} ${id} paints it.`)
+  lines.push(isPainted ? `Next: ask Claude "explain ${specLabel(spec)} on this chart"` : `Next: /${IND_COMMAND} ${id}`)
   return lines.join('\n')
 }
 
@@ -1948,34 +2033,43 @@ const SCAN_FRESH_MS = 60_000
 /** One condition over the chart coin and the watchlist (up to SCAN_MAX), one request at a time. */
 async function runScan($: EngineInterface, typed: string): Promise<string> {
   // "rsi < 30 on kraken": the same coins there; "btc kraken rsi < 30": that one alone.
-  const named = /(?:\b(?:on|at|from)\s+)?\b((?:kraken|coinbase|binance|bybit):[A-Za-z0-9./]+)/i.exec(typed)
+  const named = /(?:\b(?:on|at|from)\s+)?\b((?:kraken|coinbase|binance|bybit|hyperliquid):[A-Za-z0-9./]+)/i.exec(typed)
   const there = named ? brokerParts(named[1]) : null
-  const raw = named && there ? typed.replace(named[0], ' ').replace(/\s+/g, ' ').trim() : typed
   const isOne = named !== null && typed.trim().startsWith(named[0])
-  const scan = parseScan(raw)
+  // "rsi < 30 on hyperliquid": the list's coins there; "eth hyperliquid rsi < 30" is a coin, read below.
+  const isHome = named !== null && !there && !isOne
+  const raw = named && (there || isHome) ? typed.replace(named[0], ' ').replace(/\s+/g, ' ').trim() : typed
+  let scan = parseScan(raw)
+  // "btc rsi < 30": that coin alone.
+  const [head = '', ...tail] = marketWords(raw)
+  const one = 'error' in scan && tail.length > 1 && !isRuleStart(head) ? findMarket(await marketNow($).catch(() => null), head) : null
+  if (one) scan = parseScan(tail.join(' '))
   if ('error' in scan) return scan.error
   const never = neverIn(scan, raw)
   if (never) return `Scan: ${never.why}.\nNext: /${SCAN_COMMAND} ${never.works}${scan.interval ? ` on ${scan.interval}` : ''}`
   // The scan reads live candles: in bar replay it would give the replay away.
-  if ((await read($, replay)) > 0) return `The scan waits while Practice (Replay) is on (it reads live candles). Back to live or /${CHART_COMMAND} practice off, then scan again.`
+  if ((await read($, replay)) > 0) return `The scan waits while Practice (Replay) is on (it reads live candles). Back to live, then scan again.\nNext: /${CHART_COMMAND} practice off`
   const view = await read($, chart)
   const interval = scan.interval ?? view?.interval ?? '1h'
-  const mine = [...(view ? [view.coin] : []), ...((await read($, watch)) ?? DEFAULT_WATCH)]
+  const mine = one ? [one] : [...(view ? [view.coin] : []), ...(await watchMine($))].map(c => (isHome ? homeCoin(c) : c))
   const asked = there && !isOne ? [...new Set(mine.filter(c => !isMarket(c)).map(homeCoin))] : []
   const at = there ? await Promise.all(asked.map(c => brokerCoin($, there.id, c))) : []
+  const isShut = (id: BrokerId) => isRefusing(`${id}.data`)
   const missing = (isGone: boolean) => asked.filter((_, i) => { const x = at[i]; return x !== undefined && 'error' in x && x.isGone === isGone }).map(nameOf).join(', ')
   const [gone, quiet] = [missing(true), missing(false)]
-  const left = there ? `${gone ? `\nNot on ${BROKERS[there.id].name}: ${gone}.` : ''}${quiet ? `\nNot read, ${BROKERS[there.id].name} did not answer: ${quiet}. Try again in a minute.` : ''}` : ''
+  const left = there ? `${gone ? `\nNot on ${BROKERS[there.id].name}: ${gone}.` : ''}${quiet ? (isShut(there.id) ? `\n${shutSaid(BROKERS[there.id].name, `not read: ${quiet}`)}.` : `\nNot read, ${BROKERS[there.id].name} did not answer: ${quiet}. Try again in a minute.`) : ''}` : ''
   const coins = [...new Set(there ? (isOne ? [brokerKey(there)] : at.flatMap(x => ('coin' in x ? [x.coin] : []))) : mine)].slice(0, SCAN_MAX)
+  const open = there?.id === 'kraken' ? 'coinbase' : 'kraken'
+  if (there && coins.length === 0 && quiet && isShut(there.id)) return `${shutSaid(BROKERS[there.id].name, 'nothing was scanned')}.\nNext: /${SCAN_COMMAND} ${isOne ? `${there.base} ${open} ${raw}` : `${raw} on ${open}`}`
   if (there && coins.length === 0) return `${quiet ? `${BROKERS[there.id].name} is not answering just now, so nothing was scanned. Try again in a minute.` : `${BROKERS[there.id].name} has none of your coins.`}\nNext: /${SCAN_COMMAND} ${raw}`
   const now = await $.clock.now()
   const count = Math.min(MAX_CANDLES, 50 + scanSettles(scan))
   const rows: { coin: string; hit: ScanHit | 'error' }[] = []
   for (const coin of coins) {
     const candles = await cachedCandles($, coin, interval, count, now)
-    rows.push({ coin, hit: !candles || candles.length < 2 ? 'error' : scanCandles(scan, candles) })
+    rows.push({ coin, hit: !candles ? 'error' : candles.length < 2 ? null : scanCandles(scan, candles) })
   }
-  const said = scanText(scan, interval, rows, view && view.interval === interval ? view.coin : null)
+  const said = scanText(scan, interval, rows, view && view.interval === interval ? view.coin : null, (there ? typed.replace(named?.[1] ?? '', isOne ? nameOf(brokerKey(there)) : there.id) : typed).trim(), coins.filter(c => { const b = brokerParts(c); return b ? isShut(b.id) : isRefusing('hyperliquid.candles') }))
   const next = said.lastIndexOf('\nNext:')
   const under = left + (!isOne && watchUnread() !== '' ? `\n${watchUnread()}` : '')
   return under === '' ? said : next < 0 ? said + under : said.slice(0, next) + under + said.slice(next)
@@ -2012,7 +2106,7 @@ async function historyCandles($: EngineInterface, coin: string, interval: string
   if (!all) {
     const read = await post($, candleBody(coin, interval, now, HISTORY_CANDLES))
       .then(rows => candlesIn($, rows, coin, now))
-      .catch(() => null)
+      .catch((err: unknown) => void historyMiss.set(key, kindOfError(err)))
     if (!read) return null
     // Only candles closed when read: one still forming, kept here, would later pass as closed with its half-made values.
     all = read.filter(c => c.t + step <= now)
@@ -2043,7 +2137,7 @@ async function fundingRows($: EngineInterface, coin: string, from: number, quiet
   let start = rows.length > 0 ? (rows.at(-1) as Funding).t + 1 : from
   // A long first read (about half a second a page) says so, so a quiet half minute does not look stuck.
   const pages = Math.ceil((now - start) / (500 * 3_600_000))
-  if (pages > 8 && !quiet) $.ui.toast(`Reading ${nameOf(coin)}'s funding since ${utcText(start).slice(0, 10)}, about ${Math.max(5, Math.round(pages / 2 / 5) * 5)} s the first time, then kept ${(await deepFolder($)) ? 'on this PC and topped up after' : 'for this session'}.`)
+  if (pages > 8 && !quiet) $.ui.toast(`Reading ${nameOf(coin)}'s funding since ${utcText(start).slice(0, 10)}, about ${Math.max(5, Math.round(pages / 2 / 5) * 5)} s once, then kept ${(await deepFolder($)) ? 'on this PC and topped up after' : 'for this session'}.`)
   let isComplete = true
   const ask = (startTime: number) => post($, JSON.stringify({ type: 'fundingHistory', coin, startTime })).catch(() => null)
   let isRetried = false
@@ -2121,7 +2215,7 @@ const deepGet = ($: EngineInterface): Get => async (url: string) => {
   const at = await $.clock.now()
   let r: Awaited<ReturnType<EngineInterface['http']['fetch']>>
   try {
-    r = await $.http.fetch(url, { method: 'GET' })
+    r = await fetched($, 'Binance', url, { method: 'GET' })
   } catch (err) {
     await deepNote($, url, null, '', at)
     throw err
@@ -2134,7 +2228,7 @@ const deepGet = ($: EngineInterface): Get => async (url: string) => {
 const DEEP_START = Date.UTC(2019, 8, 1)
 
 /** Up to DEEP_MAX closed Binance candles for a coin, from the file and topped up; cut at bar replay's point. */
-async function deepCandles($: EngineInterface, coin: string, interval: string): Promise<Candle[] | { error: string; isRefused?: boolean }> {
+async function deepCandles($: EngineInterface, coin: string, interval: string): Promise<Candle[] | NoHistory> {
   // Binance has no markets (and "xyz:" would write a colon file name): never read deep for one.
   if (!hasYears(coin)) return { error: noYears(coin), isRefused: true }
   const symbol = binanceSymbol(coin)
@@ -2150,7 +2244,7 @@ async function deepCandles($: EngineInterface, coin: string, interval: string): 
   let isShort = false
   // A file the size guard already trimmed (near DEEP_BYTES) holds all it can: not asked.
   if (file && rows.length > 0 && file.text.length < DEEP_BYTES * 0.9 && (rows[0] as Candle).t > reach + step && !((deepFloor.get(name) ?? Infinity) <= reach)) {
-    const probe = await $.http.fetch(klinesUrl(symbol, interval, reach), { method: 'GET' }).then(r => parseKlines(r.text)).catch(() => ({ error: 'unreachable' }))
+    const probe = await fetched($, 'Binance', klinesUrl(symbol, interval, reach), { method: 'GET' }).then(r => parseKlines(r.text)).catch(() => ({ error: 'unreachable' }))
     const older = Array.isArray(probe) ? probe[0] : undefined
     if (older && older.t + step < (rows[0] as Candle).t) isShort = true
     // Nothing older (a coin listed later), or Binance busy: not asked again this session.
@@ -2165,11 +2259,11 @@ async function deepCandles($: EngineInterface, coin: string, interval: string): 
     // About half a second a candle page (read one after another) and 0.3 s a page of the funding read next (1000 settlements of 8 h).
     const fundPages = Math.ceil((now - from) / (8 * 3_600_000) / 1000)
     const secs = Math.max(5, Math.ceil((pages * 0.5 + fundPages * 0.3) / 5) * 5)
-    if (pages > 4) $.ui.toast(`Reading ${coin} ${interval} from ${utcText(from).slice(0, 10)} from Binance, up to about ${secs} s${last ? '' : ' the first time'}; ${(await deepFolder($)) ? 'kept on this PC and topped up after' : 'kept for this session'}.`)
+    if (pages > 4) $.ui.toast(`Reading ${nameOf(coin)} ${interval} from ${utcText(from).slice(0, 10)} from Binance, up to about ${secs} s${last ? '' : ', once'}; ${(await deepFolder($)) ? 'kept on this PC and topped up after' : 'kept for this session'}.`)
     // A refusal (451 = not served in this location, 403 = refused) stays on a retry, so it is said apart from a busy venue.
     let refused = 0
     const get: Get = async url => {
-      const r = await $.http.fetch(url, { method: 'GET' })
+      const r = await fetched($, 'Binance', url, { method: 'GET' })
       if (r.status === 451 || r.status === 403) refused = r.status
       return r.text
     }
@@ -2184,8 +2278,9 @@ async function deepCandles($: EngineInterface, coin: string, interval: string): 
       if (isShort && !('error' in got)) deepFloor.set(name, reach)
     }
     if ('error' in got) {
-      if (rows.length === 0 && refused) return { error: `${refused === 451 ? 'Binance does not serve this location' : 'Binance refused the request from here'}, so deep history can't be read; without "deep" the desk reads Hyperliquid's own.`, isRefused: true }
-      if (rows.length === 0) return { error: /symbol/i.test(got.error) ? `Binance has no ${symbol} perp, so there is no deep history for ${coin}; without "deep" the desk reads Hyperliquid's own.` : `Could not read ${coin} ${interval} from Binance just now (${got.error}); try again in a minute.` }
+      if (rows.length === 0 && refused) return { error: `${refused === 451 ? 'Binance does not serve this location' : 'Binance refused the request from here'}, so deep history can't be read; without "deep" the desk reads ${venueOf(coin)}'s own.`, isRefused: true }
+      if (rows.length === 0 && /symbol/i.test(got.error)) return { error: `Binance has no ${symbol} perp, so there is no deep history for ${nameOf(coin)}; without "deep" the desk reads ${venueOf(coin)}'s own.`, isNone: true }
+      if (rows.length === 0) return { error: `Could not read ${nameOf(coin)} ${interval} from Binance just now (${got.error}); try again in a minute.` }
       // History that stops short of now would be tested as if it were all of it.
       const lastT = (rows.at(-1) as Candle).t
       if (lastT + 2 * step < Math.min(now, await historyEnd($))) return { error: `Binance stopped answering partway (${got.error}), so ${coin} ${interval} is read only up to ${utcText(lastT).slice(0, 10)}; what came is kept. Try again in a minute to read the rest.` }
@@ -2265,22 +2360,11 @@ async function deepSeries($: EngineInterface, name: string, from: number, freshM
   return { rows, isShort, isLate }
 }
 
-/** A series whose source did not answer in full just now: which one, and what is missing, in words (busyWords). */
-type BusySeries = { key: 'oi' | 'dvol' | 'vix'; name: string; what: string }
-
 /** The busy series among those these rules read. */
 function busyIn(busy: readonly BusySeries[], specs: readonly TestSpec[]): BusySeries[] {
   const used = extrasOfSpecs(specs)
   return busy.filter(b => used[b.key])
 }
-
-/** "VIX could not be read just now", "open interest was read only up to 2026-10-16": what the same ask in a minute may bring. */
-function busyWords(busy: readonly BusySeries[]): string {
-  return [...new Set(busy.map(b => b.what))].map(what => `${busy.filter(b => b.what === what).map(b => b.name).join(', ')} ${what}`).join(', ')
-}
-
-/** The same as a sentence before a Next line: "Open interest was read only up to 14 Nov." */
-const busySaid = (busy: readonly BusySeries[]): string => `${busyWords(busy).replace(/^./, c => c.toUpperCase())}.`
 
 /** Open interest and the fear gauges on the candles, where the condition reads them; a line for any that failed or that ends before the candles do (`cut`: those lines alone; `busy`: those a new ask may bring). */
 async function attachExtras($: EngineInterface, coin: string, interval: string, candles: Candle[], used: { oi: boolean; dvol: boolean; vix: boolean }): Promise<{ candles: Candle[]; note: string; missed: string[]; cut: string[]; busy: BusySeries[] }> {
@@ -2296,7 +2380,7 @@ async function attachExtras($: EngineInterface, coin: string, interval: string, 
   let oiError = ''
   // Bybit gives 200 points a page, read in 6 slices side by side at about 0.3 s a page.
   const oiPages = Math.ceil(candles.length / 200 / 6)
-  if (used.oi && oiPages > 8 && !(await deepLoad($, `${symbol}_oi_${oiIv}.json`))) $.ui.toast(`Reading ${coin}'s open interest from Bybit, up to about ${Math.max(5, Math.ceil((oiPages * 0.3) / 5) * 5)} s the first time.`)
+  if (used.oi && oiPages > 8 && !(await deepLoad($, `${symbol}_oi_${oiIv}.json`))) $.ui.toast(`Reading ${nameOf(coin)}'s open interest from Bybit, up to about ${Math.max(5, Math.ceil((oiPages * 0.3) / 5) * 5)} s, once.`)
   const oi = used.oi ? await deepSeries($, `${symbol}_oi_${oiIv}.json`, from, 3_600_000, (a, b) => readOi(get, symbol, oiIv, a, b), e => (oiError = e)) : undefined
   // One that refuses requests from here is no busy one: waiting does not help, so nobody is told to ask again.
   const noFrom = (source: string, name: string) => `${source} refuses requests from here, so ${name} can't be read and no candle counts for a condition on it. Waiting does not help.`
@@ -2374,10 +2458,20 @@ function venueHere(coin: string, interval: string, deep: boolean, candles: reado
 const venueWord = (named: string): string => named.split(' ').at(-1) ?? named
 
 /** The older candles that are another broker's, said with every run on them: whose, up to when, and how closely the two agree. '' when all are the broker's own. */
-function seamNote(coin: string, interval: string, deep: boolean, candles: readonly Candle[], isOwn = false): string {
-  const seam = deep ? null : seamOf(coin, interval)
+function seamNote(coin: string, interval: string, deep: boolean, candles: readonly Candle[], isOwn = false, isFixed = false): string {
+  return [goneNote(coin, candles), olderNote(coin, interval, deep, candles, isOwn, isFixed)].filter(x => x !== '').join(' ')
+}
+/** A coin its exchange dropped: a run on it reads old candles, and says up to when. */
+function goneNote(coin: string, candles: readonly Candle[]): string {
+  const last = candles.at(-1)
+  return last && coinState(coin) === 'gone' ? `${venueOf(coin)} no longer trades ${nameOf(coin)}: the newest candle here is from ${dayText(last.t)}.` : ''
+}
+function olderNote(coin: string, interval: string, deep: boolean, candles: readonly Candle[], isOwn: boolean, isFixed: boolean): string {
+  // Years of Binance candles carry Binance's volume, many times Kraken's: "volume > 100" is another rule there.
+  if (deep) return isFixed && venueOf(coin) !== 'Binance' ? `The volume in this run is Binance's, not ${venueOf(coin)}'s, so a fixed number of it means something else here. Without "deep" the rule reads ${venueOf(coin)}'s own.` : ''
+  const seam = seamOf(coin, interval)
   const first = candles[0]
-  const missing = deep || seam ? null : olderMissing(coin, interval)
+  const missing = seam ? null : olderMissing(coin, interval)
   if (missing === 'busy') return `${venueOf(coin)} gives only its newest candles, and the older ones could not be read from another broker just now; ask again in a minute.`
   if (missing === 'none') return `${venueOf(coin)} gives only its newest candles, and no other broker's older ones agree closely enough to stand in front of them.`
   if (!seam || !first) return ''
@@ -2386,8 +2480,6 @@ function seamNote(coin: string, interval: string, deep: boolean, candles: readon
   const isSame = nameOf(coin).split(' ')[0] === seam.from.split(' ')[0]
   return `Candles before ${dayText(seam.at)} are ${isSame ? venueWord(seam.from) : seam.from}'s, as ${venueOf(coin)} gives only its newest ones: closes there are within ${Math.max(0.01, seam.off).toFixed(2)}% on 95 of 100 candles both have. Volume is not counted in them.`
 }
-/** "25 Nov 2026". */
-const dayText = (t: number): string => new Date(t).toUTCString().slice(5, 16).replace(/^0/, '')
 
 /** One interval for all the coins of a run, or each one's own; none for a run on the broker's own candles alone. */
 type RunOn = string | undefined | readonly (string | undefined)[]
@@ -2432,7 +2524,8 @@ const isThousands = (word: string): boolean => /^(?:k(?=[A-Z])|1000(?=[A-Za-z]))
  */
 async function atChartBroker($: EngineInterface, typed: string): Promise<string> {
   const here = brokerParts((await read($, chart))?.coin)
-  const word = bareWord(typed)
+  // "solana" is SOL, "btc-usd" is BTC/USD.
+  const word = coinNamed(typed) ?? bareWord(typed).replace(/-(?=(?:usd|eur|gbp|usdt|usdc)$)/i, '/')
   const isPair = /^[A-Za-z0-9]{2,15}\/(?:usd|eur|gbp|usdt|usdc)$/i.test(word)
   if (!here || !(isPair || /^[A-Za-z0-9]{2,15}$/.test(word)) || namesBroker(typed) || marketWord(word) || everydayWord(typed)) return typed
   // kPEPE is a thousand PEPE, and its price a thousand times PEPE's: where they are counted one by one it is another price.
@@ -2452,6 +2545,12 @@ async function atChartBroker($: EngineInterface, typed: string): Promise<string>
 async function notFoundYet($: EngineInterface, coin: string | null): Promise<string | null> {
   if (!isBrokerCoin(coin) || coin === null || isFound(coin) || coin === (await read($, chart))?.coin) return null
   return `${venueOf(coin)} is not answering just now, so the ${nameOf(coin)} alert was not set. Try again in a minute.`
+}
+
+/** A word taken as a coin of the chart's broker while that broker keeps silent, and no coin anywhere the desk can look ("etherum"). */
+async function isLost($: EngineInterface, typed: string, there: string): Promise<boolean> {
+  if (!isBrokerCoin(there) || isFound(there) || namesBroker(typed) || there === (await read($, chart))?.coin) return false
+  return findMarket(await marketNow($).catch(() => read($, market)), typed) === null && !COIN_WORDS.includes(coinNamed(typed) ?? bareWord(typed).toUpperCase())
 }
 
 /** The coin a slot's word names: at the chart's broker when it is on one and has it, else as Hyperliquid lists it. */
@@ -2482,7 +2581,7 @@ function alertName(text: string): { name: string; after: string } | null {
   const side: string[] = []
   for (const [i, w] of words.entries()) {
     const b = bareWord(w)
-    if (priceOf(b) !== null) return null
+    if (priceOf(b.replace(/%$/, '')) !== null) return null
     if (/^(?:above|below|over|under|[<>]=?)$/i.test(b)) {
       side.push(w)
       continue
@@ -2500,17 +2599,17 @@ function coinFirst(m: Market | null, text: string): string {
   if (name === '' || priceOf(price) === null || priceOf(name) !== null || everydayWord(name)) return text
   // With a note behind it ("90000 btc breakout") only a coin of the Coin picker, or one in capitals: "65000 near the top" is no NEAR.
   const word = bareWord(name)
-  if (note !== '' && !(COIN_CHOICES as readonly string[]).includes(word.toUpperCase()) && word !== word.toUpperCase()) return text
-  return isBrokerCoin(name) || resolveCoin(m, word) !== null || marketWord(name) ? `${name} ${side}${price}${note}` : text
+  if (note !== '' && coinNamed(name) === null && !(COIN_CHOICES as readonly string[]).includes(word.toUpperCase()) && word !== word.toUpperCase()) return text
+  return isBrokerCoin(name) || coinNamed(name) !== null || resolveCoin(m, word) !== null || marketWord(name) ? `${name} ${side}${price}${note}` : text
 }
 
 /** An alert's words with the coin named in them at the broker asked for, or why it can't be set there. */
-async function alertAt($: EngineInterface, id: BrokerId | 'home', name: string, after: string): Promise<{ text: string } | { error: string; next?: string }> {
-  const word = bareWord(name)
+async function alertAt($: EngineInterface, id: BrokerId | 'home', name: string, after: string): Promise<{ text: string } | Missed> {
+  const word = coinNamed(name) ?? bareWord(name)
   if (id === 'home') {
     const names = (await read($, market)) ?? (await marketNow($).catch(() => null))
     if (names !== null && Object.keys(names.coins).some(c => !isBrokerCoin(c)) && !marketWord(word) && findMarket(names, word) === null)
-      return { error: `No Hyperliquid perp named ${word}, so no alert was set.`, next: `/${ALERT_COMMAND} BTC above 65000` }
+      return { error: `No Hyperliquid perp named ${word}, so no alert was set.`, next: `/${ALERT_COMMAND} list` }
     return { text: `${marketWord(word) ? name : `hyperliquid:${word}`} ${after}` }
   }
   const noMarket = { error: `${BROKERS[id].name} has crypto coins, not ${nameOf(marketKeyOf(word))}, so no alert was set.`, next: `/${ALERT_COMMAND} ${name} ${after}` }
@@ -2519,7 +2618,7 @@ async function alertAt($: EngineInterface, id: BrokerId | 'home', name: string, 
     return { error: `${BROKERS[id].name} counts ${baseAt(id, word)} one by one, and ${word} is a thousand of them, so no alert was set. Say the price of one ${baseAt(id, word)}.` }
   const got = await brokerCoin($, id, word)
   if ('coin' in got) return { text: `${got.coin} ${after}` }
-  return got.isGone && marketWord(word) ? noMarket : { error: got.error, ...(got.next ? { next: got.next } : {}) }
+  return got.isGone && marketWord(word) ? noMarket : got
 }
 
 /**
@@ -2543,6 +2642,9 @@ async function secondCoin($: EngineInterface, id: BrokerId, first: string, text:
  */
 async function alertNamed($: EngineInterface, m: Market | null, list: readonly PriceAlert[], typed: string): Promise<string | null> {
   const waits = (coin: string | null): coin is string => coin !== null && list.some(a => a.coin === coin)
+  // "btc hyperliquid" is the one there and no other broker's.
+  const own = /^hyperliquid:/i.test(typed) ? findMarket(m, typed) : undefined
+  if (own !== undefined) return waits(own) ? own : null
   const there = await atChartBroker($, typed)
   if (isBrokerCoin(there) && waits(there)) return there
   const home = findMarket(m, typed)
@@ -2555,8 +2657,8 @@ async function alertNamed($: EngineInterface, m: Market | null, list: readonly P
 /** "on coinbase", or its name last after a timeframe or a price, is the broker; "nvda coinbase" are two stocks. */
 const isCoinbaseAsked = (text: string): boolean => /\b(?:on|at|from)\s+coinbase\b|\s(?:\d[\d.,]*[mhdwk]?|on)\s+coinbase[.!?]*$/i.test(text)
 
-/** Commands whose words are not about a coin of a chart, or that read a broker's name themselves (/lab-fee, /lab-look). */
-const isNoBroker = (command: string): boolean => [FEE_COMMAND, LOOK_COMMAND, TRADES_COMMAND, TV_COMMAND, RULES_COMMAND, IND_COMMAND].includes(command)
+/** Commands whose words are not about a coin of a chart, or that read a broker's name themselves (/lab-fee, /lab-look); a Workshop idea goes to Claude in the member's own words. */
+const isNoBroker = (command: string): boolean => [FEE_COMMAND, LOOK_COMMAND, TRADES_COMMAND, TV_COMMAND, RULES_COMMAND, IND_COMMAND, WORKSHOP_COMMAND, MARK_COMMAND, MENU_COMMAND].includes(command)
 /** Commands that name their coin first: "rsi < 30 hold 10 on kraken" reads as "kraken:BTC/USD rsi < 30 hold 10". */
 const isCoinFirst = (command: string): boolean => [TEST_COMMAND, AFTER_COMMAND, LIKE_COMMAND, SWARM_COMMAND, WORKSHOP_COMMAND].includes(command)
 
@@ -2564,16 +2666,16 @@ const isCoinFirst = (command: string): boolean => [TEST_COMMAND, AFTER_COMMAND, 
 const namesPair = (text: string): boolean => /\b(?:kraken|coinbase|binance|bybit|hyperliquid):[A-Za-z0-9]/i.test(text)
 
 /** A command's words with every coin at another broker by its full name, or why one could not be found. */
-async function commandCoins($: EngineInterface, command: string, typed: string): Promise<{ text: string } | { error: string; next?: string }> {
+async function commandCoins($: EngineInterface, command: string, typed: string, left?: string[]): Promise<{ text: string } | Missed> {
   const view = await read($, chart)
-  let text = typed.trim()
+  let text = command === WATCH_COMMAND ? watchSigns(typed.trim()) : command === TEST_COMMAND ? onList(typed.trim()) : typed.trim()
   const alone = /(?:\s*\b(?:on|at|from))?\s*\b(kraken|coinbase|binance|bybit|hyperliquid)\b(?!:)/i
-  const { asked } = brokerWords(text)
+  const { asked, unclear } = brokerWords(text)
   const isRemove = /^(?:remove|rm|del|delete|clear|undo|-)\b/i.test(text)
   // Two alerts, each with its broker beside its coin ("btc kraken above 65000 or eth coinbase below 2000"), go on below.
   const isPairs = asked.length > 1 && asked.every(a => a.coin !== null)
   if (command === ALERT_COMMAND && !isRemove && new Set(asked.map(a => a.id)).size > 1 && !isPairs)
-    return { error: 'Two brokers in one alert, so none was set. Set them one at a time.', next: `/${ALERT_COMMAND} BTC above 65000 on kraken` }
+    return { error: 'Two brokers in one alert, so none was set. Set them one at a time.', next: `/${ALERT_COMMAND} list` }
   // An alert's broker comes out of its words first, wherever it stands; then the coin is read from what is left. The word
   // beside the broker may be a note ("btc above 65000 breakout on kraken").
   if (command === ALERT_COMMAND && !isRemove && asked[0] && !isPairs && !namesPair(text) && !(asked[0].id === 'coinbase' && asked[0].coin === null && !isCoinbaseAsked(text))) {
@@ -2603,7 +2705,8 @@ async function commandCoins($: EngineInterface, command: string, typed: string):
     }
   }
   const isChart = command === CHART_COMMAND
-  const got = await brokerText($, text, view?.coin ?? null, isChart && asked.length === 1)
+  const got = await brokerText($, text, view?.coin ?? null, isChart && asked.length === 1, command === WATCH_COMMAND ? left : undefined)
+  if ('error' in got && unclear !== null) return { ...got, next: `/${command} ${unclear}` }
   // "on kraken", "1h on kraken": the little word goes with the name it stood before.
   if (isChart && 'text' in got) return { text: got.text.replace(/\b(?:on|at|from)\s+(?=(?:kraken|coinbase|binance|bybit|hyperliquid):)/gi, '') }
   if ('error' in got || !isCoinFirst(command) || /\bacross\b/i.test(got.text)) return got
@@ -2614,13 +2717,13 @@ async function commandCoins($: EngineInterface, command: string, typed: string):
 }
 
 /** A tool's coin fields the same way ("BTC Kraken", "kraken"); null when none names a broker. */
-async function toolCoins($: EngineInterface, e: Record<string, unknown>): Promise<{ fields: Record<string, unknown> } | { error: string; next?: string } | null> {
+async function toolCoins($: EngineInterface, e: Record<string, unknown>, left?: string[]): Promise<{ fields: Record<string, unknown> } | Missed | null> {
   const chartCoin = (await read($, chart))?.coin ?? null
   const fields: Record<string, unknown> = {}
-  let failed: { error: string; next?: string } | null = null
-  const said = async (v: unknown): Promise<unknown> => {
+  let failed: Missed | null = null
+  const said = async (v: unknown, gone?: string[]): Promise<unknown> => {
     if (typeof v !== 'string' || !namesBroker(v)) return v
-    const got = await brokerText($, v, chartCoin)
+    const got = await brokerText($, v, chartCoin, false, gone)
     if ('error' in got) {
       failed ??= got
       return v
@@ -2633,14 +2736,13 @@ async function toolCoins($: EngineInterface, e: Record<string, unknown>): Promis
     const m = typeof text === 'string' ? /\s*\b(?:on|at|from)\s+(kraken|coinbase|binance|bybit|hyperliquid)\b(?!:)(\s+\d{1,2}[mhdw]\b)?/i.exec(text) : null
     if (typeof text !== 'string' || !m) return null
     const rest = `${text.slice(0, m.index)}${m[2] ? ` on${m[2]}` : ''}${text.slice(m.index + m[0].length)}`.trim()
-    // Alone ("coinbase") it could be the stock; "on coinbase" never is.
-    const there = async (v: unknown) => (typeof v === 'string' ? said(namesBroker(v) ? v : `${v} ${m[1]}`) : String(await said(`on ${m[1]}`)).replace(/^on\s+/, ''))
+    const there = async (v: unknown) => (typeof v === 'string' && !namesBroker(v) ? said(`${v} ${m[1]}`) : said(v ?? m[1]))
     return { [rule]: rest, ...(Array.isArray(from.coins) ? { coins: await Promise.all(from.coins.map(there)) } : { coin: await there(from.coin) }) }
   }
-  for (const k of ['coin', 'compare', 'watchlist', 'scan']) if (typeof e[k] === 'string' && namesBroker(e[k])) fields[k] = await said(e[k])
+  for (const k of ['coin', 'compare', 'watchlist', 'scan']) if (typeof e[k] === 'string' && namesBroker(e[k])) fields[k] = k === 'watchlist' ? await said(watchSigns(e[k]), left) : await said(e[k])
   for (const k of ['coins', 'remove_alerts']) {
     const list = e[k]
-    if (Array.isArray(list) && list.some(x => typeof x === 'string' && namesBroker(x))) fields[k] = await Promise.all(list.map(said))
+    if (Array.isArray(list) && list.some(x => typeof x === 'string' && namesBroker(x))) fields[k] = await Promise.all(list.map(x => said(x)))
   }
   for (const k of ['enter', 'when']) Object.assign(fields, await inRule(e, k))
   // An alert's broker said in its note alone ("on kraken") belongs to its coin.
@@ -2665,7 +2767,7 @@ const fundWords = (names: readonly string[], whose: string): string => {
 export const readsVolume = (texts: readonly (string | undefined)[]): boolean => texts.some(t => t !== undefined && /\b(?:volume|vwap|vwma|obv|mfi)\b/i.test(t))
 
 /** `isOwn`: the broker's own candles alone, none of another's in front (readsVolume). */
-async function labHistory($: EngineInterface, coin: string, interval: string, deep: boolean, isOwn = false): Promise<Candle[] | { error: string; isRefused?: boolean }> {
+async function labHistory($: EngineInterface, coin: string, interval: string, deep: boolean, isOwn = false): Promise<Candle[] | NoHistory> {
   const file = fileMarkets.get(coin)
   if (file) return file.candles
   if (deep && !hasYears(coin)) return { error: noYears(coin), isRefused: true }
@@ -2673,8 +2775,9 @@ async function labHistory($: EngineInterface, coin: string, interval: string, de
   const got = await historyCandles($, coin, interval)
   const seam = isOwn ? seamOf(coin, interval) : null
   if (got && seam) return got.filter(c => c.t >= seam.at)
-  return got ?? { error: `Could not read ${nameOf(coin)} ${interval} history from ${venueOf(coin)} just now; try again in a minute.` }
+  return got ?? noCandles(coin, interval)
 }
+
 
 /**
  * A test or Swarm held because the venue stopped answering partway through the funding: nothing judged, nothing
@@ -2684,10 +2787,6 @@ function fundingHeld(what: string, venue: string, name: string, counted: string)
   return `${what}: ${venue} was busy partway through ${name}'s funding, so nothing is judged yet and ${counted}; what came is kept, and the next ask reads on from there. Try again in a minute.\n${againNext()}`
 }
 
-/** A history read's error as said to the member: a refused deep read ends with where to go instead. */
-function historyError(got: { error: string; isRefused?: boolean }): string {
-  return got.isRefused ? `${got.error}\nNext: ask Claude "the same without deep"` : got.error
-}
 
 async function labFunding($: EngineInterface, coin: string, from: number, deep: boolean, quiet = false): Promise<{ rows: Funding[]; settled?: Point[]; isComplete: boolean }> {
   // Spot pays no funding: years of a Kraken coin run on Binance's candles, and its trader owes none of Binance's funding.
@@ -2727,6 +2826,13 @@ export function deepWord(args: string): { deep: boolean; rest: string } {
   return m ? { deep: true, rest: `${args.slice(0, m.index)} ${args.slice(m.index + m[0].length).replace(/^[.!?]+(?=\s*$)/, '')}`.replace(/\s+/g, ' ').trim() } : { deep: false, rest: args }
 }
 
+/** Whether Binance has years of this coin, asked before "deep" is offered; a Binance that does not answer is no "no". */
+async function binanceHas($: EngineInterface, coin: string): Promise<boolean> {
+  if (!hasYears(coin)) return false
+  const got = await brokerCoin($, 'binance', homeCoin(coin)).catch(() => null)
+  return !(got && 'error' in got && got.isGone)
+}
+
 /** What happened after, on a market: its open interest is not the crypto kind, and its funding is read by a test only. */
 function afterNo(coin: string, usesFunding: boolean, oi: boolean): string | null {
   const spot = spotNo(coin, usesFunding)
@@ -2760,7 +2866,7 @@ async function historyTarget($: EngineInterface, coinRaw: unknown, intervalRaw: 
     coin = found
   }
   const iv = typeof intervalRaw === 'string' ? intervalOf(intervalRaw) : null
-  if (typeof intervalRaw === 'string' && intervalRaw.trim() !== '' && !iv) return { error: `Unknown timeframe ${intervalRaw}. Timeframes: 1m 5m 15m 1h 4h 1d 1w.` }
+  if (typeof intervalRaw === 'string' && intervalRaw.trim() !== '' && !iv) return { error: `Unknown timeframe ${intervalRaw}. Timeframes: 1m 5m 15m 1h 4h 1d 1w.\nNext: ask Claude "the same on ${view?.interval ?? '1h'}"` }
   return { coin, interval: iv ?? fromCondition ?? view?.interval ?? '1h' }
 }
 
@@ -2777,7 +2883,7 @@ const fileOf = (input: { file?: unknown }): string | null => (typeof input.file 
  * A candle file named in the ask, read and checked: the market said back by the name given, the interval the file's
  * own (one asked for must match it). The member's AI reshapes any other export to the one format.
  */
-async function fileTarget($: EngineInterface, file: string, coinRaw: unknown, intervalRaw: unknown, fromCondition: string | null): Promise<{ coin: string; interval: string; name: string } | { error: string }> {
+async function fileTarget($: EngineInterface, file: string, coinRaw: unknown, intervalRaw: unknown, fromCondition: string | null): Promise<{ coin: string; interval: string; name: string; noVolume: string | null } | { error: string }> {
   let name = file.replace(/^.*[\\/]/, '')
   // A .csv only: any other file (a key, a note) is never read into the chat.
   if (!/\.csv$/i.test(name)) return { error: `Candle file: the Lab reads a .csv of candles only (header ${FILE_HEADER}, one candle a row), not ${name}.\nNext: ask Claude "make a .csv of my candles in the Lab's format"` }
@@ -2797,7 +2903,7 @@ async function fileTarget($: EngineInterface, file: string, coinRaw: unknown, in
   fileMarkets.delete(coin)
   fileMarkets.set(coin, { path: file, name, candles: got.candles })
   if (fileMarkets.size > 8) fileMarkets.delete(fileMarkets.keys().next().value as string)
-  return { coin, interval: got.interval, name }
+  return { coin, interval: got.interval, name, noVolume: got.noVolume }
 }
 
 /** The most one read of a file takes (the engine's cap); a larger candle file is read by ranges. */
@@ -2839,9 +2945,12 @@ async function candleFileText($: EngineInterface, file: string): Promise<{ text:
   return { text: `${header}\n${tailRows}`, isPart: true }
 }
 
-/** What a candle file can't give: funding and open interest are a perp's. Null when the words need neither. */
-const fileRefuses = (name: string, x: { usesFunding: boolean; oi: boolean }): string | null =>
-  x.usesFunding || x.oi ? `Candle file ${name}: ${x.usesFunding ? 'funding' : 'open interest'} is a crypto perp's, so a candle file has none (vix works on any market).\nNext: ask Claude "the same on ${name} without the ${x.usesFunding ? 'funding' : 'open interest'} part"` : null
+/** What a candle file can't give: funding and open interest are a perp's, and volume (`noVolume`) only when it reads. Null when the words need none of them. */
+const fileRefuses = (name: string, x: { usesFunding: boolean; oi: boolean; noVolume: string | null | undefined }): string | null =>
+  x.noVolume ? `Candle file ${name} ${x.noVolume}, so a rule on volume can't run on it. Nothing ran and nothing is counted.\nNext: ask Claude "put the volume into ${name} as plain numbers and try again"` : x.usesFunding || x.oi ? `Candle file ${name}: ${x.usesFunding ? 'funding' : 'open interest'} is a crypto perp's, so a candle file has none (vix works on any market).\nNext: ask Claude "the same on ${name} without the ${x.usesFunding ? 'funding' : 'open interest'} part"` : null
+
+/** Why a target's candles have no volume a rule can read (a candle file's), else null. */
+const noVolumeOf = (target: object): string | null => ('noVolume' in target && typeof target.noVolume === 'string' ? target.noVolume : null)
 
 /** The sources line for an answer on a candle file. */
 const fileSources = (name: string, x: { vix: boolean; dvol: boolean }) => `Market data: your file ${name}${x.dvol ? ', Deribit (DVOL)' : ''}${x.vix ? ', FRED (VIX)' : ''}`
@@ -2855,16 +2964,18 @@ const CLOSE_LAYERS: ReadonlySet<string> = new Set(['test', 'swarm', 'cases', 'li
  * and for the Lab's own results (CLOSE_LAYERS) that its times are candle opens of things at the close, so every other
  * interval draws them on the right candle; the member's fills and TradingView alerts are moments and keep the length only.
  * `isBeat`: a timer pins (the TradingView feed), so it opens no chart, moves none, and leaves a list the member reads.
+ * `began`: the chart open when a long run started; with another one open now it stays, the layer waits (AWAY).
  */
-async function pinLayer($: EngineInterface, coin: string, interval: string, name: string, item: Record<string, unknown>, isBeat = false): Promise<number> {
+async function pinLayer($: EngineInterface, coin: string, interval: string, name: string, item: Record<string, unknown>, isBeat = false, began?: ChartView | null): Promise<number> {
   // A candle file's market has no chart on the desk.
   if (fileMarkets.has(coin)) return 0
-  const view = await read($, chart)
+  const view = began === undefined ? await read($, chart) : await chartByNow($)
   if ((await read($, replay)) > 0 && (view?.coin !== coin || view.interval !== interval)) return 0
   const isOther = !view || view.coin !== coin || view.interval !== interval
   // The chart moved on while the feed was read: its own switch pins what belongs there (tvRepin).
   if (isOther && isBeat) return 0
-  if (isOther) await showChart($, coin, interval, false)
+  const isAway = isOther && began !== undefined && hasMoved(began, view)
+  if (isOther && !isAway) await showChart($, coin, interval, false)
   const shown = await seenChart($)
   const candles = shown?.candles ?? []
   const all = (await sharedLayers($)).filter(l => !(l.coin === coin && l.name === name))
@@ -2872,7 +2983,7 @@ async function pinLayer($: EngineInterface, coin: string, interval: string, name
   const step = INTERVALS[interval]
   const next = r.next.map((l): Layer => (l.coin === coin && l.name === name && step ? { ...l, step, ...(CLOSE_LAYERS.has(name) ? { anchor: 'close' as const } : {}) } : l))
   await setLayers($, next, isBeat)
-  return layerMarks(next.filter(l => l.name === name), coin, candles).filter(m => m.kind === 'pin').length
+  return isAway ? AWAY : layerMarks(next.filter(l => l.name === name), coin, candles).filter(m => m.kind === 'pin').length
 }
 
 /**
@@ -2886,6 +2997,17 @@ async function tradesHint($: EngineInterface): Promise<'desktop' | 'terminal' | 
   if (surfaces.some(s => s === 'desktop')) return 'desktop'
   if (surfaces.length > 0 && surfaces.every(s => s === 'terminal')) return 'terminal'
   return 'none'
+}
+
+/** Of what a run pinned on this chart as `name`, what the pane shows at this moment and how the rest comes in (sightSaid); '' before a pane drew. */
+async function inSight($: EngineInterface, name: string): Promise<string> {
+  const seen = paneCount === null || (await tradesHint($)) === 'none' ? null : await viewWindow($)
+  if (!seen || paneCount === null) return ''
+  const { coin, candles } = seen.view
+  const end = candles.length - seen.win.back
+  const [from, last] = [candles[Math.max(0, end - Math.round(paneCount))], candles[end - 1]]
+  if (!from || !last) return ''
+  return sightSaid(layerMarks(((await read($, layerList)) ?? []).filter(l => l.coin === coin && l.name === name), coin, candles), from.t, last.t + 1)
 }
 
 /** What a test's (or the Swarm's) one line on its trades and the chart is said from. */
@@ -2903,6 +3025,8 @@ export type TradesSaid = {
   /** Daily or weekly candles: days alone. */
   isDaily?: boolean
   where: 'desktop' | 'terminal' | 'none'
+  /** Of those on the chart, what the pane shows now (inSight). */
+  sight?: string
   /** None were on the live chart, so the chart moved to the newest one. */
   jumped?: boolean
   /** A deep run: the trades ran on Binance's prices. */
@@ -2929,6 +3053,7 @@ export function tradesSaid(o: TradesSaid): string {
   const all = `${o.who ?? 'the'} ${o.total} unseen trades`
   const the1 = o.who ? `${o.who.charAt(0).toUpperCase()}${o.who.slice(1)}` : 'The'
   const back = o.oldest !== undefined && o.total > 1 ? `, back to ${dayWords(o.oldest, o.now)}` : ''
+  const sight = o.sight ? ` (${o.sight})` : ''
   let line = ''
   if (o.on <= 0) {
     const when = o.newest === undefined ? '' : o.isDaily ? dayWords(o.newest, o.now) : `${dayWords(o.newest, o.now)}, ${new Date(o.newest).toISOString().slice(11, 16)} UTC`
@@ -2939,13 +3064,13 @@ export function tradesSaid(o: TradesSaid): string {
     else if (o.where === 'terminal') line += ` Next trade under the chart goes to ${one ? 'it' : 'the newest one'}.`
   } else if (o.on < o.total) {
     const rest = o.total - o.on
-    line = `${o.on} of ${all} are on the chart${back}`
+    line = `${o.on} of ${all} are on the chart${back}${sight}`
     line += o.where === 'desktop' ? `; the other ${rest} ${rest === 1 ? 'is' : 'are'} in ${PICKER_WORD} above the chart.` : o.where === 'terminal' ? `; Prev trade and Next trade under the chart step through all ${o.total}.` : '.'
   } else if (o.total === 1) {
-    line = `${the1} 1 unseen trade is on the chart`
+    line = `${the1} 1 unseen trade is on the chart${sight}`
     line += o.where === 'desktop' ? `; pick it from ${PICKER_WORD} above the chart to see it up close.` : o.where === 'terminal' ? '; Next trade under the chart goes to it.' : '.'
   } else {
-    line = `All ${o.total} ${o.who ? `of ${o.who} ` : ''}unseen trades are on the chart${back}`
+    line = `All ${o.total} ${o.who ? `of ${o.who} ` : ''}unseen trades are on the chart${back}${sight}`
     line += o.where === 'desktop' ? `; pick one from ${PICKER_WORD} above the chart to see it up close.` : o.where === 'terminal' ? '; Prev trade and Next trade under the chart step through them.' : '.'
   }
   if (o.isDeep) line += ` These trades ran on Binance prices, a little different from the ${o.venue ?? HOME} chart.`
@@ -3007,8 +3132,12 @@ export function pinnedWords(text: string, which: string, trades: string | null =
 
 /** pinnedWords for the chart now: the candles it holds; `trades`, a test's own line about its trades (tradesSaid). */
 async function pinnedSaid($: EngineInterface, text: string, trades: string | null = null): Promise<string> {
-  if (trades === null && !/pinned on the chart/.test(text)) return text
-  return pinnedWords(text, await heldWords($), trades)
+  if (trades === null && !/pinned on the (?:chart|candles)/.test(text)) return text
+  const layer = /\(layer "(cases|like now)"\)/.exec(text)?.[1]
+  const sight = layer ? await inSight($, layer) : ''
+  const out = pinnedWords(text, `${await heldWords($)}${sight && `, ${sight}`}`, trades)
+  // All of the cases pinned, or the look-alikes: the text's own line, with the same words.
+  return sight ? out.replace(/^(\d+ (?:cases?|of them) pinned on the chart) \(layer/m, (_l: string, a: string) => `${a} (${sight}, layer`).replace(/(\d+ of the look-alikes also pinned) on the candles shown/, (_l: string, a: string) => `${a} (${sight})`) : out
 }
 
 /** The engine's parts a read of older candles needs (hooks/reach.ts): the clock, Hyperliquid's candles, and the `reach` atom the pane redraws on. */
@@ -3141,6 +3270,14 @@ async function keepList($: EngineInterface, list: TestList, word: string): Promi
  * Null before a pane drew a chart this session (FRAME_DEFAULT then).
  */
 let paneCount: number | null = null
+/** The terminal chart as last drawn; null on the desktop, where every pane has room. */
+let termRoom: Room | null = null
+/** What of the chart's indicators the terminal pane has no room for, as a sentence after a space; '' when it draws them all. */
+async function leftNow($: EngineInterface): Promise<string> {
+  const view = termRoom ? await seenChart($) : null
+  const said = view && termRoom ? leftSaid(await chartStudies($, view), termRoom) : ''
+  return said && ` ${said}`
+}
 
 /**
  * The chart bar as the pane last drew it, for the chart tool's view and trade fields: the very press, zoom steps and
@@ -3162,6 +3299,8 @@ type BarLast = {
   heldBack: (m: HeldTrade) => number
   /** The chart is moved by hand here: − and + are the hand's own steps. */
   isDrag?: boolean
+  /** Candles in view as drawn (`press.n` leaves the forecast range out in the terminal). */
+  across: number
 }
 let barLast: BarLast | null = null
 
@@ -3211,6 +3350,9 @@ async function jumpToTrade($: EngineInterface, list: TestList, row: TestRow, int
   return true
 }
 
+/** A chart's name and the command that opens it. */
+const chartOf = (o: { coin: string; interval: string }): [string, string] => [`${nameOf(o.coin)} ${o.interval}`, `/${CHART_COMMAND} ${cmdOf(o.coin)} ${o.interval}`]
+
 /**
  * After a test or the Swarm pinned its trades: keeps the full list, moves the chart to the newest trade when none are
  * on the live chart (never in practice, nor on a candle file), and gives the one line said about it (tradesSaid) with
@@ -3229,7 +3371,7 @@ async function tradesKept($: EngineInterface, o: { coin: string; interval: strin
   // one the reply speaks of).
   await update($, tradePage, () => 0)
   const pick = await read($, picked)
-  if (pick && pick.coin === o.coin && (pick.key === '' || ((pick.layer ?? o.layer) === o.layer && !o.rows.some(r => rowKey(r) === pick.key)))) {
+  if (pick && pick.coin === o.coin && (pick.key === '' || (pick.layer ?? o.layer) !== o.layer || !o.rows.some(r => rowKey(r) === pick.key))) {
     await update($, picked, () => null)
     await update($, framePitch, () => 0)
   }
@@ -3237,6 +3379,7 @@ async function tradesKept($: EngineInterface, o: { coin: string; interval: strin
   // The run's own read is every closed candle Hyperliquid has for this chart: kept for looking back (never Binance's;
   // in practice the read stops at the replay point, so it is not the whole run).
   if (!o.isDeep) seedReach(o.coin, o.interval, o.tested.map(c => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v })), await $.clock.now(), !isReplay)
+  if (o.on === AWAY) return { line: awaySaid(o.rows.length === 1 ? 'The 1 unseen trade is' : `The ${o.rows.length} unseen trades are`, ...chartOf(o)), file: kept.file }
   const newest = o.rows[o.rows.length - 1] as TestRow
   // The chart moves only where a pane can look back and come back (the desktop's bar, the terminal's keys): anywhere
   // else the live chart is all there is to see, so the chart and chart_read stay on it.
@@ -3252,6 +3395,7 @@ async function tradesKept($: EngineInterface, o: { coin: string; interval: strin
     now: await $.clock.now(),
     isDaily: /[dwM]$/.test(o.interval),
     where,
+    ...(o.on > 0 ? { sight: await inSight($, o.layer) } : {}),
     jumped,
     isDeep: o.isDeep,
     venue: venueOf(o.coin),
@@ -3311,8 +3455,11 @@ async function replayAway($: EngineInterface, coin: string | null, interval: str
 }
 
 async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unknown; interval?: unknown; ahead?: unknown; mark?: unknown; deep?: unknown; file?: unknown }): Promise<string> {
+  const began = await chartShown($)
+  const far = outOfRange('History', 'ahead', input.ahead)
+  if (far) return far
   if (typeof input.when !== 'string' || input.when.trim() === '') return 'Say the condition, e.g. "rsi < 30", "close crosses above ema 200 on 4h", or two joined by "and".'
-  const cond = parseCondition(input.when)
+  const cond = parseCondition(timeLast(input.when))
   if ('error' in cond) return cond.error
   // "rsi < 30 on 4h" with interval 1h: said, not quietly run on one of them (as the test and the Swarm do).
   const field = typeof input.interval === 'string' && input.interval in INTERVALS ? input.interval : null
@@ -3324,7 +3471,7 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   if ('error' in target) return target.error
   const { coin, interval } = target
   const fileName = 'name' in target && typeof target.name === 'string' ? target.name : null
-  const refused = fileName ? fileRefuses(fileName, { usesFunding: cond.usesFunding, oi: extrasOf(cond.text).oi }) : null
+  const refused = fileName ? fileRefuses(fileName, { usesFunding: cond.usesFunding, oi: extrasOf(cond.text).oi, noVolume: readsVolume([cond.text]) ? noVolumeOf(target) : null }) : null
   if (refused) return refused
   // A market's open interest is not the crypto kind, and its funding is read by a test, not here.
   const noAfter = fileName ? null : afterNo(coin, cond.usesFunding, extrasOf(cond.text).oi)
@@ -3340,6 +3487,8 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   if ('error' in read) return historyError(read)
   const away = fileName ? null : await replayAway($, coin, interval)
   // Bar replay cut the read: too few is said with the way back to live, never a failed read to ask again.
+  const gone = read.length < 50 && !fileName ? goneSay('History', coin, `${AFTER_COMMAND} BTC ${cond.said} on ${interval}${deep ? ' deep' : ''}`) : ''
+  if (gone !== '') return gone
   if (read.length < 50 && away) return `History: ${nameOf(coin)} ${interval} has only ${read.length} closed candles so far, too few to ask (50 needed).\n${away}`
   if (read.length < 50 && fileName) return `Candle file ${fileName}: ${read.length} closed candles, too few to ask (50 needed).\nNext: ask Claude "how do I export more candles from TradingView?"`
   // A young coin (none closed yet on 1d or 1w for one listed today), or bar replay on this very chart: too few, said
@@ -3356,17 +3505,23 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   }
   let candles = read
   const notes: string[] = []
+  let isFundingPart = false
   if (cond.usesFunding) {
     const rows = await labFunding($, coin, Math.max((read[0] as Candle).t, deep ? 0 : (await $.clock.now()) - 3 * 365 * 86_400_000), deep)
     candles = fundingOn(read, rows, interval)
+    isFundingPart = !rows.isComplete
     notes.push(fundingNote(candles, rows.isComplete, deep ? 'Binance' : venueOf(coin)))
   }
   const used = extrasOf(cond.text)
   const extra = await attachExtras($, coin, interval, candles, used)
   candles = extra.candles
+  // What the condition reads could not be read at all: no "0 cases", which would say it never happened.
+  const unread = noSeries(extra, used) ?? (cond.usesFunding && isFundingPart && !candles.some(c => typeof c.f === 'number') ? { why: `${nameOf(coin)}'s funding could not be read just now`, isAgain: true, names: 'funding' } : null)
+  if (unread) return heldSaid('History', unread, 'nothing was counted', againNext(fileName ? undefined : `${AFTER_COMMAND} ${cmdOf(coin)} ${cond.said} on ${interval}${ahead !== AHEAD_DEFAULT ? ` ahead ${ahead}` : ''}${deep ? ' deep' : ''}`), `what came after a condition on ${fileName ?? `${nameOf(coin)} ${interval}`}`)
   notes.push(extra.note)
-  notes.push(seamNote(coin, interval, deep, candles, isOwn))
-  const fundLine = notes.filter(x => x !== '').join('\n')
+  const isFixed = fixedVolume([cond.text])
+  notes.push(seamNote(coin, interval, deep, candles, isOwn, isFixed))
+  let fundLine = notes.filter(x => x !== '').join('\n')
   // Fewer candles than the averages need to settle: nothing to count, said plainly with where more candles are.
   const warm = conditionWarmup(cond)
   if (warm + ahead >= candles.length) {
@@ -3388,7 +3543,11 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
       const until = (candles[x.i + ahead] as Candle | undefined)?.t
       return study.stats ? { time: x.t, dir: x.ret >= 0 ? 'up' : 'down', label: pct(x.ret, 1), ...(until !== undefined ? { until, isResult: true } : {}) } : { time: x.t, dir: 'dot' }
     })
-    onChart = await pinLayer($, coin, interval, 'cases', { pins, color: '#ff9800' })
+    onChart = await pinLayer($, coin, interval, 'cases', { pins, color: '#ff9800' }, false, began)
+    if (onChart === AWAY) {
+      onChart = 0
+      fundLine = `${awaySaid(study.cases.length === 1 ? 'The case is' : 'The cases are', ...chartOf(target))}${fundLine ? `\n${fundLine}` : ''}`
+    }
   }
   // A series that starts later than the candles, stops before them or has a hole (DVOL, open interest, funding): the
   // any-candle line counts only the candles where the condition can be told, as the cases do, and the header's dates
@@ -3402,17 +3561,20 @@ async function runAfter($: EngineInterface, input: { when?: unknown; coin?: unkn
   }
   if (fileName) return `${afterText(cond, coin, interval, ahead, study, onChart)}\n${fundLine ? `${fundLine}\n` : ''}A test of it adds fees, a seen and an unseen part, and the luck check.\nNext: ask Claude "test ${cond.said} hold ${ahead} on ${fileName}"\n${fileSources(fileName, used)}`
   // A market has no deep history and its after-study reads no funding: the Next line points to moments like now.
-  if (isMarket(coin)) return `${await pinnedSaid($, afterText(cond, nameOf(coin), interval, ahead, study, onChart))}\n${fundLine ? `${fundLine}\n` : ''}${away ?? `Next: /${LIKE_COMMAND} ${cmdOf(coin)} ${interval} finds moments like now on its chart.`}\n${sourcesLine(false, used)}`
-  const years = deep ? '' : ' Add "deep" for years of Binance history kept on this PC.'
+  if (isMarket(coin)) return `${await pinnedSaid($, afterText(cond, nameOf(coin), interval, ahead, study, onChart))}\n${fundLine ? `${fundLine}\n` : ''}${away ?? `Next: /${LIKE_COMMAND} ${cmdOf(coin)} ${interval}`}\n${sourcesLine(false, used)}`
+  const years = !deep && !isFixed && (await binanceHas($, coin)) ? `With deep at its end /${AFTER_COMMAND} reads years of Binance history, kept on this PC.\n` : ''
   // The coin is named, so the test and moments like now run on it whatever chart is open (nothing may have been pinned).
-  const next = `Next: /${TEST_COMMAND} ${cmdOf(coin)} ${cond.said} hold ${ahead} on ${interval}${deep ? ' deep' : ''} turns it into a test with fees${isSpot(coin) ? '' : ' and funding'}, or /${LIKE_COMMAND} ${cmdOf(coin)} ${interval} finds moments like now.${years}`
-  return `${await pinnedSaid($, afterText(cond, nameOf(coin), interval, ahead, study, onChart))}\n${fundLine ? `${fundLine}\n` : ''}${away ?? next}\n${runSources(coin, interval, deep, used, isOwn)}`
+  const next = `${years}A test of it adds fees${isSpot(coin) ? '' : ' and funding'}.\nNext: /${TEST_COMMAND} ${cmdOf(coin)} ${cond.said} hold ${ahead} on ${interval}${deep ? ' deep' : ''}`
+  return `${await pinnedSaid($, afterText(cond, nameOf(coin), `${interval}${deep ? ' on Binance' : ''}`, ahead, study, onChart))}\n${fundLine ? `${fundLine}\n` : ''}${away ?? next}\n${runSources(coin, interval, deep, used, isOwn)}`
 }
 
 /** The next shorter interval: more candles over the same months. */
 const SHORTER: Record<string, string> = { '1w': '1d', '1d': '4h', '4h': '1h', '1h': '15m', '15m': '5m', '5m': '1m', '1m': '1m' }
 
 async function runLike($: EngineInterface, input: { coin?: unknown; interval?: unknown; ahead?: unknown; window?: unknown; mark?: unknown; file?: unknown }): Promise<string> {
+  const began = await chartShown($)
+  const far = outOfRange('Moments like now', 'ahead', input.ahead) ?? outOfRange('Moments like now', 'window', input.window)
+  if (far) return far
   if (fileOf(input)) return 'Moments like now read the Hyperliquid chart only. On a candle file, ask what happened after a condition (mode "after"), or test a rule on it.'
   const target = await historyTarget($, input.coin, input.interval, null)
   if ('error' in target) return target.error
@@ -3422,8 +3584,10 @@ async function runLike($: EngineInterface, input: { coin?: unknown; interval?: u
   const w = Number(input.window)
   const window = Number.isFinite(w) && w >= 5 ? Math.min(200, Math.round(w)) : LIKE_WINDOW
   const candles = await historyCandles($, coin, interval)
-  if (!candles) return `Could not read ${nameOf(coin)} ${interval} history from ${venueOf(coin)} just now; try again in a minute.`
+  if (!candles) return historyError(noCandles(coin, interval))
   const away = await replayAway($, coin, interval)
+  const gone = candles.length < window * 3 + ahead ? goneSay('Moments like now', coin, `${LIKE_COMMAND} BTC ${interval}`) : ''
+  if (gone !== '') return gone
   if (candles.length < window * 3 + ahead) return `Moments like now: ${nameOf(coin)} ${interval} has only ${candles.length} closed candles so far, too few to compare shapes (${window * 3 + ahead} needed).${away ? `\n${away}` : ` A shorter timeframe has more candles.\nNext: /${LIKE_COMMAND} ${cmdOf(coin)} ${SHORTER[interval] ?? '1h'}`}`
   const like = likeNow(candles, window, ahead)
   let onChart = 0
@@ -3436,83 +3600,17 @@ async function runLike($: EngineInterface, input: { coin?: unknown; interval?: u
     // What came after each look-alike, drawn ahead of the last closed candle (unless the DaviddTech+ range shows).
     const paths = { t: (candles.at(-1) as Candle).t, paths: like.matches.map(m => m.path), median: like.median }
     // Under 10 look-alikes, no paths ahead either: what came after each would be the numbers again.
-    onChart = await pinLayer($, coin, interval, 'like now', { pins, spans, color: '#00bcd4', ...(like.stats ? { ahead: paths } : {}) })
+    onChart = await pinLayer($, coin, interval, 'like now', { pins, spans, color: '#00bcd4', ...(like.stats ? { ahead: paths } : {}) }, false, began)
+    if (onChart === AWAY) [onChart, isBack] = [0, awaySaid('The look-alikes are', ...chartOf(target))]
   }
   const next = `Next: ask Claude "what happened after rsi < 30 on ${nameOf(coin)}?"`
-  const view = await read($, chart)
+  const view = await chartByNow($)
   // Under 10 look-alikes nothing is drawn ahead (see above), so the text says only what is pinned.
   const isDrawn = input.mark !== false && like.matches.length > 0 && like.stats !== null && view?.coin === coin && view.interval === interval
-  return `${likeText(nameOf(coin), interval, like, onChart, isDrawn)}${isBack === '' ? '' : `\n${isBack}`}${seamNote(coin, interval, false, candles) === '' ? '' : `\n${seamNote(coin, interval, false, candles)}`}\n${away ?? next}\n${dataLine(coin, interval)}`
+  return `${await pinnedSaid($, likeText(nameOf(coin), interval, like, onChart, isDrawn))}${isBack === '' ? '' : `\n${isBack}`}${seamNote(coin, interval, false, candles) === '' ? '' : `\n${seamNote(coin, interval, false, candles)}`}\n${away ?? next}\n${dataLine(coin, interval)}`
 }
 
-/** "/lab-test rsi < 30 exit rsi > 50 hold 20 short fee 0.02 on 4h" as the test tool's input; null when empty. */
-export function parseTestWords(args: string): { enter: string; exit?: string; hold?: number; side?: string; fee?: number; stop?: number; take?: number; interval?: string; coins?: string[] } | null {
-  // "etc." with its dot is et cetera in the across list ("across btc, eth, sol, etc."), as /lab-watch takes it; ETC typed
-  // without one, or anywhere before the last "across" ("on etc. 4h"), is the coin. It goes first, before the closing
-  // marks would leave "etc" behind.
-  const acrossAt = [...args.matchAll(/(?:^|\s)across(?=\s)/gi)].at(-1)?.index ?? -1
-  const said = acrossAt < 0 ? args : args.slice(0, acrossAt) + args.slice(acrossAt).replace(/(?:\s*,\s*|\s+)etc\.(?=[\s,.!?]|$)/gi, '')
-  // A closing mark ("... across btc eth on 4h!", "... on 4h.") is no part of the words: the interval stays the interval.
-  let text = ` ${said.trim().replace(/[\s.!?]+$/, '')} `
-  const out: { enter: string; exit?: string; hold?: number; side?: string; fee?: number; stop?: number; take?: number; interval?: string; coins?: string[] } = { enter: '' }
-  const iv = /\s(on\s+)?(1m|5m|15m|1h|4h|1d|1w)\s*$/i.exec(text)
-  // "exit volume > 5m" is five million, not an interval, as in a scan.
-  const isNumber = iv !== null && iv[1] === undefined && /(?:[<>]=?|(?<![\w.])(?:above|over|below|under))\s*$/i.test(text.slice(0, iv.index))
-  if (iv && !isNumber) {
-    out.interval = (iv[2] ?? '').toLowerCase()
-    text = text.slice(0, iv.index) + ' '
-  }
-  const side = /\s(long|short)\s/i.exec(text)
-  if (side) {
-    out.side = (side[1] ?? '').toLowerCase()
-    text = text.slice(0, side.index) + ' ' + text.slice(side.index + side[0].length)
-  }
-  const fee = /\sfee\s+([\d.]+)%?\s/i.exec(text)
-  if (fee) {
-    // To 4 decimals, as every reply and the ledger say it back, so the fee paid is the fee said.
-    out.fee = Number(Number(fee[1]).toFixed(4))
-    text = text.slice(0, fee.index) + ' ' + text.slice(fee.index + fee[0].length)
-  }
-  // "stop 4%", "stop loss 4%", "sl 4" and "take profit 10%", "tp 10": a stop and a take profit, in % of the entry price.
-  for (const [k, re] of [
-    ['stop', /\s(?:stop(?:[\s-]*loss)?|sl)\s+(?:at\s+)?([\d.]+)\s*%?(?=\s)/i],
-    ['take', /\s(?:take(?:[\s-]*profit)?|tp)\s+(?:at\s+)?([\d.]+)\s*%?(?=\s)/i],
-  ] as const) {
-    const m = re.exec(text)
-    if (!m) continue
-    out[k] = Number(Number(m[1]).toFixed(4))
-    text = text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)
-  }
-  const hold = /\s(?:hold|after)\s+(\d+)(?:\s+candles?)?\s/i.exec(text)
-  if (hold) {
-    out.hold = Number(hold[1])
-    text = text.slice(0, hold.index) + ' ' + text.slice(hold.index + hold[0].length)
-  }
-  // "across BTC ETH SOL" at the end (after side, fee and hold are taken out): the same test on each coin. A market's
-  // name of several words stays whole ("across gold s&p 500", "across eur/usd us tech 100"); a closing full stop is no name,
-  // "$NVDA" is NVDA and "and" joins names ("across BTC, ETH, and SOL").
-  const across = /\sacross\s+([$A-Za-z0-9][$A-Za-z0-9&/:.,\s-]*?)[\s.,!?]*$/i.exec(text)
-  if (across) {
-    out.coins = acrossNames(across[1] ?? '')
-    text = text.slice(0, across.index) + ' '
-  }
-  const ex = /\sexit(?:\s+when)?\s/i.exec(text)
-  const enter = (ex ? text.slice(0, ex.index) : text).replace(/^\s*(?:enter(?:\s+when)?|when)\s+/i, '').trim()
-  if (ex) out.exit = text.slice(ex.index + ex[0].length).trim()
-  if (enter === '') return null
-  out.enter = enter
-  return out
-}
-
-/**
- * The names in "across", one each: commas and "and" join them, "$NVDA" is NVDA ("$now" is NOW, in capitals: the stock,
- * not the word), a market of several words stays whole.
- */
-export function acrossNames(text: string): string[] {
-  return marketWords(text.replace(/,/g, ' '))
-    .map(w => w.replace(/^[$]([A-Za-z].*)$/, (_, t: string) => t.toUpperCase()))
-    .filter(w => w !== '' && !/^(?:and|&)$/i.test(w))
-}
+export { chartWords, parseTestWords } from './testwords'
 
 /**
  * An everyday word that closes an across list as plain English, typed in lower case: "for now", "to be safe", "net of
@@ -3548,16 +3646,6 @@ function slotCoin(m: Market | null, names: readonly string[], isAnyNow = false):
   const isWord = (w: string) => (everydayWord(w) || (isAnyNow && !w.trim().startsWith('$') && /^now$/i.test(bareWord(w)))) && resolveCoin(m, bareWord(w)) === null
   const kept = names.filter(w => !isWord(w))
   return kept.length > 0 ? kept.at(-1) : names.join(' ')
-}
-
-/** "daily", "1 day", "4 hours", "15 min" as the chart's intervals (1d, 4h, 15m); the rest as typed. */
-export function chartWords(text: string): string[] {
-  const named: Record<string, string> = { hourly: '1h', daily: '1d', weekly: '1w' }
-  const unit: Record<string, string> = { min: 'm', mins: 'm', minute: 'm', minutes: 'm', hr: 'h', hrs: 'h', hour: 'h', hours: 'h', day: 'd', days: 'd', wk: 'w', week: 'w', weeks: 'w' }
-  // A market's name of several words stays one word ("s&p 500 4h" -> "s&p 500", "4h").
-  return marketWords(text.replace(/\b(\d+)\s*(minutes?|mins?|hours?|hrs?|days?|weeks?|wk)\b/gi, (_, n: string, u: string) => `${n}${unit[u.toLowerCase()] ?? u}`)).map(
-    w => named[w.toLowerCase()] ?? w,
-  )
 }
 
 // 1.5.7 the ledger: T
@@ -4062,7 +4150,7 @@ export async function feeFor($: EngineInterface, coin: string, asked: number | n
   if (b) return saved.coins[b.id] !== undefined ? { pct: saved.coins[b.id] as number, from: 'broker' } : { pct: BROKERS[b.id].fee, from: 'start', ...isUnread }
   const pct = marketFeePct(coin, ctx, saved.tier ?? HL_FEE_PCT)
   if (pct === null) return { error: `Hyperliquid's fee for ${name} could not be read just now, so ${name} can't be tested yet. Try again in a minute.\n${againNext()}`, note: 'its fee could not be read just now; ask again in a minute' }
-  if (pct >= FEE_MAX_PCT) return { error: `Your fee comes to ${feeWords(pct)} a side on ${name}, and a test takes fees under 1%.\nNext: /${FEE_COMMAND} 0.045 sets a lower one.`, note: `your fee comes to ${feeWords(pct)} a side here, over the 1% a test takes` }
+  if (pct >= FEE_MAX_PCT) return { error: `Your fee comes to ${feeWords(pct)} a side on ${name}, and a test takes fees under 1%.\nNext: /${FEE_COMMAND}`, note: `your fee comes to ${feeWords(pct)} a side here, over the 1% a test takes` }
   return { pct, from: saved.tier !== undefined ? 'tier' : 'hyperliquid', ...isUnread }
 }
 
@@ -4134,8 +4222,14 @@ const feeExample = (id: BrokerId): string => (BROKERS[id].fee >= 0.5 ? '0.4' : '
 
 const isBrokerId = (word: string): word is BrokerId => (BROKER_IDS as string[]).includes(word)
 
+/** The one place the fees are written (null: all of the member's own go). A look (feeNamed) writes none, so an answer that says "nothing was changed" is true. */
+async function keepFees($: EngineInterface, isLook: boolean, fees: { tier?: number; coins: Record<string, number> } | null): Promise<boolean> {
+  if (isLook) return false
+  return fees ? saveNote($, 'fees', fees) : dropNote($, 'fees')
+}
+
 /** "/lab-fee kraken 0.26": the member's own fee for everything at one broker; "kraken" says it, "kraken reset" goes back to what a new account pays. Null when the words are about something else. */
-async function brokerFee($: EngineInterface, text: string, saved: { tier?: number; coins: Record<string, number> }): Promise<string | null> {
+async function brokerFee($: EngineInterface, text: string, saved: { tier?: number; coins: Record<string, number> }, isLook: boolean): Promise<string | null> {
   const at = /^(kraken|coinbase|binance|bybit)(?:\s+(?:fee\s+)?(\S+))?$/i.exec(text) ?? /^()(kraken|coinbase|binance|bybit)$/i.exec(text)
   const back = /^(\S+)\s+(kraken|coinbase|binance|bybit)$/i.exec(text)
   const id = (at?.[1] || back?.[2] || '').toLowerCase()
@@ -4143,18 +4237,19 @@ async function brokerFee($: EngineInterface, text: string, saved: { tier?: numbe
   const b = BROKERS[id]
   const word = (at ? at[2] : back?.[1])?.toLowerCase()
   const usual = `${feeWords(b.fee)} a side (${b.feeNote})`
-  if (word === undefined) return `Tests on ${b.name} pay ${saved.coins[id] !== undefined ? `${feeWords(saved.coins[id])} a side (yours, set with /${FEE_COMMAND})` : usual}.\nNext: /${FEE_COMMAND} ${id} ${saved.coins[id] !== undefined ? 'reset goes back to what a new account pays there' : `${feeExample(id)} sets yours`}.`
+  const keep = keptFees(saved.coins, id)
+  if (word === undefined) return `Tests on ${b.name} pay ${saved.coins[id] !== undefined ? `${feeWords(saved.coins[id])} a side (yours, set with /${FEE_COMMAND})` : usual}.${keep} ${saved.coins[id] !== undefined ? `/${FEE_COMMAND} ${id} reset takes yours off` : `Yours: /${FEE_COMMAND} ${id} ${feeExample(id)}`}.\nNext: /${FEE_COMMAND}`
   if (/^(?:reset|off|default)$/.test(word)) {
     const coins = { ...saved.coins }
     delete coins[id]
-    if (!(await saveNote($, 'fees', { ...saved, coins }))) return 'The desk could not save that just now, so nothing was changed. Try again in a minute.'
-    return `Tests on ${b.name} pay ${usual} again.\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+    if (!(await keepFees($, isLook, { ...saved, coins }))) return 'The desk could not save that just now, so nothing was changed. Try again in a minute.'
+    return `Tests on ${b.name} pay ${usual} again.${keep}\nNext: /${FEE_COMMAND}`
   }
   if (!/^\d*\.?\d+$/.test(word)) return null
   const v = Number(Number(word).toFixed(4))
-  if (!(v >= 0 && v < FEE_MAX_PCT)) return `A fee a side is between 0 and 1%, so ${word}% can't be right.\nNext: /${FEE_COMMAND} ${id} shows its fee now.`
-  if (!(await saveNote($, 'fees', { ...saved, coins: { ...saved.coins, [id]: v } }))) return 'The desk could not save that just now, so nothing was changed. Try again in a minute.'
-  return `Your ${b.name} fee is set: ${feeWords(v)} a side for every test on ${b.name}.\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+  if (!(v >= 0 && v < FEE_MAX_PCT)) return `A fee a side is between 0 and 1%, so ${word}% can't be right.\nNext: /${FEE_COMMAND} ${id}`
+  if (!(await keepFees($, isLook, { ...saved, coins: { ...saved.coins, [id]: v } }))) return 'The desk could not save that just now, so nothing was changed. Try again in a minute.'
+  return `Your ${b.name} fee is set: ${feeWords(v)} a side for every test on ${b.name}.${keep}\nNext: /${FEE_COMMAND}`
 }
 
 /** /lab-fee alone: every fee the tests use now, and where each comes from. */
@@ -4170,25 +4265,47 @@ async function feeShow($: EngineInterface, saved: { tier?: number; coins: Record
     ...(list.length > 0 ? [`· Markets, ${saved.tier !== undefined ? "your fee scaled by each one's rule" : 'each by its own rule'}: ${list.join(', ')}`] : isDown ? [`· Markets: ${MARKETS_AWAITED}, so their fees show in a minute.`] : []),
     `· Other brokers: ${BROKER_IDS.map(id => `${BROKERS[id].name} ${feeWords(saved.coins[id] ?? BROKERS[id].fee)}${saved.coins[id] !== undefined ? ' (yours)' : ''}`).join(', ')}; what a new account pays, unless yours`,
     ...(own.some(([c]) => !isBrokerId(c)) ? [`· Set one by one: ${own.filter(([c]) => !isBrokerId(c)).map(([c, x]) => `${nameOf(c)} ${feeWords(x)}`).join(', ')}`] : []),
-    `A fee in the ask (fee 0.02) wins over these; deep runs pay Binance's ${feeWords(BINANCE_PICK.pct)}.`,
-    isSet ? `/${FEE_COMMAND} reset goes back to Hyperliquid's fees.\nNext: /${TEST_COMMAND} rsi < 40 hold 10 runs a test with yours.` : `Next: /${FEE_COMMAND} 0.035 sets your own, if Hyperliquid charges you less.`,
+    `A fee in the ask (fee 0.02) wins over these; deep runs of Hyperliquid's coins pay Binance's ${feeWords(BINANCE_PICK.pct)}, a coin at another broker keeps that broker's fee.`,
+    isSet ? `/${FEE_COMMAND} reset goes back to Hyperliquid's fees.\nNext: /${TEST_COMMAND} rsi < 40 hold 10` : `If Hyperliquid charges you less, set your own: /${FEE_COMMAND} 0.035.\nNext: /${TEST_COMMAND} rsi < 40 hold 10`,
   ].join('\n')
 }
+
+/** What a fee line names, where its fee can be shown (" btc kraken"): asked before it is printed, by a look that can save nothing whatever stands in it ("reset btc"). */
+const feeNamed = async ($: EngineInterface, name: string): Promise<string> => (name !== '' && /^Tests on /.test(await feeRun($, name, true)) ? ` ${name}` : '')
 
 /**
  * /lab-fee: the fees the tests use now; "0.035" sets the member's tier fee (markets scale it), "gold 0.05" one coin or
  * market's own, "gold" says its fee, "gold reset" takes its own off, "reset" goes back to Hyperliquid's. "%" is fine.
  */
-async function feeRun($: EngineInterface, typed: string): Promise<string> {
+async function feeRun($: EngineInterface, line: string, isLook = false): Promise<string> {
+  // "reset kraken?", "btc 0.02.": the mark that closes a sentence is no part of a name.
+  const typed = line.trim().replace(/[\s?!.]+$/, '')
+  // "kraken reset?" asks: it shows the fee and how to take it off, and takes nothing off.
+  const RESET = /(?:^|\s)(?:reset|off|default)(?=\s|$)/gi
+  if (/\?[\s?!.]*$/.test(line) && RESET.test(typed)) return feeRun($, typed.replace(RESET, ' ').trim(), true)
   const saved = await savedFees($)
   // A fee is saved with the others, so they are never written over unread.
   if (!saved) return `Your fees could not be read just now, so nothing was changed. Try again in a minute.\n${againNext(`${FEE_COMMAND} ${typed.replace(/\s+/g, ' ')}`.trim())}`
-  const whole = await brokerFee($, typed.replace(/(\d),(\d)/g, '$1.$2').replace(/%/g, ' ').replace(/\s+/g, ' ').trim(), saved)
+  const own = makerFee(typed)
+  if ('shows' in own) return `Tests fill at once and pay the taker fee, so a maker fee sets nothing: they would look better than they should. Nothing was changed.\nNext: /${FEE_COMMAND}${await feeNamed($, own.shows)}`
+  const cut = feeTail(own.typed)
+  const plain = `${cut.rest}${cut.tail}`.replace(/(\d),(\d)/g, '$1.$2').replace(/%/g, ' ').replace(/\s+/g, ' ').trim()
+  const whole = await brokerFee($, plain, saved, isLook)
   if (whole !== null) return whole
+  // "eth 0.02 sol 0.03", "0.02 eth 0.03 sol": two fees in one line; the line below sets the one said before the other. In the
+  // member's own words: "kraken 0.25 coinbase 0.5" is Kraken's fee, not the one of the chart's coin there.
+  const NUM = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
+  const all = marketWords(plain)
+  const fees = all.flatMap((w, i) => (NUM.test(w) ? [i] : []))
+  if (fees.length > 1) {
+    const at = fees[0] || fees[1] || 0
+    const one = await feeNamed($, all.slice(fees[0] ? 0 : 1, at).join(' '))
+    return `One fee at a time, so nothing was changed.\nNext: /${FEE_COMMAND}${one && `${one} ${all[fees[0] as number]}`}`
+  }
   // "btc kraken 0.2", "btc/eur on kraken": one coin there, by its full name from here on.
-  const named = namesBroker(typed) ? await brokerText($, typed, (await read($, chart))?.coin ?? null) : { text: typed }
-  if ('error' in named) return `${named.error}\nNext: /${FEE_COMMAND} shows the fees the tests use.`
-  const args = named.text
+  const named = namesBroker(cut.rest) ? await brokerText($, cut.rest, (await read($, chart))?.coin ?? null) : { text: cut.rest }
+  if ('error' in named) return `${named.error}\nNext: /${FEE_COMMAND}`
+  const args = `${named.text}${cut.tail}`
   // "0,035" is 0.035, as many write it. "0.035 now", "reset for now": the word goes (alone, "now" is the ServiceNow
   // stock, and NOW in capitals too).
   const text = args.replace(/(\d),(\d)/g, '$1.$2').replace(/%/g, ' ').replace(/\s+/g, ' ').trim().replace(/(\S)\s+(?:[Ff]or\s+)?[Nn]ow[.!]*$/, '$1')
@@ -4198,11 +4315,10 @@ async function feeRun($: EngineInterface, typed: string): Promise<string> {
   const unsaved = `The desk could not save that just now, so nothing was changed. ${again}`
   if (lower === '' || lower === 'show' || lower === 'list' || lower === 'help') return feeShow($, saved)
   if (lower === 'reset' || lower === 'off' || lower === 'default') {
-    if (!(await dropNote($, 'fees'))) return unsaved
+    if (!(await keepFees($, isLook, null))) return unsaved
     const list = await feeMarkets($, { coins: {} }, await marketNow($).catch(() => null))
-    return `Back to Hyperliquid's fees: ${feeWords(HL_FEE_PCT)} a side on crypto coins, and each market by its own rule${list[0] ? ` (${list[0]})` : ''}. ${isSet ? 'Your own fees are gone.' : 'You had set none.'}\nNext: /${FEE_COMMAND} shows them.`
+    return `Back to Hyperliquid's fees: ${feeWords(HL_FEE_PCT)} a side on crypto coins, and each market by its own rule${list[0] ? ` (${list[0]})` : ''}. ${isSet ? 'Your own fees are gone.' : 'You had set none.'}\nNext: /${FEE_COMMAND}`
   }
-  const NUM = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
   let words = marketWords(text)
   // "0.05 gold" reads as "gold 0.05"; an everyday word after it ("0.035 net") is refused below, once it is known to be a market.
   const isAfter = words.length === 2 && everydayWord(words[1] ?? '') && (NUM.test(words[0] ?? '') || /^(?:reset|off|default)$/i.test(words[0] ?? ''))
@@ -4217,47 +4333,48 @@ async function feeRun($: EngineInterface, typed: string): Promise<string> {
   const v = Number(Number(last).toFixed(4))
   const isBad = isNum && !(v >= 0 && v < FEE_MAX_PCT)
   // On one name, its fee now: an example fee there could be far above the one it pays (NVDA's is 0.009%).
-  const bad = (cmd: string) => `A fee a side is between 0 and 1%, so ${Number(last)}% can't be right.\nNext: /${FEE_COMMAND} ${cmd === '' ? '0.035 sets yours to 0.035% a side' : `${cmd} shows its fee now`}.`
+  const bad = (cmd: string) => `A fee a side is between 0 and 1%, so ${Number(last)}% can't be right.${cmd === '' ? ` Say it like /${FEE_COMMAND} 0.035.` : ''}\nNext: /${FEE_COMMAND}${cmd === '' ? '' : ` ${cmd}`}`
   if (isBad && name === '') return bad('')
   if (isNum && name === '') {
-    if (!(await saveNote($, 'fees', { ...saved, tier: v }))) return unsaved
+    if (!(await keepFees($, isLook, { ...saved, tier: v }))) return unsaved
     const list = await feeMarkets($, { ...saved, tier: v }, await marketNow($).catch(() => null))
     const own = Object.entries(saved.coins).filter(([c]) => !isBrokerId(c))
     const stay = own.length > 0 ? ` Fees you set one by one stay: ${own.map(([c, x]) => `${nameOf(c)} ${feeWords(x)}`).join(', ')}.` : ''
-    return `Your fee is set: ${feeWords(v)} a side on crypto coins. Markets scale it by their own rule${list.length > 0 ? `: ${list.join(', ')}` : ''}.${stay} Tests, the Swarm and the Workshop use it from now on, kept by the desk on this PC; runs on years of Binance candles (the Workshop's usual on crypto) pay Binance's ${feeWords(BINANCE_PICK.pct)}.\nNext: /${TEST_COMMAND} rsi < 40 hold 10 runs a test with it.`
+    return `Your fee is set: ${feeWords(v)} a side on crypto coins. Markets scale it by their own rule${list.length > 0 ? `: ${list.join(', ')}` : ''}.${stay} Tests, the Swarm and the Workshop use it from now on, kept by the desk on this PC; runs on years of Binance candles (the Workshop's usual on crypto) pay Binance's ${feeWords(BINANCE_PICK.pct)}.\nNext: /${TEST_COMMAND} rsi < 40 hold 10`
   }
   // One coin or market by name: its fee now, set, or back to the usual.
   const m = await marketNow($).catch(() => null)
   if (!m) return `Hyperliquid is not answering just now, so ${name} could not be checked${isNum || isReset ? ' and nothing was changed' : ''}. ${again}`
-  const coin = findMarket(m, name)
+  // A coin typed alone is the one at the chart's broker, as the test after it takes it.
+  const coin = await atBrokerOr($, m, name)
   if (!coin && isBad && marketAwaited(m, name)) return bad(cmdOf(marketKeyOf(name)))
   // "0.035 net", "reset coin": a word after the fee, not the market; nothing changed, and no fee to set on the market offered.
   const asWord = (listed: string | null, next?: string) =>
-    `Nothing was changed: "${name}" after the ${isNum ? 'fee' : 'reset'} reads as a word here${listed ? ` (${listed} in capitals is the market)` : ''}.\nNext: /${FEE_COMMAND} ${next ?? (isNum ? `${last} sets yours.` : 'shows the fees the tests use.')}`
+    `Nothing was changed: "${name}" after the ${isNum ? 'fee' : 'reset'} reads as a word here${listed ? ` (${listed} in capitals is the market)` : ''}.\nNext: /${FEE_COMMAND}${next ? ` ${next}` : isNum ? ` ${last}` : ''}`
   if (!coin && isAfter && !isBad && marketAwaited(m, name)) return asWord(null)
   if (!coin && marketAwaited(m, name)) return `${MARKETS_AWAITED}, so ${awaitedNames(name)}'s fee can't be ${isNum || isReset ? 'set' : 'shown'}. ${again}`
-  if (!coin) return `No Hyperliquid perp or market named ${name.toUpperCase()}.\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+  if (!coin) return `No Hyperliquid perp or market named ${name.toUpperCase()}.\nNext: /${FEE_COMMAND}`
   // Out of range, said once the name is known to be a coin or market, so the Next line runs.
   if (isBad) return bad(cmdOf(coin))
   // "reset net" with your own fee on NET: still the word, and the Next line takes that fee off, name first.
   if (isAfter && isMarket(coin)) return asWord(nameOf(coin), isReset && coin in saved.coins ? `${cmdOf(coin)} reset` : undefined)
   const nm = nameOf(coin)
   if (isNum) {
-    if (!(await saveNote($, 'fees', { ...saved, coins: { ...saved.coins, [coin]: v } }))) return unsaved
+    if (!(await keepFees($, isLook, { ...saved, coins: { ...saved.coins, [coin]: v } }))) return unsaved
     const binance = isMarket(coin) || isBrokerCoin(coin) ? '' : ` Runs on years of Binance candles pay Binance's ${feeWords(BINANCE_PICK.pct)}.`
-    return `${nm}'s fee is set: ${feeWords(v)} a side for every test on ${nm}. Other coins and markets keep theirs.${binance}\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+    return `${nm}'s fee is set: ${feeWords(v)} a side for every test on ${nm}. Other coins and markets keep theirs.${binance}\nNext: /${FEE_COMMAND}`
   }
   const had = coin in saved.coins
   if (isReset && had) {
     const coins = { ...saved.coins }
     delete coins[coin]
-    if (!(await saveNote($, 'fees', { ...saved, coins }))) return unsaved
+    if (!(await keepFees($, isLook, { ...saved, coins }))) return unsaved
   }
   const now = await feeFor($, coin, null, m)
   const pays = 'error' in now ? `Hyperliquid's fee for ${nm} could not be read just now.` : `Tests on ${nm} pay ${feeWords(now.pct)} a side (${feeSource(now, coin)}).`
-  if (isReset) return `${had ? `${nm}'s own fee is gone.` : `${nm} had no fee of its own.`} ${pays}\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+  if (isReset) return `${had ? `${nm}'s own fee is gone.` : `${nm} had no fee of its own.`} ${pays}\nNext: /${FEE_COMMAND}`
   // Never an example fee to set: followed as it is, it could make every later test there pay far more than now.
-  return `${pays}${had ? ` /${FEE_COMMAND} ${cmdOf(coin)} reset removes your own.` : ''}\nNext: /${FEE_COMMAND} shows the fees the tests use.`
+  return `${pays}${had ? ` /${FEE_COMMAND} ${cmdOf(coin)} reset removes your own.` : ''}\nNext: /${FEE_COMMAND}`
 }
 
 /** Most coins in one test across coins: each may need its funding read first. */
@@ -4265,6 +4382,19 @@ const ACROSS_MAX = 5
 
 /** The chart shown now (for code where `read` names something else). */
 const chartShown = ($: EngineInterface) => read($, chart)
+/** The chart open by now: a hook reads the one that was open when it began, an update is given the newest. */
+async function chartByNow($: EngineInterface): Promise<ChartView | null> {
+  let now = await read($, chart)
+  await update($, chart, v => (now = v))
+  return now
+}
+
+/** A typed mark without the chart's own coin and broker (markPlace); one for another chart is not `done` here, for the line would stand on the wrong one. */
+async function markHere($: EngineInterface, text: string, done = 'drawn'): Promise<{ text: string } | { error: string }> {
+  const here = (await read($, chart))?.coin
+  const at = here ? markPlace(text, here, await read($, market)) : { text }
+  return 'text' in at ? at : { error: `The chart shows ${nameOf(here ?? '')}, so nothing was ${done} for ${at.other}. Open it first.\nNext: /${CHART_COMMAND} ${at.next}` }
+}
 
 /**
  * SPX on Hyperliquid is a crypto coin, not the index: said once where a member typed it and the S&P 500 is listed,
@@ -4350,6 +4480,7 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
       return withSpx($, asked, await runTestTool($, bare))
     }
   }
+  const began = await chartShown($)
   const size = sizeOf(input.size)
   const fillTry = `Next: /${TEST_COMMAND} rsi < 30 exit rsi > 50 fill live size 1000`
   if (size === 'bad') return `Test: size takes a dollar amount, e.g. size 1000.\n${fillTry}`
@@ -4373,11 +4504,14 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
     if (twice) return `Test: ${twice === 'side' ? 'long or short' : twice === 'take' ? '"take profit"' : `"${twice}"`} is said in enter and in its own field; say it once, e.g. enter rsi < 30, exit rsi > 50.`
     input = { ...input, enter: whole.enter, exit: whole.exit ?? input.exit, hold: whole.hold ?? input.hold, side: whole.side ?? input.side, fee: whole.fee ?? input.fee, stop: whole.stop ?? input.stop, take: whole.take ?? input.take, coins: whole.coins ?? input.coins, interval: input.interval ?? whole.interval }
   }
+  for (const k of ['enter', 'exit'] as const) if (typeof input[k] === 'string') input = { ...input, [k]: bareRule(input[k] as string) }
   // A fee in the ask wins, as the test takes it (in %, to 4 decimals as every reply says it); with none, the coin's own
   // is found once the coin is known.
   const feeAsked = feePct(input.fee)
   const badFee = feeRefused(input.fee)
   if (badFee) return `Test: a fee a side is between 0 and 1%, so ${badFee} can't be right. Nothing ran, so no try is counted. With no fee given, a test pays the usual one.\nNext: ask Claude "the same test with fee 0.05"`
+  const badHold = outOfRange('Test', 'hold', input.hold)
+  if (badHold) return badHold
   const parsed = parseTest(feeAsked !== null ? { ...input, fee: feeAsked } : input)
   if ('error' in parsed) return parsed.error
   const clash = intervalClash(parsed, input.interval, whole?.interval)
@@ -4430,7 +4564,7 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   if ('error' in target) return target.error
   const { coin, interval } = target
   const fileName = 'name' in target && typeof target.name === 'string' ? target.name : null
-  const refused = fileName ? fileRefuses(fileName, { usesFunding: spec.enter.usesFunding || spec.exit?.usesFunding === true, oi: extrasOfSpecs([spec]).oi }) : null
+  const refused = fileName ? fileRefuses(fileName, { usesFunding: spec.enter.usesFunding || spec.exit?.usesFunding === true, oi: extrasOfSpecs([spec]).oi, noVolume: readsVolume([spec.enter.text, spec.exit?.text]) ? noVolumeOf(target) : null }) : null
   if (refused) return refused
   // A market: no years of Binance history and no open interest words, said before anything is read or counted.
   const no = fileName ? null : (marketNo(coin, deep, extrasOfSpecs([spec]).oi) ?? spotNo(coin, spec.enter.usesFunding || spec.exit?.usesFunding === true))
@@ -4439,9 +4573,9 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const pick = fileName ? null : deep && feeAsked === null && !isBrokerCoin(coin) ? BINANCE_PICK : await feeFor($, coin, feeAsked)
   if (pick && 'error' in pick) return pick.error
   if (pick && pick.from !== 'asked' && pick.from !== 'binance') spec = { ...spec, fee: pick.pct / 100 }
-  // The rule as a Next line says it: with its fee only when one was asked (always written, 0.045 too) or deep's, so
-  // the next test finds its own.
-  const words = feeAsked !== null ? specWords(spec) : deep ? testWords(spec) : testWords({ ...spec, fee: FEE_DEFAULT })
+  // The rule as a Next line says it: with its fee only when one was asked (always written, 0.045 too), so the next test
+  // finds its own (deep's is Binance's again, a Kraken coin's is Kraken's).
+  const words = askWords()
   const name = nameOf(coin)
   // The order book now (one l2Book read), for live-like fills and the thin-market line: asked before the history so it
   // comes in while the test runs, and taken at reply time. None for a candle file or deep (Binance's candles and fees),
@@ -4449,23 +4583,26 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const isPractice = await practiceOn($)
   let ask = fileName || deep || isPractice ? null : bookAsk($, coin)
   const isOwn = readsVolume([spec.enter.text, spec.exit?.text])
+  const isFixed = fixedVolume([spec.enter.text, spec.exit?.text])
   const got = await labHistory($, coin, interval, deep, isOwn)
-  if ('error' in got && got.isRefused && deep && !isMarket(coin)) {
-    // Binance does not serve this place (451) or refuses it (403): the same test on Hyperliquid's own candles, said in
+  if ('error' in got && (got.isRefused || got.isNone) && deep && !isMarket(coin)) {
+    // Binance does not serve this place (451), refuses it (403) or has no such pair: the same test on the coin's own candles, said in
     // one line, and no hint after it points back to "deep".
     // It says the test ran there only when it did: too few candles, or funding held, ran nothing there either.
     const said = /^(Binance [^,]+),/.exec(got.error)?.[1] ?? 'Binance refused the request from here'
     const ran = { is: false }
     const again = await runTestTool($, { ...input, coin, interval, deep: false, isDeepRefused: true, ran })
     return ran.is
-      ? `${said}, so this test ran on Hyperliquid's own candles instead of years of Binance's.\n${again}`
-      : `${said}, so the test went to Hyperliquid's own candles instead, and it could not run there either:\n${again}`
+      ? `${said}, so this test ran on ${venueOf(coin)}'s own candles instead of years of Binance's.\n${again}`
+      : `${said}, so the test went to ${venueOf(coin)}'s own candles instead, and it could not run there either:\n${again}`
   }
   if ('error' in got) return historyError(got)
   let candles = got
   const away = fileName ? null : await replayAway($, coin, interval)
   // What this rule needs: 200 at least, more when its averages take longer to settle.
   const need = Math.max(200, candlesNeeded(specWarmup(spec), 1))
+  const gone = candles.length < 200 && !fileName ? goneSay('Test', coin, `${TEST_COMMAND} BTC ${words} on ${interval}${deep ? ' deep' : ''}`) : ''
+  if (gone !== '') return gone
   if (candles.length < 200) return fileName ? `Test: ${fileName} has only ${candles.length} closed candles, too few for seen and unseen parts (${need} needed).\nNext: ask Claude "how do I export more candles from TradingView?"` : `Test: ${name} ${interval} has only ${candles.length} closed candles so far, too few for seen and unseen parts (${need} needed).${away ? `\n${away}` : ` A shorter timeframe has more candles.\nNext: /${TEST_COMMAND} ${cmdOf(coin)} ${words} on ${SHORTER[interval] ?? '1h'}${deep ? ' deep' : ''}`}`
   // Averages still settling where the unseen part starts: one plain line, nothing run, no try counted.
   if (!seenFits(specWarmup(spec), candles.length, 1)) return `${noDeepOn(coin, testText(honestTest(spec, { enter: String(input.enter) }, candles, [], 0, { venue: fileName ? `your file ${fileName}` : venueHere(coin, interval, deep, candles) }), fileName ? coin : name, interval, 0), input.isDeepRefused === true)}\nNothing ran, so no try is counted.${away ? `\n${away}` : ''}`
@@ -4474,6 +4611,10 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   // Funding that stopped partway would count its latest hours as none and judge the unseen part on part of its costs:
   // held, as across coins holds it, before any try is counted or anything pinned.
   if (!read.isComplete) return fundingHeld('Test', deep ? 'Binance' : venueOf(coin), name, 'no try is counted')
+  // A gauge the rule reads that is on no candle at all: held the same way, never a rule "without trades".
+  const mustRead = extrasOfSpecs([spec])
+  const unread = noSeries(await attachExtras($, coin, interval, candles, mustRead), mustRead)
+  if (unread) return heldSaid('Test', unread, 'nothing is judged yet and no try is counted', againNext(fileName ? undefined : `${TEST_COMMAND} ${cmdOf(coin)} ${words} on ${interval}${deep ? ' deep' : ''}${isLive ? ` fill live${size !== null ? ` size ${size}` : ''}` : ''}`), `test a rule on ${fileName ?? `${name} ${interval}`}`)
   // The tour's test in practice (the typed test and the test tool pass `ended`): the test runs now, so practice ends
   // here, its score said, and the candles and funding are read again live (the copies just read, without the replay
   // cut). A test that could not run (its words, the history or the funding) left practice on.
@@ -4520,7 +4661,7 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   if (led.older > 0) notes.push(couldNotRun(led.older, said))
   notes.push(earlier.late)
   notes.push(leftNote(name, result.luck?.left))
-  if (!fileName) notes.push(seamNote(coin, interval, deep, tested, isOwn), spec.side === 'short' && isSpot(coin) ? `A short on ${venueOf(coin)} spot needs its margin trading.` : '')
+  if (!fileName) notes.push(seamNote(coin, interval, deep, tested, isOwn, isFixed), spec.side === 'short' && isSpot(coin) ? `A short on ${venueOf(coin)} spot needs its margin trading.` : '')
   notes.push(peek)
   const fundLine = notes.filter(x => x !== '').join('\n')
   let onChart = 0
@@ -4535,9 +4676,10 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
     const isPinned = await pinsHere($, coin, interval)
     const hadLayer = await hasLayer($, coin, 'test')
     const since = await $.clock.now()
-    onChart = await pinLayer($, coin, interval, 'test', tradeLayer(result.unseen.trades, tested, spec, '#8bc34a'))
+    onChart = await pinLayer($, coin, interval, 'test', tradeLayer(result.unseen.trades, tested, spec, '#8bc34a'), false, began)
     await keepDrop($, coin, interval, drop, since, best)
     if (isPinned) kept = await tradesKept($, { coin, interval, layer: 'test', rows: tradeRows(result.unseen.trades, tested, spec), on: onChart, tested, isDeep: deep, ink: '#8bc34a', at: ranAt, hadLayer })
+    onChart = Math.max(0, onChart)
   }
   // A run that left the chart as it was (mark: false, practice on another chart, a candle file) still writes its list,
   // as a file only: the chart's own list and Trades menu stay the last pinned run's.
@@ -4548,16 +4690,21 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   result.isExtraMissing = ownBusy.length > 0
   const held = result.luck?.survives === true && result.unseen.total > 0 && result.unseen.avg > 0
   const isMkt = isMarket(coin)
+  // No years of Binance candles for a market, a euro pair, or a rule on a fixed volume (Binance's is another).
+  const noDeep = !hasYears(coin) || isFixed
   // Too few unseen trades: deep reads years of candles, but not on a market (Binance has none), so a shorter interval there.
   // A typed /lab-test runs on the chart's coin (and interval, unless it names one): tested elsewhere, the Next line asks
   // Claude for the same coin or market, so it never runs on the chart's and spends a try there.
-  const onView = await chartShown($)
+  const onView = await chartByNow($)
   // A live-fill run's next command keeps its words where live-like fills run (not with deep, nor across).
   const again = isLive ? `fill live${size !== null ? ` size ${size}` : ''}` : ''
   const eachTry = ' (each change counts as a try).'
-  const more = deep || input.isDeepRefused === true || (isMkt && !['1w', '1d', '4h'].includes(interval))
-    ? `A looser entry gives more unseen trades${eachTry}\nNext: ask Claude "loosen the entry a little so the test has more unseen trades"`
-    : isMkt
+  const isNever = result.seen.n + result.unseen.n === 0 && neverMet(words, tested.length)
+  // Deep is offered where Binance has the coin; asked only when it would be.
+  const hasNoYears = noDeep || (!deep && !isNever && result.unseen.n < MIN_UNSEEN && !(await binanceHas($, coin)))
+  const more = deep || isNever || input.isDeepRefused === true || (hasNoYears && !['1w', '1d', '4h'].includes(interval))
+    ? `${isNever ? 'No candle met this rule, so there is no trade to judge. ' : ''}A looser entry gives more unseen trades${eachTry}\nNext: ask Claude "loosen the entry a little${onView?.coin === coin && onView.interval === interval ? '' : ` on ${name} ${interval}`} so the test has more unseen trades"`
+    : hasNoYears
       ? onView?.coin === coin
         ? `Shorter candles give more trades${eachTry}\nNext: /${TEST_COMMAND} ${words} on ${SHORTER[interval] ?? '1h'}${again && ` ${again}`}`
         : `Shorter candles give more trades${eachTry}\nNext: ask Claude "test ${words} on ${name} ${SHORTER[interval] ?? '1h'}${again && ` with ${again}`}"`
@@ -4614,7 +4761,7 @@ async function runTestTool($: EngineInterface, input: { enter?: unknown; exit?: 
   const picture = await testPicture($, result, tested, name, cmdOf(coin), interval, ranAt, kept?.file)
   // Every unseen trade, one row each, beside the picture: for the member's AI to read or build on.
   const listLine = kept && kept.file !== '' ? `Test trades: ${kept.file} (every unseen trade, one row each).\n` : ''
-  return `${noDeepOn(coin, headSaid, input.isDeepRefused === true)}\n${fundLine ? `${fundLine}\n` : ''}${picture}${listLine}${away ?? next}\n${runSources(coin, interval, deep, used, isOwn)}`
+  return `${noDeepOn(coin, headSaid, noDeep || input.isDeepRefused === true)}\n${fundLine ? `${fundLine}\n` : ''}${picture}${listLine}${away ?? next}\n${runSources(coin, interval, deep, used, isOwn)}`
 }
 // (end of runTestTool)
 
@@ -4743,7 +4890,7 @@ async function testPicture($: EngineInterface, result: TestResult, candles: read
  * "... on s&p 500 4h") in a typed test, only when the rule doesn't read with it left in: the name as typed, the rule
  * without it (an interval said with it moved to the end) and the read it was found in. Null otherwise.
  */
-async function testNamed($: EngineInterface, text: string): Promise<{ coin: string; rest: string; m: Market | null } | null> {
+async function testNamed($: EngineInterface, text: string): Promise<{ coin: string | null; rest: string; m: Market | null } | null> {
   const reads = (s: string) => {
     const t = parseTestWords(s)
     return t !== null && !('error' in parseTest(t))
@@ -4752,13 +4899,21 @@ async function testNamed($: EngineInterface, text: string): Promise<{ coin: stri
   const m = await marketNow($).catch(() => null)
   // With no prices read at all any word may be a name: the test then says that Hyperliquid is not answering.
   const isName = (w: string) => w !== '' && !intervalOf(w) && (m === null || findMarket(m, w) !== null || marketAwaited(m, w))
-  const first = marketWords(text.trim())[0] ?? ''
-  if (isName(first)) {
+  const words = marketWords(text.trim())
+  const first = words[0] ?? ''
+  // "btc eth sol rsi < 30 hold 10": the same test on each of them.
+  const n = words.findIndex(w => !isName(w) || isRuleStart(w))
+  if (n >= 2 && n <= ACROSS_MAX && m !== null && !/\sacross\s/i.test(text)) {
+    const rest = `${words.slice(n).join(' ')} across ${words.slice(0, n).join(' ')}`
+    if (reads(rest)) return { coin: null, rest, m }
+  }
+  if (isName(first) && !isRuleStart(first)) {
     const raw = new RegExp(`^\\s*\\S+(?:\\s+\\S+){${first.split(/\s+/).length - 1}}`).exec(text)?.[0] ?? ''
     let rest = text.slice(raw.length).trim()
     const iv = /^(?:on\s+)?(1m|5m|15m|1h|4h|1d|1w)\s+/i.exec(rest)
     if (iv) rest = `${rest.slice(iv[0].length)} on ${(iv[1] ?? '').toLowerCase()}`
-    if (reads(rest)) return { coin: first, rest, m }
+    // The coin is known, so what does not read is named in the rest, never the coin.
+    if (reads(rest) || (m !== null && rest !== '')) return { coin: first, rest, m }
   }
   // The last "on <name>", with an interval after it or not.
   const last = /\s+on\s+((?:(?!\s+on\s).)+?)(?:\s+(?:on\s+)?(1m|5m|15m|1h|4h|1d|1w))?[\s.!]*$/i.exec(text)
@@ -4802,12 +4957,12 @@ async function runAcross($: EngineInterface, spec: TestSpec, input: { enter?: un
       : deep && paid.length === 0
         ? `Fee ${feeWords(BINANCE_PICK.pct)} a side (Binance's fee)${fundWords([...ran], "each coin's")}`
         : `Each coin's own fee a side (${paid.map(f => `${f.name} ${feeWords(f.pick.pct)}`).join(', ')}: ${whose})${fundWords([...ran], 'its')}`
-  const text = acrossText(rows, interval).replace(/Fee \d+\.\d{3}% a side and each coin's real funding\./, () => head)
+  const text = acrossText(rows, interval).replace(/^(Test across \d+ coins on \w+):/, (all, s: string) => (deep && !isRefused && ran.size > 0 ? `${s}, on Binance:` : all)).replace(/Fee \d+\.\d{3}% a side and each coin's real funding\./, () => head)
   // SPX typed: a crypto coin here, not the index.
   const spx = rows.some(r => r.coin === 'SPX' && r.r !== null) ? spxNote(await marketNow($).catch(() => null), asked.find(t => /^spx$/i.test(bareWord(t))), 'SPX', 'sp500') : ''
   // One coin on its own runs on the chart's coin, a market too; the fee stays out unless asked (then always written,
-  // 0.045 too), so that coin's own is found. Binance's fee goes with deep only: refused, the Next runs without either.
-  const words = feeAsked !== null ? specWords(spec) : deep && !isRefused ? testWords(spec) : testWords({ ...spec, fee: FEE_DEFAULT })
+  // 0.045 too), so that coin's own is found, deep's as well: never one the desk filled in, said as if it had been asked.
+  const words = feeAsked !== null ? specWords(spec) : testWords({ ...spec, fee: FEE_DEFAULT })
   // A deep test can't run on a market chart (Binance has no markets): the Next line opens a coin first.
   const view = (await read($, chart))?.coin
   const isMarketChart = deep && !isRefused && isMarket(view)
@@ -4831,11 +4986,11 @@ async function runAcross($: EngineInterface, spec: TestSpec, input: { enter?: un
   const isDeepMarkets = !ranRow && deep && isMarkets && names.length > 0
   const deepTail = deep && !isRefused ? ' deep' : ''
   const next = isDeepMarkets
-    ? `Without deep it runs on Hyperliquid's own candles${isWaiting ? ', in a minute' : ''}.\nNext: /${TEST_COMMAND} ${feeAsked !== null ? specWords(spec) : testWords({ ...spec, fee: FEE_DEFAULT })} across ${names.join(' ')} on ${interval}`
+    ? `Without deep it runs on Hyperliquid's own candles${isWaiting ? ', in a minute' : ''}.\nNext: /${TEST_COMMAND} ${words} across ${names.join(' ')} on ${interval}`
     : // Binance refused deep (a location it does not serve) and nothing ran: the coins asked, without deep, each at its own fee.
       !ranRow && isRefused && names.length >= 2
-      ? `Without deep it runs on Hyperliquid's own candles${isWaiting ? ', in a minute' : ''}.\nNext: /${TEST_COMMAND} ${words} across ${names.join(' ')} on ${interval}`
-    : isNoRowElsewhere && isWaiting && names.length > 0
+      ? `Without deep it runs on ${[...new Set(there.map(venueOf))].join("'s and ")}'s own candles${isWaiting ? ', in a minute' : ''}.\nNext: /${TEST_COMMAND} ${words} across ${names.join(' ')} on ${interval}`
+    : !ranRow && isWaiting && names.length > 0
       ? `Try again in a minute.\n${againNext(`${TEST_COMMAND} ${words} across ${names.join(' ')} on ${interval}${deepTail}`)}`
       : isNoRowElsewhere && isTooFew && names.length >= 2 && interval !== '1m'
         ? `A shorter timeframe has more candles.\nNext: /${TEST_COMMAND} ${words} across ${names.join(' ')} on ${SHORTER[interval] ?? '1h'}${deepTail}`
@@ -4917,7 +5072,7 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
     }
     const got = await labHistory($, coin, interval, deep, readsVolume([s.enter.text, s.exit?.text]))
     if ('error' in got) isRefused ||= got.isRefused === true
-    if ('error' in got) rows.push({ coin: name, r: null, note: deep ? got.error.replace(/\.$/, '') : 'could not read its history just now' })
+    if ('error' in got) rows.push({ coin: name, r: null, note: deep || got.there ? got.error.replace(/\.$/, '') : 'could not read its history just now' })
     else if (got.length < 200) rows.push({ coin: name, r: null, note: `only ${got.length} closed candles, too few (${Math.max(200, candlesNeeded(specWarmup(s), 1))} needed)` })
     else {
       if (!seenFits(specWarmup(s), got.length, 1)) {
@@ -4940,6 +5095,12 @@ async function acrossRows($: EngineInterface, spec: TestSpec, raw: { enter: stri
       const extra = await attachExtras($, coin, interval, usesFunding ? fundingOn(got, read, interval) : got, extrasOfSpecs(all))
       // The Workshop's verdict never stands on a coin whose series was not all read (its source busy): it says so instead.
       const late = own.times === undefined ? [] : busyIn(extra.busy, [s])
+      // And no coin is judged on a gauge that is on none of its candles.
+      const no = noSeries(extra, extrasOfSpecs([s]))
+      if (no && late.length === 0) {
+        rows.push({ coin: name, r: null, note: `${no.why}${no.isAgain ? '; ask again in a minute' : ''}` })
+        continue
+      }
       if (late.length > 0) {
         rows.push({ coin: name, r: null, note: `${busyWords(late)}; ask again in a minute` })
         continue
@@ -4980,6 +5141,7 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
   // Rules joined with commas read as one rule; a comma inside ( ) belongs to a formula, so only those outside count.
   const commaHint = (xs: readonly string[]) => (xs.some(x => x.replace(/\([^()]*\)/g, '').replace(/\bacross\b.*$/i, '').includes(',')) ? ' Put ; or a new line between rules, not a comma.' : '')
   if (list.length < SWARM_MIN) return usage(commaHint(list))
+  const began = await chartShown($)
   // A fee no test takes, given for all or in one rule: said back, and none of the rules runs.
   const feeNo = (fee: string) => `Swarm: a fee a side is between 0 and 1%, so ${fee} can't be right. Nothing ran, so no try is counted. With no fee given, a rule pays the usual one.\nNext: ask Claude "the same rules with fee 0.05"`
   const badFee = feeRefused(input.fee)
@@ -5000,6 +5162,8 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
     }
     const badOwn = feeRefused(t.fee)
     if (badOwn) return feeNo(`${badOwn} (${w.trim()})`)
+    const badHold = outOfRange('Swarm', 'hold', t.hold, w)
+    if (badHold) return badHold
     // A rule no candle can make true: said with the form that works, never run or counted.
     const never = neversIn(parsed.enter.parts, parsed.exit?.parts)
     if (never) {
@@ -5042,7 +5206,8 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
   if (pick && pick.from !== 'binance') for (const r of all) if (!r.given) r.spec = { ...r.spec, fee: pick.pct / 100 }
   // On a candle file, rules that read funding or open interest (a perp's) are left out and said; on a market, open interest.
   const perpOnly = (s: TestSpec) => s.enter.usesFunding || s.exit?.usesFunding === true || extrasOfSpecs([s]).oi
-  const cant = (s: TestSpec) => (fileName ? perpOnly(s) : (isMkt && extrasOfSpecs([s]).oi) || (isSpot(coin) && (s.enter.usesFunding || s.exit?.usesFunding === true)))
+  const noVolume = noVolumeOf(target)
+  const cant = (s: TestSpec) => (fileName ? perpOnly(s) || (noVolume !== null && readsVolume([s.enter.text, s.exit?.text])) : (isMkt && extrasOfSpecs([s]).oi) || (isSpot(coin) && (s.enter.usesFunding || s.exit?.usesFunding === true)))
   const noFile = all.filter(r => cant(r.spec))
   // A rule that names another interval is left out, not quietly run on this one; past SWARM_MAX rules, said too.
   const elsewhere = all.filter(r => r.iv !== null && r.iv !== interval)
@@ -5059,7 +5224,7 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
     else specs.push(r.spec)
   }
   const away = elsewhere.length > 0 ? `On another timeframe than ${interval}, left out: ${elsewhere.slice(0, 5).map(r => r.w).join(' · ')}${elsewhere.length > 5 ? ` and ${elsewhere.length - 5} more` : ''}.` : ''
-  const fileNote = noFile.length > 0 ? `Left out on ${fileName ?? name} (${fileName ? "funding and open interest are a crypto perp's" : isSpot(coin) ? "funding is a perp's, and this is spot" : 'open interest words are for crypto coins'}): ${noFile.slice(0, 3).map(r => r.w).join(' · ')}${noFile.length > 3 ? ` and ${noFile.length - 3} more` : ''}.` : ''
+  const fileNote = noFile.length > 0 ? `Left out on ${fileName ?? name} (${fileName ? [noFile.some(r => perpOnly(r.spec)) ? "funding and open interest are a crypto perp's" : '', noFile.some(r => !perpOnly(r.spec)) ? `the file ${noVolume}` : ''].filter(x => x !== '').join(', and ') : isSpot(coin) ? "funding is a perp's, and this is spot" : 'open interest words are for crypto coins'}): ${noFile.slice(0, 3).map(r => r.w).join(' · ')}${noFile.length > 3 ? ` and ${noFile.length - 3} more` : ''}.` : ''
   if (fileName && specs.length < SWARM_MIN) return `Swarm: only ${specs.length} rule${specs.length === 1 ? '' : 's'} to run on ${fileName}, ${SWARM_MIN} needed. ${[neverNote, away, fileNote].filter(x => x !== '').join(' ')}`.trim() + ` Vix works on any market.\nNext: ask Claude "a swarm on ${fileName} with rules on price and indicators, all on ${interval}"`
   if (specs.length < SWARM_MIN) return `Swarm: only ${specs.length} rule${specs.length === 1 ? '' : 's'} on ${name} ${interval}, ${SWARM_MIN} needed. ${[neverNote, away, fileNote].filter(x => x !== '').join(' ')}\nNext: ask Claude "${elsewhere.length > 0 ? `the left-out rules as a swarm on ${name} ${elsewhere[0]?.iv ?? interval}` : fileNote !== '' ? `a swarm on ${name} ${interval} with rules on price and indicators` : `find me something on ${name} ${interval}`}"`
   const overNote = over.length > 0 ? `${over.length === 1 ? '1 rule' : `${over.length} rules`} left out: ${SWARM_MAX} rules at most in one swarm (${over.slice(0, 3).join(' · ')}${over.length > 3 ? ` and ${over.length - 3} more` : ''}).` : ''
@@ -5078,13 +5243,13 @@ async function runSwarmTool($: EngineInterface, input: { rules?: unknown; coin?:
     const ranAt = await $.clock.now()
     const isPinned = await pinsHere($, coin, interval)
     const hadLayer = await hasLayer($, coin, 'swarm')
-    const n = await pinLayer($, coin, interval, 'swarm', tradeLayer(trades, core.candles, best.spec, '#e040fb'))
+    const n = await pinLayer($, coin, interval, 'swarm', tradeLayer(trades, core.candles, best.spec, '#e040fb'), false, began)
     // The same one line as a test's (tradesSaid), with the full list kept and the chart moved when none are on it.
     if (isPinned) pinned = (await tradesKept($, { coin, interval, layer: 'swarm', rows: tradeRows(trades, core.candles, best.spec), on: n, tested: core.candles, isDeep: deep, ink: '#e040fb', at: ranAt, who: "the strongest rule's", hadLayer })).line
   }
   const d = deep ? ' deep' : ''
   // No "deep" in the hints on a market: Binance has none.
-  const noDeep = deep || !hasYears(coin)
+  const noDeep = deep || !hasYears(coin) || specs.some(s => fixedVolume([s.enter.text, s.exit?.text]))
   const u = result.unseenP
   const top = u ? (result.rows.find(r => r.words === u.best) ?? best) : best
   const isHeld = u !== null && (u.n < MIN_UNSEEN || homeHeld(result))
@@ -5165,7 +5330,8 @@ function fundingSince(coin: string, venue: string, candles: readonly Candle[], r
  * The Swarm as data: reads the history (and funding and extra series the rules read), runs every rule judged together
  * with the earlier tries on that coin and interval, and counts each rule as a try. Shared by /lab-swarm and the Workshop.
  */
-async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: string, interval: string, deep: boolean, found: ReadonlySet<string> = new Set()): Promise<{ result: SwarmResult; candles: Candle[]; funding: Funding[]; used: { oi: boolean; dvol: boolean; vix: boolean }; notes: string[]; busy: BusySeries[]; triesLine: string } | { error: string }> {
+async function swarmCore($: EngineInterface, asked: readonly TestSpec[], coin: string, interval: string, deep: boolean, found: ReadonlySet<string> = new Set()): Promise<{ result: SwarmResult; candles: Candle[]; funding: Funding[]; used: { oi: boolean; dvol: boolean; vix: boolean }; notes: string[]; busy: BusySeries[]; triesLine: string } | { error: string }> {
+  let specs = asked
   const isOwn = specs.some(s => readsVolume([s.enter.text, s.exit?.text]))
   const got = await labHistory($, coin, interval, deep, isOwn)
   if ('error' in got) return { error: historyError(got) }
@@ -5183,6 +5349,11 @@ async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: s
   const used = extrasOfSpecs(specs)
   const extra = await attachExtras($, coin, interval, readsFunding(both) ? fundingOn(got, read, interval) : got, extrasOfSpecs(both))
   // Every rule reads a series that is not all there, its source busy (the Workshop's versions all do): held the same way.
+  // Some rules read a gauge that is on no candle: those wait, uncounted, and are named; the others run.
+  const waits = specs.filter(s => noSeries(extra, extrasOfSpecs([s])) !== null)
+  const waited = noSeries(extra, extrasOfSpecs(waits))
+  if (waited && specs.length - waits.length < Math.min(SWARM_MIN, specs.length)) return { error: heldSaid('Swarm', waited, 'nothing is judged yet and no rule counts as a try', againNext(), 'the same swarm') }
+  if (waits.length > 0) specs = specs.filter(s => !waits.includes(s))
   if (extra.busy.length > 0 && specs.every(s => busyIn(extra.busy, [s]).length > 0)) return { error: `Swarm: ${busyWords(busyIn(extra.busy, specs))}, so nothing is judged yet and no rule counts as a try; what came is kept. Try again in a minute.\n${againNext()}` }
   const known = volumeKnown(coin, interval, deep, extra.candles, both)
   const said = `${nameOf(coin)} ${interval}`
@@ -5205,8 +5376,9 @@ async function swarmCore($: EngineInterface, specs: readonly TestSpec[], coin: s
   const triesLine = all === '' ? '' : `${all} The luck check counts the ${interval} ones.`
   await testDone($, `${nameOf(coin)} ${interval}`, `${specs.length} ${specs.length === 1 ? 'rule' : 'rules'} at once (the Swarm)`, where)
   const kept = await ledgerAdd($, where, result.rows.map(r => ({ spec: r.spec, sawUnseen: r.unseen !== undefined, s: result.cutT, found: found.has(specKey(r.spec)) })))
-  const notes = [usesFunding ? fundingNote(extra.candles, read.isComplete, deep ? 'Binance' : venueOf(coin)) : '', fundingSince(coin, deep ? 'Binance' : venueOf(coin), got, read.rows), used.oi || used.dvol || used.vix ? extra.note : '', earlier.busy, earlier.gone > 0 ? couldNotRun(earlier.gone, said) : '', earlier.late, seamNote(coin, interval, deep, extra.candles, isOwn), kept === 'full' ? fullNote(where) : '', unreadNote(`${nameOf(coin)} ${interval}`, { missing: tried === null ? 'all' : null, isNotKept: kept === 'unread', isNotCounted: !isCounted }, result.rows.length)].filter(x => x !== '')
-  return { result, candles: extra.candles, funding: read.rows, used, notes, busy: busyIn(extra.busy, specs), triesLine }
+  const waitNote = waited ? `Left out, as ${waited.why}: ${waits.slice(0, 5).map(s => specWords(s).replace(/ fee [\d.]+$/, '')).join(' · ')}${waits.length > 5 ? ` and ${waits.length - 5} more` : ''}. ${waits.length === 1 ? 'It counts' : 'They count'} as no try.` : ''
+  const notes = [waitNote, deep ? seamNote(coin, interval, true, got, false, fixedVolume(specs.flatMap(s => [s.enter.text, s.exit?.text]))) : '', usesFunding ? fundingNote(extra.candles, read.isComplete, deep ? 'Binance' : venueOf(coin)) : '', fundingSince(coin, deep ? 'Binance' : venueOf(coin), got, read.rows), used.oi || used.dvol || used.vix ? extra.note : '', earlier.busy, earlier.gone > 0 ? couldNotRun(earlier.gone, said) : '', earlier.late, seamNote(coin, interval, deep, extra.candles, isOwn), kept === 'full' ? fullNote(where) : '', unreadNote(`${nameOf(coin)} ${interval}`, { missing: tried === null ? 'all' : null, isNotKept: kept === 'unread', isNotCounted: !isCounted }, result.rows.length)].filter(x => x !== '')
+  return { result, candles: extra.candles, funding: read.rows, used, notes, busy: busyIn(extra.busy, asked), triesLine }
 }
 // (end of swarmCore)
 
@@ -5283,20 +5455,14 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
   if (!view) {
     // A count or a time typed is said back, so the Next line starts where asked; anything else, plain replay.
     const asked = where.trim().replace(/\s+/g, ' ')
-    const isWhere = /^\d+$/.test(asked) || (asked !== '' && Number.isFinite(Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(asked) ? asked : asked.replace(' ', 'T') + 'Z')))
+    const isWhere = /^\d+$/.test(asked) || (asked !== '' && Number.isFinite(practiceTime(asked)))
     return `Open a chart first, then /${CHART_COMMAND} practice${isWhere ? ` ${asked}` : ''}.\nNext: /${CHART_COMMAND} BTC 1h`
   }
   if (view.candles.length < 30) return 'Practice needs at least 30 candles on the chart. Wait a moment for them to load, or pick a shorter timeframe.'
   const c = view.candles
-  let i = c.length - 1 - REPLAY_BACK
-  const w = where.trim()
-  if (/^\d+$/.test(w)) i = c.length - 1 - Number(w)
-  else if (w !== '') {
-    const t = Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(w) ? w : w.replace(' ', 'T') + 'Z')
-    if (!Number.isFinite(t)) return `Practice (Replay) from where? /${CHART_COMMAND} practice (100 candles back), practice 50, or practice 2026-11-20 08:00 (UTC).`
-    i = c.findLastIndex(k => k.t <= t)
-  }
-  i = Math.max(20, Math.min(c.length - 2, i))
+  const from = practiceFrom(c, where, view.interval, REPLAY_BACK, await $.clock.now(), CHART_COMMAND)
+  if ('no' in from) return from.no
+  const i = from.i
   const at = (c[i] as { t: number }).t
   await toChartView($)
   // What the other windows drew before this practice is on the chart already.
@@ -5307,7 +5473,7 @@ async function startReplay($: EngineInterface, where: string): Promise<string> {
   await update($, cursor, () => 0)
   await toLive($)
   await showStatus($)
-  return `Practice (Replay) from the ${utcText(at)} candle; it is ${utcText(closedAt(at, view.interval))} UTC: ${c.length - 1 - i} later ${candleWord(c.length - 1 - i)} hidden. Guess Higher or Lower for the next candle, in the pane or by saying it here (it keeps score), or press Next candle to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live or /${CHART_COMMAND} practice off ends it.`
+  return `${from.note}Practice (Replay) from the ${utcText(at)} candle; it is ${utcText(closedAt(at, view.interval))} UTC: ${c.length - 1 - i} later ${candleWord(c.length - 1 - i)} hidden. Guess Higher or Lower for the next candle, in the pane or by saying it here (it keeps score), or press Next candle to see one more; /${CHART_COMMAND} next 10 jumps ahead. Back to live or /${CHART_COMMAND} practice off ends it.`
 }
 
 /**
@@ -5481,6 +5647,17 @@ const NAV_KEYS = new Set([TOUR_KEY, 'lastVisit', 'context', 'newSeen', 'tips', D
 /** The releases, newest first: the "New in" line on /lab says the first once, /lab new the three, the newest with all it brings. */
 export const RELEASES: readonly Release[] = [
   {
+    v: '1.5.12',
+    line: 'type as you speak: coins by name, alerts and plans in percent, a watchlist you add to, and every answer ends with one step that runs as printed',
+    tryIt: `/${CHART_COMMAND} bitcoin 4h`,
+    more: [
+      '"btc drops 2 percent" sets an alert that far under the price now, "stop 1 percent" works in a plan, "48k to 49k" draws a zone. /lab-watch add doge, remove doge and undo change your list; a typo changes nothing. /lab-mark remove 1 takes one drawing off, /lab-chart undo brings back your last clear.',
+      '"btc kraken, eth coinbase" is each coin at its own broker, "btc, eth kraken" is both at Kraken. A silent broker is named, with a step that works. Alerts there come while Hyperliquid is off, at Kraken after a long night too. A file with volume like 1,234 or 2M was read wrong: run its test again.',
+      'On the chart, names and times no longer lie on each other, saved pictures too. An answer says when a mark or a trade is out of view, and how to see it. A long test leaves you on the chart you moved to, and Compare shows one number everywhere.',
+      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule counts as a new try.',
+    ],
+  },
+  {
     v: '1.5.11',
     line: 'two open windows keep each other\'s marks and alerts, and funding rules work on 1m, 5m and 15m',
     tryIt: `/${TEST_COMMAND} BTC funding < 0 hold 8 on 15m`,
@@ -5488,7 +5665,7 @@ export const RELEASES: readonly Release[] = [
       'Run these tests again: funding rules on 1m, 5m and 15m (they traded on the full hour and nowhere between), volume average rules (vwma) on Kraken, and deep tests with funding. A gap in kept Binance funding is filled at the next deep test.',
       'With two windows open, the marks, plans, layers and alerts of both stay (of two layers with one name, the newer). What you clear stays cleared. After the update close windows on the older version: beside one, a mark or layer you cleared can come back. A list your PC cannot read for a moment is kept.',
       'Practice now hides what came after its point on its own coin: in the alert lists, the score of your alerts, the watchlist row and the Coin menu. The link of another TradingView account brings its alerts in at once.',
-      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule is a first try.',
+      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule counts as a new try.',
     ],
   },
   {
@@ -5499,7 +5676,7 @@ export const RELEASES: readonly Release[] = [
       'Tests with a funding rule on Binance or Bybit read the funding only once it is settled. Before, they could read it up to 7 hours early and looked too good: run those again.',
       'An alert you ask Claude for lands on the coin you name. Before, with another broker\'s chart open, it could land on the chart\'s coin: look through /lab-alert once. A coin named alone stays at the chart\'s broker, in tests of several coins too.',
       'The scorecard of your TradingView alerts (/lab-tv score) counts an alert sent at a close from the candle that had just opened. Before, it began one candle later: a whole day on daily alerts, so its numbers change. Alerts from a 3h or 45m chart have a card of their own.',
-      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule is a first try.',
+      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule counts as a new try.',
     ],
   },
   {
@@ -5510,7 +5687,7 @@ export const RELEASES: readonly Release[] = [
       'Charts, tests, alerts, the watchlist and compare take "BTC kraken" or "ETH/EUR coinbase". A coin typed alone stays at the chart\'s broker; "BTC hyperliquid" brings you back. Your own fee there: /lab-fee kraken 0.4.',
       'Kraken gives only its newest 720 candles. Older ones come from Coinbase where the two agree: shaded on the chart and said with every test.',
       'Your TradingView alerts show within about 10 seconds. A compared coin stays on the chart wherever you look, and a new plan, range or tour step brings the chart back to now, where it is drawn.',
-      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule is a first try.',
+      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule counts as a new try.',
     ],
   },
   {
@@ -5519,7 +5696,7 @@ export const RELEASES: readonly Release[] = [
     tryIt: `/${CHART_COMMAND} BTC 1h`,
     more: [
       'After you connect DaviddTech+, open a new session once: only then does the desk see it. /lab-tv on says so too.',
-      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule is a first try.',
+      'New since 1.5.7: your tries on all timeframes of a coin count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule counts as a new try.',
     ],
   },
   {
@@ -5529,7 +5706,7 @@ export const RELEASES: readonly Release[] = [
     more: [
       'Two presses on the dates show 90 candles, − and + are on the chart while the mouse is on it, and Now takes you back. So the Earlier and Later buttons are gone there; the terminal keeps them.',
       `The desk says which alert it could not check and why. An alert on a coin Hyperliquid no longer trades says that it can never come: take it off by its name, like /${ALERT_COMMAND} remove MATIC.`,
-      'Your tries on all timeframes of a coin now count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule is a first try.',
+      'Your tries on all timeframes of a coin now count together: the same rule tried on more timeframes now needs more to beat luck. The cost: a rule that works on one timeframe is found less often after tries on others. On another coin the same rule counts as a new try.',
       'When something could not be read, the desk says so and whose side it is on, instead of showing nothing. The forecast range under the chart is one short line now.',
     ],
   },
@@ -5556,8 +5733,11 @@ const nav: {
   isWiping: boolean
   /** Reset everything ran this session and nothing was kept since: the first thing kept after it keeps the tour for a new member too. */
   isFresh: boolean
-  cleared: { marks: { coin: string; list: Mark[] } | null; alerts: PriceAlert[] | null; /** The indicators as they were, and what came on in their place. */ studies: { list: string[]; put: string[] } | null }
+  cleared: { marks: { coin: string; list: Mark[] } | null; alerts: PriceAlert[] | null; /** The indicators as they were, and what came on in their place. */ studies: { list: string[]; put: string[] } | null; layers?: Layer[] | null }
 } = { stored: -1, said: false, moved: null, warm: null, isWarm: false, isReadBack: false, isWiping: false, isFresh: false, cleared: { marks: null, alerts: null, studies: null } }
+
+/** When this sitting began (Infinity: not known), and the pane's return line as the start wrote it, with the visit it is of. */
+const sitting: { from: number; back: { visit: LastVisit; line: string } | null } = { from: Infinity, back: null }
 
 /** For tests: waits for the BTC 1h warm-up /lab starts. */
 export async function warmSettled(): Promise<void> {
@@ -5707,6 +5887,7 @@ function testWordsOf(input: { enter?: unknown; exit?: unknown; hold?: unknown; s
 /** A test ran (typed, the tool, across coins, the Swarm): the tour's last step is done, and the visit keeps its words. */
 async function testDone($: EngineInterface, where: string, words: string, key?: string): Promise<void> {
   // The return line's last test and try count are out of date now; Tour done stays (tourTick sets it on the first test).
+  sitting.back = null
   await update($, tourNote, n => (n === TOUR_DONE ? n : ''))
   await tourTick($, 'test')
   // `key`: where the try was counted (a market's exact name), when it is not the plain words.
@@ -5734,7 +5915,7 @@ async function sinceNow($: EngineInterface, visit: LastVisit | null): Promise<st
   const now = await $.clock.now()
   const from = visit?.at ?? now - 86_400_000
   const alertsSaid = await readNote($, 'alertsSaid')
-  const said = saidFrom(alertsSaid?.value).filter(s => s.t > from && s.t <= now).length
+  const said = cameSince(saidFrom(alertsSaid?.value), from, now, sitting.from)
   const bench = benchOf(await workshopLoad($, 'bench').catch(() => undefined)).length
   const tried = await readNote($, 'triesTotal')
   if (!alertsSaid || !tried) return null
@@ -5742,6 +5923,17 @@ async function sinceNow($: EngineInterface, visit: LastVisit | null): Promise<st
   const triesAt = visit?.testKey ?? visit?.testOn
   const tries = triesAt && typeof totals[triesAt] === 'number' ? (totals[triesAt] as number) : null
   return sinceLine({ gapMs: visit ? now - visit.at : null, alertsSaid: said, bench, visit, tries })
+}
+
+/** The pane's return line written again, when an alert that came while the desk was closed is told after the start wrote it. */
+async function returnAgain($: EngineInterface): Promise<void> {
+  const was = sitting.back
+  if (!was || (await read($, guide)) > 0) return
+  const line = await sinceNow($, was.visit)
+  if (line === null || sitting.back !== was) return
+  sitting.back = { ...was, line }
+  // Only where the start's own line still stands: what came in its place since stays.
+  await update($, tourNote, n => (n === was.line ? line : n))
 }
 
 /** The "New in" line, once per release: said, then kept as seen. */
@@ -5812,14 +6004,14 @@ const SAVED_WORDS: readonly (readonly [RegExp, string])[] = [
   [/^(?:tries|triesTotal|ledger|ledgerMeta)$/, 'your test counts'],
   [/^testlist$/, 'the test trades on the chart'],
   [/^(?:alertsSaid|alertsUnsent|noStopTold)$/, 'the alerts already said'],
-  [/^alerts(?:SeenAt.*)?$/, 'your alerts'],
+  [/^alerts(?:SeenAt.*|Away)?$/, 'your alerts'],
   [/^myRules$/, 'an old copy of your rules'],
   [/^studies$/, 'your indicators'],
   [/^studied$/, 'your history studies'],
   [/^marks$/, 'your marks'],
   [/^layers$/, 'your layers'],
   [/^layouts$/, 'your layouts'],
-  [/^watch$/, 'your watchlist'],
+  [/^watch(?:Off)?$/, 'your watchlist'],
   [/^fees$/, 'your fees'],
   [/^bestRun$/, 'your practice best'],
   [/^context$/, 'the context setting'],
@@ -5834,6 +6026,7 @@ function savedWords(keys: readonly string[]): string[] {
   // The catch-all goes last.
   return [...uniq.filter(x => x !== 'other desk notes'), ...uniq.filter(x => x === 'other desk notes')]
 }
+const FILES_STAY = 'Files saved in lab-charts/ stay.'
 function resetAsk(keys: readonly string[], rules: string | null, bench: number | null, files: number): string {
   const kept = [rules ? `your rules (${rules})` : '', bench === null ? 'the Workshop bench' : bench > 0 ? `the Workshop bench (${bench === 1 ? '1 rule' : `${bench} rules`})` : ''].filter(x => x !== '')
   return [
@@ -5841,7 +6034,8 @@ function resetAsk(keys: readonly string[], rules: string | null, bench: number |
     ...RESET_GOES.map(x => `· ${x}`),
     `· wipes ${keys.length === 1 ? '1 saved item' : `${keys.length} saved items`}${keys.length > 0 ? `: ${savedWords(keys).join(', ')}` : ''}`,
     ...(files > 0 ? [`· empties ${files === 1 ? '1 deep history file' : `${files} deep history files`}`] : []),
-    kept.length > 0 ? `It keeps: ${kept.join(', ')}.` : 'It keeps nothing.',
+    ...(kept.length > 0 ? [`It keeps: ${kept.join(', ')}.`] : []),
+    FILES_STAY,
     `Next: /${CHART_COMMAND} reset everything`,
   ].join('\n')
 }
@@ -5875,17 +6069,17 @@ async function restoreDrawings($: EngineInterface): Promise<void> {
 }
 
 /**
- * The saved indicators and the watchlist while they could not be read (null: they were). Nothing is saved over them until
- * they are; what was changed meanwhile waits here: the changes to the indicators, and the list asked for (null: off).
+ * The saved indicators and the watchlist while they could not be read (null, false: they were). Nothing is saved over
+ * them until they are; the changes to the indicators meanwhile wait here.
  */
-const picksUnread = { studies: null as Change[] | null, watch: null as { list?: string[] | null } | null }
+const picksUnread = { studies: null as Change[] | null, watch: false }
 /** The last clear among the changes that wait for the saved indicators (their place there); -1: none. */
 const clearWaiting = (): number => (picksUnread.studies ?? []).map(c => c.clear === true).lastIndexOf(true)
 /** Said beside the indicators on the chart while the saved ones could not be read; `kept` when no clear waits for them. */
 const studiesUnread = (kept = '. They come back by themselves.'): string =>
   `Your saved indicators could not be read just now${clearWaiting() < 0 ? kept : `. They will be cleared as soon as they can be; /${IND_COMMAND} undo keeps them.`}`
 /** Taken over once, however many hooks ask for it meanwhile: each waits for the same one. */
-const picksAsked = { studies: null as Promise<boolean> | null, watch: null as Promise<boolean> | null }
+const picksAsked = { studies: null as Promise<boolean> | null }
 
 /** The saved indicators taken over, with the changes that waited for them. False: they cannot be read just now. */
 async function studiesBack($: EngineInterface): Promise<boolean> {
@@ -5916,26 +6110,21 @@ async function studiesTake($: EngineInterface): Promise<boolean> {
 }
 
 /** Said over the usual coins while the saved watchlist could not be read. */
-const watchUnread = (): string => (picksUnread.watch && picksUnread.watch.list === undefined ? 'Your saved watchlist could not be read just now, so these are the usual coins. Yours comes back by itself.' : '')
-/** The saved watchlist taken over, or what was asked for meanwhile saved in its place. False: it cannot be read just now. */
-async function watchBack($: EngineInterface): Promise<boolean> {
-  if (!picksAsked.watch && !picksUnread.watch) return true
-  picksAsked.watch ??= watchTake($).finally(() => void (picksAsked.watch = null))
-  return picksAsked.watch
+const watchUnread = (): string => (picksUnread.watch ? 'Your saved watchlist could not be read just now, so these are the usual coins. Yours comes back by itself.' : '')
+/** The member's watchlist as it is saved now, whichever window wrote it (null: none), and whether it is hidden; null: it cannot be read just now. */
+async function watchSaved($: EngineInterface): Promise<{ list: string[] | null; isOff: boolean } | null> {
+  const [got, off] = [await readNote($, 'watch'), await readNote($, 'watchOff')]
+  if (!got || !off) return null
+  return { list: Array.isArray(got.value) && got.value.length > 0 && got.value.every(c => typeof c === 'string') ? (got.value as string[]).slice(0, SCAN_MAX) : null, isOff: off.value === true }
 }
-async function watchTake($: EngineInterface): Promise<boolean> {
-  const got = await readNote($, 'watch')
-  if (!got) return false
-  const asked = picksUnread.watch?.list
-  picksUnread.watch = null
-  if (asked === null) await dropNote($, 'watch')
-  else if (asked) await saveNote($, 'watch', asked)
-  else if (Array.isArray(got.value) && got.value.every(c => typeof c === 'string') && got.value.length > 0) {
-    const coins = (got.value as string[]).slice(0, 6)
-    await update($, watch, () => coins)
-    startBand($)
-  }
-  return true
+/** The saved watchlist shown as a session starts, or once it can be read. */
+async function watchBack($: EngineInterface): Promise<void> {
+  const got = await watchSaved($)
+  picksUnread.watch = got === null
+  const list = got?.list
+  if (!list || (got.isOff && (await read($, watch)) === null)) return
+  await update($, watch, () => list)
+  startBand($)
 }
 
 /**
@@ -5960,7 +6149,10 @@ async function startNotes($: EngineInterface, isReadOnly = false): Promise<void>
     const got = step > 0 ? { value: null } : nav.stored < 0 ? null : await readNote($, 'lastVisit')
     const visit = visitOf(got?.value)
     const since = visit ? await sinceNow($, visit).catch(() => '') : ''
-    if (got && since !== null && startUnread.delete('tour')) await update($, tourNote, () => since)
+    if (got && since !== null && startUnread.delete('tour')) {
+      sitting.back = visit ? { visit, line: since } : null
+      await update($, tourNote, () => since)
+    }
   }
   // The chart rides along with each question unless the member turned it off (/lab-chart context off).
   if (startUnread.has('context')) {
@@ -5981,7 +6173,7 @@ async function tryAgain($: EngineInterface): Promise<void> {
     startUnread.size > 0 ||
     unsaved.size > 0 ||
     picksUnread.studies !== null ||
-    picksUnread.watch !== null ||
+    picksUnread.watch ||
     (!tv.feed && (tvLink.saved === undefined || tvLink.isKeptUnread)) ||
     (listUnread.size > 0 && ((await read($, marks)) === null || (await read($, layerList)) === null || (await read($, alerts)) === null))
   if (!isLeft || againTimer) return
@@ -6018,12 +6210,43 @@ async function clearMarks($: EngineInterface, coin: string): Promise<number | nu
   return had.length
 }
 
+/** /lab-mark remove and the chart tool's remove_marks: the marks named by their number in the list, their price, their kind or their label; undo brings them back. */
+async function removeMark($: EngineInterface, coin: string, what: string): Promise<string> {
+  await sharedMarks($)
+  const list = await coinMarks($, coin)
+  if (list.length === 0 && listUnread.has('marks')) return `${unreadWords('marks', NOT_CLEARED)}\nNext: /${MARK_COMMAND} remove ${what}`
+  let words = what
+  let named = marksNamed(list, words)
+  if (!('off' in named) || named.off.length === 0) {
+    // "the fib on btc": the chart's own coin and broker say nothing of the drawing.
+    const at = await markHere($, what, 'taken off')
+    if ('error' in at) return at.error
+    if (at.text !== what.trim()) named = marksNamed(list, (words = at.text))
+  }
+  const hit = 'off' in named ? named.off : []
+  const time = await read($, replay)
+  if (hit.length > 0 && meantOther(coin, words, hit, m => isShownAt(m, time))) return `The drawings on ${nameOf(coin)} changed in another window, and their numbers with them, so nothing was taken off.\nNext: /${MARK_COMMAND} list`
+  // No drawing of that name: a layer (a test's trades, one of the AI's own) goes the same way.
+  const layers = hit.length === 0 ? await sharedLayers($) : []
+  const r = removeLayers(layers, coin, [what])
+  if (hit.length === 0 && r.next.length < layers.length) {
+    nav.cleared.layers = layers.filter(l => !r.next.includes(l))
+    await setLayers($, r.next)
+    return `Taken off ${coin}: the layer ${what}.\nNext: /${MARK_COMMAND} undo`
+  }
+  if (hit.length === 0) return `${'ask' in named ? named.ask : `No mark "${what}" on ${coin}, so nothing was taken off`}.\nNext: /${MARK_COMMAND} list`
+  await setMarks($, all => all.filter(x => !hit.some(m => sameMark(x, m))))
+  nav.cleared.marks = { coin, list: hit }
+  nav.cleared.layers = null
+  return `Taken off ${coin}: ${hit.map(m => markText(m)).join(' · ')}.\nNext: /${MARK_COMMAND} undo`
+}
+
 const NOTHING_BACK = 'Nothing to bring back: undo brings back what the last clear took off, in this session.'
 
 /** /lab-mark undo: the marks the last clear took off come back on their coin. */
 async function undoMarks($: EngineInterface): Promise<string> {
   const got = nav.cleared.marks
-  if (!got) return `${NOTHING_BACK}\nNext: /${MARK_COMMAND} 65000 resistance`
+  if (!got) return `${NOTHING_BACK}\nNext: /${MARK_COMMAND} list`
   nav.cleared.marks = null
   // Those drawn since stay, and the old ones come under them (the oldest go first when a coin has too many): as many as
   // fit, the newest of them, and the rest is named. One drawn again since is there already.
@@ -6043,7 +6266,7 @@ async function undoMarks($: EngineInterface): Promise<string> {
     const shown = list.filter(m => isShownAt(m, at))
     return shown.length > 0 ? `: ${shown.map(m => markText(m)).join(' · ')}` : ''
   }
-  const next = `\nNext: /${MARK_COMMAND} lists them.`
+  const next = `\nNext: /${MARK_COMMAND}`
   if (back.length + left.length === 0) return `What was cleared is on ${got.coin} again already${words(got.list)}.${next}`
   const full = left.length > 0 ? ` ${got.coin} keeps ${MAX_MARKS} marks, so ${left.length === 1 ? 'one' : left.length} did not fit${words(left)}.` : ''
   const waits = back.filter(m => !isShownAt(m, at)).length
@@ -6055,7 +6278,7 @@ async function undoMarks($: EngineInterface): Promise<string> {
 /** /lab-alert undo: the alerts the last clear took off wait again (up to the most alerts); those without room are named and kept for the next undo. */
 async function undoAlerts($: EngineInterface): Promise<string> {
   const got = nav.cleared.alerts
-  if (!got) return `${NOTHING_BACK}\nNext: /${ALERT_COMMAND} BTC above 65000`
+  if (!got) return `${NOTHING_BACK}\nNext: /${ALERT_COMMAND} list`
   nav.cleared.alerts = null
   const same = (a: PriceAlert, b: PriceAlert) => JSON.stringify(a) === JSON.stringify(b)
   // The room is what every window's alerts leave.
@@ -6071,12 +6294,25 @@ async function undoAlerts($: EngineInterface): Promise<string> {
   const back = got.filter(a => now.some(b => same(a, b)))
   const isPractice = await replayIsOn($)
   const full = left.length > 0 ? ` ${MAX_ALERTS} alerts at most, so ${left.length === 1 ? '1 has' : `${left.length} have`} no room yet: ${left.map(a => alertNow(a, isPractice)).join(' · ')}. Take ${left.length === 1 ? 'one' : 'some'} off, then /${ALERT_COMMAND} undo brings ${left.length === 1 ? 'it' : 'them'}.` : ''
-  return `${back.length === 1 ? '1 alert' : `${back.length === 0 ? 'No' : back.length} alerts`} waiting again${back.length > 0 ? `: ${back.map(a => alertNow(a, isPractice)).join(' · ')}` : ''}.${full}\nNext: /${ALERT_COMMAND} lists them.`
+  return `${back.length === 1 ? '1 alert' : `${back.length === 0 ? 'No' : back.length} alerts`} waiting again${back.length > 0 ? `: ${back.map(a => alertNow(a, isPractice)).join(' · ')}` : ''}.${full}\nNext: /${ALERT_COMMAND}`
 }
 
-/** The chart tool's undo: whatever the last clears took off comes back (marks, alerts, indicators). */
+/** The layers the last clear or removal took off, back on their coin (as many as fit). */
+async function undoLayers($: EngineInterface, gone: readonly Layer[]): Promise<string> {
+  nav.cleared.layers = null
+  const all = await sharedLayers($)
+  const coin = gone[0]?.coin ?? ''
+  const here = all.filter(l => l.coin === coin)
+  const back = gone.filter(l => !here.some(x => x.name === l.name)).slice(0, MAX_LAYERS - here.length)
+  if (back.length === 0) return `Nothing came back on ${nameOf(coin)}: its layers are there again, or ${MAX_LAYERS} are on it.`
+  await setLayers($, [...all, ...back])
+  return `Back on ${nameOf(coin)}: ${back.length === 1 ? 'the layer' : 'the layers'} ${back.map(l => l.name).join(', ')}.`
+}
+
+/** The chart tool's undo: whatever the last clears took off comes back (marks, layers, alerts, indicators). */
 async function undoAll($: EngineInterface): Promise<string[]> {
   const out: string[] = []
+  if (nav.cleared.layers) out.push(await undoLayers($, nav.cleared.layers))
   if (nav.cleared.marks) out.push((await undoMarks($)).split('\n')[0] ?? '')
   if (nav.cleared.alerts) out.push((await undoAlerts($)).split('\n')[0] ?? '')
   if (nav.cleared.studies || clearWaiting() >= 0) out.push((await undoStudies($)).replace(/\s*Next: .*$/s, ''))
@@ -6097,7 +6333,7 @@ async function undoStudies($: EngineInterface): Promise<string> {
     return `Nothing is cleared. On the chart: ${listText(ids)}. ${studiesUnread()}\nNext: /${IND_COMMAND} list`
   }
   const got = nav.cleared.studies
-  if (!got) return `${NOTHING_BACK}\nNext: /${IND_COMMAND} ema 50`
+  if (!got) return `${NOTHING_BACK}\nNext: /${IND_COMMAND} list`
   nav.cleared.studies = null
   const on = (await read($, studies)) ?? []
   const done = await applyChange($, { remove: got.put.filter(id => on.includes(id)), add: got.list.filter(id => !on.includes(id) || got.put.includes(id)) })
@@ -6116,7 +6352,7 @@ async function watchCheck($: EngineInterface): Promise<string> {
   if ((await read($, replay)) > 0) return `The watchlist check waits while Practice (Replay) is on (it reads live candles). Back to live, then ask again.\nNext: /${CHART_COMMAND} practice off`
   const view = await read($, chart)
   const interval = view?.interval ?? '1h'
-  const coins = [...new Set((await read($, watch)) ?? DEFAULT_WATCH)].slice(0, SCAN_MAX)
+  const coins = [...new Set(await watchMine($))].slice(0, SCAN_MAX)
   const fresh = await marketNow($).catch(() => null)
   const m = fresh ?? (await read($, market))
   const now = await $.clock.now()
@@ -6143,7 +6379,7 @@ async function watchCheck($: EngineInterface): Promise<string> {
   const since = (await sinceNow($, visitOf(await noteValue($, 'lastVisit')))) ?? ''
   const next =
     most && most.coin !== view?.coin
-      ? `Next: /${CHART_COMMAND} ${cmdOf(most.coin)} ${interval} opens the one that moved most.`
+      ? `Next: /${CHART_COMMAND} ${cmdOf(most.coin)} ${interval}`
       : `Next: ask Claude "${EXPLAIN_ASK}"`
   return [`Watchlist on ${IV_WORDS[interval] ?? interval} candles (the readings as the pane shows them):`, watchUnread(), down, ...rows.map(r => `· ${r}`), since, next].filter(x => x !== '').join('\n')
 }
@@ -6202,12 +6438,19 @@ async function promptContext($: EngineInterface): Promise<string[]> {
   return out
 }
 
-/** How far back Compare is anchored: about one screen of candles. */
-const COMPARE_SPAN = 100
-
-/** The anchor time `span` candles before the last (or the first candle). */
-function compareAnchor(candles: readonly { t: number }[], span = COMPARE_SPAN): number {
-  return candles[Math.max(0, candles.length - 1 - span)]?.t ?? 0
+/**
+ * How many candles the chart shows across now: as the pane drew this very view, else (just moved, in practice) as many as
+ * its width holds at the zoom that is set, so a reply counts the view it has just asked for and never the one before.
+ */
+async function countNow($: EngineInterface, seen: { win: ChartWindow; live: ChartView }): Promise<number> {
+  const isPractice = (await read($, replay)) > 0
+  if (!isPractice && barLast && barLast.stamp === (await barStamp($))) return barLast.across
+  const room = barLast?.surface === 'terminal' ? null : await handRoom($, seen.live)
+  if (!room) return barLast?.across ?? paneCount ?? FRAME_DEFAULT
+  if (isPractice) return Math.max(1, Math.floor(room.right / autoPitch(handMem.width)))
+  const h = handOn(await read($, hand), seen.live.coin, seen.live.interval)
+  const free = seen.win.back === 0 && (h.gap === null || !isHandOn()) ? room.ahead : isHandOn() ? Math.max(0, h.gap ?? 0) * room.pitch : 0
+  return Math.max(1, Math.floor((room.right - free) / room.pitch + 1e-6))
 }
 
 /** The chart as it is in view: its candles up to the last one shown. */
@@ -6215,10 +6458,9 @@ const inViewOf = (seen: { view: ChartView; win: ChartWindow }): ChartView =>
   seen.win.back > 0 ? { ...seen.view, candles: seen.view.candles.slice(0, Math.max(1, seen.view.candles.length - seen.win.back)) } : seen.view
 
 /**
- * The Compare coin for the chart on screen, or null (off, the same coin, or still loading another interval). The line
- * starts where it was asked for while that lies left of the candles in view; looked back past it, or zoomed out wider, it
- * starts about a screen before the last candle in view, so it is on the picture wherever the chart stands. The pane, the
- * saved picture and the words all take it from here.
+ * The Compare coin for the chart on screen, or null (off, the same coin, or still loading another interval). Both start
+ * at the leftmost candle in view, as in TradingView, wherever the chart stands and however far it is zoomed. The pane,
+ * the saved picture and the words all take it from here.
  */
 async function compareFor($: EngineInterface, at?: { view: ChartView; win: ChartWindow; live: ChartView } | null): Promise<{ coin: string; candles: readonly Candle[]; from: number } | null> {
   const cmp = await read($, compare)
@@ -6226,10 +6468,7 @@ async function compareFor($: EngineInterface, at?: { view: ChartView; win: Chart
   const seen = at ?? (await viewWindow($))
   if (!seen || cmp.coin === seen.live.coin || cmp.interval !== seen.live.interval) return null
   const shown = inViewOf(seen).candles
-  const room = isHandOn() ? await handRoom($, seen.live) : null
-  const n = Math.max(1, Math.ceil((room ? room.across : barLast?.press.n) ?? COMPARE_SPAN))
-  const left = shown[Math.max(0, shown.length - n)]
-  const from = left && cmp.from <= left.t ? cmp.from : compareAnchor(shown, Math.max(COMPARE_SPAN, n))
+  const from = shown[Math.max(0, shown.length - (await countNow($, seen)))]?.t ?? 0
   // In practice only what had closed by then: a week of another broker, still open at that time, holds later prices.
   const all = reachAll(cmp.coin, cmp.interval, cmp.candles)
   const end = (await read($, replay)) > 0 ? await historyEnd($) - (INTERVALS[cmp.interval] ?? 3_600_000) : null
@@ -6280,16 +6519,14 @@ async function startCompare($: EngineInterface, typed: string, withLine = true):
   if (!coin && marketAwaited(m, typed)) return `${MARKETS_AWAITED}, so ${awaitedNames(typed)} can't be compared. Try again in a minute.\n${againNext(`${CHART_COMMAND} compare ${cmdOf(marketKeyOf(typed))}`)}`
   if (m === null && !isBrokerCoin(coin)) return `Hyperliquid is not answering just now, so ${typed.trim()} can't be compared. Try again in a minute.\n${againNext(`${CHART_COMMAND} compare ${typed.trim()}`)}`
   if (!coin) return `No perp named ${typed} on Hyperliquid. Try ETH, SOL or HYPE${m !== null && Object.keys(m.coins).some(isMarket) ? ', or a market such as Gold' : ''}.`
-  if (coin === view.coin) return `That is the chart's own ${isMarket(coin) ? 'market' : 'coin'}; compare another one, e.g. /${CHART_COMMAND} compare ${view.coin === 'ETH' ? 'BTC' : 'ETH'}.`
-  // In bar replay it measures over the candles the person sees, never through the hidden ones.
-  const seen = (await seenChart($)) ?? view
+  if (coin === view.coin) return `That is the chart's own ${isMarket(coin) ? 'market' : 'coin'}; compare another one, e.g. /${CHART_COMMAND} compare ${homeCoin(view.coin) === 'ETH' ? 'BTC' : 'ETH'}.`
   try {
     const now = await $.clock.now()
     const candles = await candlesIn($, await post($, candleBody(coin, view.interval, now, candlesWanted(await read($, studies), view.interval))), coin, now)
     await toChartView($)
-    await update($, compare, (): CompareView => ({ coin, interval: view.interval, candles, from: compareAnchor(seen.candles) }))
+    await update($, compare, (): CompareView => ({ coin, interval: view.interval, candles, from: 0 }))
   } catch (err) {
-    return `Could not load ${nameOf(coin)} candles (${err instanceof Error ? err.message : String(err)}).`
+    return failSaid(err, venueOf(coin), `${nameOf(coin)} is not on the chart yet`, `${CHART_COMMAND} compare ${cmdOf(coin)}`, `${CHART_COMMAND} BTC ${/^kraken:/.test(coin) ? 'coinbase' : 'kraken'}`)
   }
   await compareOlder($)
   const now = withLine ? await viewWindow($) : null
@@ -6306,52 +6543,84 @@ async function stopCompare($: EngineInterface): Promise<string> {
   return was ? `Compare off: ${nameOf(was.coin)} taken off the chart.` : 'Compare was already off.'
 }
 
-/** The watchlist band above the prompt: /lab-watch and the chart tool's watchlist field both run it (coins, on, off). */
+/** The list before the last change made in this window, for /lab-watch undo (watchlist.ts). */
+let watchWas: WatchNow['was'] = null
+/** The member's watchlist, shown or hidden, else the usual coins. */
+async function watchMine($: EngineInterface): Promise<readonly string[]> {
+  const saved = await watchSaved($)
+  return (saved ? saved.list : await read($, watch)) ?? DEFAULT_WATCH
+}
+
+/**
+ * The watchlist band above the prompt: /lab-watch and the chart tool's watchlist field both run it (watchlist.ts reads
+ * the words). Every window has the same list, so each line starts from the one saved now, changes that and saves that;
+ * while it can't be read or saved nothing changes, and it is said. Hidden, it stays saved.
+ */
 async function watchRun($: EngineInterface, args: string): Promise<string> {
-  const arg = args.trim()
-  if (arg.toLowerCase() === 'off') {
-    const isKnown = await watchBack($)
+  const asked = await brokersInPlay($)
+  const m = await marketNow($).catch(() => read($, market))
+  let saved = await watchSaved($)
+  const shown = await read($, watch)
+  const steps = watchSteps(args, m, (saved ? saved.list : shown) ?? [])
+  const at = (await read($, chart))?.coin ?? ''
+  const isHide = steps[0]?.act === 'hide'
+  const lost: string[] = []
+  // A coin typed alone is the one at the chart's broker, as in every other command. While that broker gives no answer, a
+  // word is its coin only where it is a coin somewhere ("eth"); any other ("thinkk") could not be looked up.
+  if (isBrokerCoin(at) && !isHide) {
+    for (const x of steps)
+      if (x.act !== 'remove')
+        x.coins = await Promise.all(x.coins.map(async w => {
+          const there = await atChartBroker($, w)
+          if (await isLost($, w, there)) lost.push(w)
+          return there
+        }))
+    saved = await watchSaved($)
+  }
+  if (lost.length > 0) return `${venueOf(at)} does not answer just now, so ${lost.join(', ')} could not be looked up; the watchlist stays as it was. Try again in a minute.\nNext: /${WATCH_COMMAND} list`
+  // One emptied in another window is empty here too.
+  const current = saved ? saved.list : shown
+  const isShown = shown !== null || (saved !== null && saved.list !== null && !saved.isOff)
+  const keep = (left: readonly string[]) => void (watchWas = current && { list: current, isShown, left: watchKey(left) })
+  /** Hidden here, and for the next sessions; false when that could not be saved. */
+  const hide = async (): Promise<boolean> => {
     desk.bandTimer?.cancel()
     desk.bandTimer = null
+    picksUnread.watch = false
     await update($, watch, () => null)
-    if (!isKnown && picksUnread.watch) picksUnread.watch = { list: null }
-    else await dropNote($, 'watch')
-    return `Watchlist off. /${WATCH_COMMAND} brings it back.`
+    return saveNote($, 'watchOff', true)
   }
-  const typed = watchArgs(arg, Infinity)
-  const isKnown = await watchBack($)
-  const current = await read($, watch)
-  const coins = typed.length > 0 ? typed : current ?? DEFAULT_WATCH
-  let m: Market | null = null
-  try {
-    m = await marketNow($)
-  } catch {
-    m = await read($, market)
+  if (isHide) {
+    if (isShown && current) keep(current)
+    const isKept = (await hide()) || (saved !== null && saved.list === null)
+    return `Watchlist off${isKept ? '' : ' here. That could not be saved just now, so the next session may show it again'}. /${WATCH_COMMAND} brings it back.`
   }
-  // Two words for one market ("gold, xau") are one entry. More than the band holds: the rest are named, not dropped quietly.
-  // A market already saved keeps its exact name when typed again while the markets read is down ("gold" stays xyz:GOLD).
-  const saved = new Set(current ?? [])
-  const all = [...new Set(watchNames(coins, m).map(c => (!isMarket(c) && !m?.coins[c] && saved.has(marketKeyOf(c)) ? marketKeyOf(c) : c)))]
-  // With the markets read down, a market is waiting, never "not on Hyperliquid"; a typed one is kept out, so it is
-  // never saved under a wrong name, and said. A saved list is kept as it is.
-  const waits = (c: string) => !m?.coins[c] && ((isMarket(c) && (m === null || m.xyzAt === undefined)) || marketAwaited(m, c))
-  const waiting = typed.length > 0 ? all.filter(c => !isMarket(c) && waits(c)) : []
-  const kept = all.filter(c => !waiting.includes(c))
-  if (kept.length === 0 && waiting.length > 0)
-    return `${MARKETS_AWAITED}, so ${awaitedNames(waiting)} can't be added; the watchlist stays as it was. Try again in a minute.\nNext: /${WATCH_COMMAND} ${[...new Set(waiting.map(c => cmdOf(marketKeyOf(c))))].join(' ')}`
-  const names = kept.slice(0, MAX_WATCH)
-  const over = kept.slice(MAX_WATCH).map(nameOf)
-  const unknown = m ? names.filter(c => !m?.coins[c] && !waits(c)) : []
+  const again = `Try again in a minute.\nNext: /${WATCH_COMMAND} ${args.replace(/\bhyperliquid:(\S+)/gi, '$1 hyperliquid')}`.trimEnd()
+  if (!saved && steps.length > 0 && steps[0]?.act !== 'show') return `Your saved watchlist could not be read just now, so it stays as it is. ${again}`
+  if (shown && watchKey(shown) !== watchKey(current)) await update($, watch, () => current)
+  // A coin at another broker is asked for before that broker is called silent; those in play were, with the market.
+  const theirs = [...(current ?? []), ...steps.flatMap(x => x.coins)].filter(c => isBrokerCoin(c) && !asked.includes(c))
+  if (theirs.length > 0) await inTime($, readPrices($, theirs), XYZ_WAIT_MS).catch(() => null)
+  const now = await $.clock.now()
+  const priced = withBrokers({ at: now, coins: {} }, now)
+  const plan = watchPlan(args, steps, { current, isShown, was: watchWas, here: brokerParts(at)?.id ?? null, isPriced: c => priced?.coins[c] !== undefined }, m)
+  if ('say' in plan) return plan.say
+  const { names } = plan
+  const isSame = watchKey(names) === watchKey(saved?.list ?? null)
+  if (saved && !isSame && !(await (names.length > 0 ? saveNote($, 'watch', names) : dropNote($, 'watch')))) return `The watchlist could not be saved just now, so it stays as it was. ${again}`
+  if (saved && (!isSame || plan.isShown !== isShown)) keep(names)
+  if (!plan.isShown) {
+    await hide()
+    if (names.length > 0) return `Watchlist off again: ${names.map(nameOf).join(', ')}.${plan.notes}\nNext: /${WATCH_COMMAND}`
+    await dropNote($, 'watchOff')
+    return `That was its last coin, so the watchlist is off.\nNext: /${WATCH_COMMAND} undo`
+  }
+  if (saved?.isOff) await dropNote($, 'watchOff')
   await update($, watch, () => names)
-  if (isKnown) await saveNote($, 'watch', names)
-  else if (typed.length === 0) picksUnread.watch ??= {}
-  else picksUnread.watch = { list: names }
   startBand($)
-  const held = waiting.length > 0 ? ` ${MARKETS_AWAITED}, so ${awaitedNames(waiting)} ${new Set(waiting.map(marketKeyOf)).size === 1 ? 'was' : 'were'} not added; try again in a minute.` : ''
-  const missing = `${held}${unknown.length > 0 ? ` Not on Hyperliquid perps: ${unknown.join(', ')}.` : ''}${over.length > 0 ? ` ${MAX_WATCH} at most, so ${over.join(', ')} ${over.length === 1 ? 'was' : 'were'} left out.` : ''}${isKnown ? '' : typed.length > 0 ? ' This list could not be saved just now; the desk tries again by itself.' : ' Your saved watchlist could not be read just now, so it stays as it is and this is the usual one. Yours comes back by itself.'}`
-  return (
-    `Watchlist above the prompt: ${names.map(nameOf).join(', ')} (refreshes every ${BAND_MS / 1000} s).${missing} Press a coin in it to open its chart; /${WATCH_COMMAND} off hides it.\nNext: /${CHART_COMMAND} ${cmdOf(names.find(c => !unknown.includes(c)) ?? 'BTC')}`
-  )
+  if (!saved) picksUnread.watch = true
+  const unread = saved ? '' : ` Your saved watchlist could not be read just now, so it stays as it is and this is the ${current ? 'one shown here' : 'usual one'}. Yours comes back by itself.`
+  return `Watchlist above the prompt: ${names.map(nameOf).join(', ')} (refreshes every ${BAND_MS / 1000} s).${plan.notes}${unread} Press a coin in it to open its chart; /${WATCH_COMMAND} off hides it.\nNext: /${CHART_COMMAND} ${cmdOf(plan.opens)}`
 }
 
 // 1.5.7 resetRun: W
@@ -6399,6 +6668,7 @@ async function resetRun($: EngineInterface, isAll: boolean): Promise<string> {
   await update($, forecast, () => null)
   await update($, studies, () => null)
   await update($, marks, () => null)
+  numbersGone()
   await update($, alerts, () => null)
   await update($, replay, () => 0)
   await update($, compare, () => null)
@@ -6455,9 +6725,13 @@ async function resetRun($: EngineInterface, isAll: boolean): Promise<string> {
   unsaved.clear()
   listUnread.clear()
   cameInPractice.clear()
-  Object.assign(picksUnread, { studies: null, watch: null })
+  Object.assign(picksUnread, { studies: null, watch: false })
+  watchWas = null
   startUnread.clear()
   joinedAt = null
+  // Where a silent broker's coin was last seen was wiped too: read and noted anew.
+  deskHealth.awayFrom.clear()
+  deskHealth.awaySaved = null
   // Deep history: each file emptied (a mod can't delete files), and forgotten for this session.
   deepMemory.clear()
   deepFloor.clear()
@@ -6480,10 +6754,13 @@ async function resetRun($: EngineInterface, isAll: boolean): Promise<string> {
   await update($, guide, () => 0)
   await update($, tourNote, () => '')
   nav.stored = 0
+  sitting.back = null
   nav.isFresh = true
   nav.isWiping = false
   nav.cleared = { marks: null, alerts: null, studies: null }
-  return `Desk reset: chart closed, watchlist off, ${wiped}${emptied ? `, ${emptied} deep history file${emptied === 1 ? '' : 's'} emptied` : ''}. ${keeps}\nNext: /${CHART_COMMAND} ${left.length > 0 ? 'reset everything' : 'BTC 1h opens a fresh chart.'}`
+  // The tour comes back with the next session (freshSync), and what was saved to the member's own folder is not wiped.
+  const tour = left.length > 0 ? '' : ` ${FILES_STAY} The tour starts again in your next session; /${MENU_COMMAND} tour starts it now.`
+  return `Desk reset: chart closed, watchlist off, ${wiped}${emptied ? `, ${emptied} deep history file${emptied === 1 ? '' : 's'} emptied` : ''}. ${keeps}${tour}\nNext: /${CHART_COMMAND} ${left.length > 0 ? 'reset everything' : 'BTC 1h'}`
 }
 // (end of resetRun)
 
@@ -6492,10 +6769,11 @@ let paneClosed = false
 
 /** /lab-chart close and the chart tool's close: the pane closes and its refresh stops; the chart is kept for chart_read. */
 async function closeChart($: EngineInterface): Promise<string> {
+  const wasOpen = !paneClosed && (await read($, chart)) !== null
   await $.ui.close({ id: PANE_ID }).catch(() => undefined)
   stopChart($)
   paneClosed = true
-  return 'Chart pane closed.'
+  return wasOpen ? 'Chart pane closed.' : 'No chart was open.'
 }
 
 /** /lab-ind forget and the chart tool's forget_layout: a saved layout deleted by name. */
@@ -6539,11 +6817,13 @@ const HERE_ONLY = ' It could not be saved just now, so it holds in this window u
 
 /** /lab-tv off and chart_alerts action off: the desk stops reading the alerts link; the kept alerts stay. */
 async function tvOff($: EngineInterface): Promise<string> {
+  const wasOn = tv.feed !== null || tvLink.saved !== '' || tvLink.isKeptUnread || tv.kept.length > 0
   tvStop()
   tv.feed = null
   await tvSave($)
   tvRest($)
-  return `TradingView alerts off: the desk stopped reading them.${tvLink.saved === null ? HERE_ONLY : ''} The ${tvLink.isKeptUnread ? 'alerts' : tv.kept.length} kept stay for the scorecard (/${TV_COMMAND} clear drops them). Your TradingView alerts still go to DaviddTech+ until you take the link out there.`
+  if (!wasOn) return `TradingView alerts were not on, and none are kept here.\nNext: /${TV_COMMAND}`
+  return `TradingView alerts off: the desk stopped reading them.${tvLink.saved === null ? HERE_ONLY : ''} The ${tvLink.isKeptUnread ? 'alerts' : tv.kept.length} kept stay for the scorecard (/${TV_COMMAND} clear drops them). Your TradingView alerts still go to DaviddTech+ until you take the link out there.\nNext: /${TV_COMMAND}`
 }
 
 /** /lab-tv clear and chart_alerts action clear: the kept alerts dropped from this PC, and their pins. */
@@ -6560,7 +6840,7 @@ async function tvClear($: EngineInterface): Promise<string> {
   await saveNote($, 'tvAlerts', tv.kept)
   const all = (await sharedLayers($)).filter(l => l.name !== ALERT_LAYER)
   await setLayers($, all)
-  return `${n} kept alert${n === 1 ? '' : 's'} dropped from this PC, and their pins.`
+  return n === 0 ? `No TradingView alerts are kept on this PC, so there was nothing to clear.\nNext: /${TV_COMMAND}` : `${n} kept alert${n === 1 ? '' : 's'} dropped from this PC, and their pins.`
 }
 
 // 1.5.7 wallet: R2
@@ -6709,14 +6989,14 @@ async function resetField($: EngineInterface, what: string): Promise<string> {
 }
 
 /** The chart tool's show_range: the pane's Show forecast range (1 request). Never in practice: the range is for now. */
-async function showRangeField($: EngineInterface, coin: string): Promise<string> {
+async function showRangeField($: EngineInterface, coin: string, asks: number): Promise<string> {
   if ((await read($, replay)) > 0) return `The forecast range is for now, so it waits while Practice (Replay) is on.\nNext: /${CHART_COMMAND} practice off`
   if (desk.options.forecast === 'off') return 'The forecast range is off in the settings: settings {forecast: "on"} turns it on.'
   await toChartView($)
-  // Whether a request went out is the ask's own answer: the clock moves while DaviddTech+ answers.
+  // Whether a request went out is the ask's own answer (the clock moves meanwhile), or that of the chart opened in this call.
   const asked = await inTime($, loadForecast($, coin, true), RANGE_SLOW_MS)
   if (!asked) return `${RANGE_AWAITED}\nNext: ask Claude "${EXPLAIN_ASK}"`
-  const isSpent = asked.value
+  const isSpent = asked.value || rangeAsks > asks
   // What the chart now shows: the range (asked, or kept from the last 6 hours), or the one line the pane shows instead.
   const f = await read($, forecast)
   if (f?.status === 'ok') {
@@ -6884,6 +7164,7 @@ async function chartReport($: EngineInterface, note: string, rows: number, withT
   const ctx = m?.coins[view.coin]
   const ids = await read($, studies)
   const list = await chartStudies($, view)
+  const left = await leftNow($)
   const at = await read($, replay)
   // What could not be read again says its time: the price from the market read, the rest from the candles.
   const nowAt = await $.clock.now()
@@ -6906,9 +7187,9 @@ async function chartReport($: EngineInterface, note: string, rows: number, withT
       : ctx && isMarket(view.coin)
         ? `Price ${fmtPrice(ctx.price)}${priceOld}, 24h ${fmtPct(changePct(ctx))} (${kindOf(view.coin)}, traded round the clock on Hyperliquid${usClosed(view.coin, await $.clock.now()) ? '; its US market is closed now' : ''}).`
         : ctx
-          ? `Price ${fmtPrice(ctx.price)}${priceOld}, 24h ${fmtPct(changePct(ctx))}, ${coinFacts(view.coin, ctx.funding)}.`
+          ? `Price ${fmtPrice(ctx.price)}${priceOld}, 24h ${fmtPct(changePct(ctx))}, ${coinFacts(view.coin, ctx)}.`
           : '',
-    `Indicators: ${listText(ids)}.${picksUnread.studies ? ` ${studiesUnread()}` : ''}`,
+    `Indicators: ${listText(ids)}.${note.includes(left) ? '' : left}${picksUnread.studies ? ` ${studiesUnread()}` : ''}`,
     ...valueLines(list).map(l => l + (specsOf(ids).map(s => (l.startsWith(`${specLabel(s)}: `) ? unsettled(s, view.interval) : '')).find(x => x !== '') ?? '')),
     // The readings are about now: the pane works them out on the chart's own newest candles, also while looking back.
     drawsReadings ? readingsLine((seen?.live ?? view).candles, back > 0) : '',
@@ -7115,7 +7396,7 @@ const LAYER_WORDS: Record<string, string> = { test: 'Past test trades', swarm: '
  * Each says the interval it was made on when known (`step`), and the Lab's own (`lab`) also when all of its marks are
  * before these candles (`older`), so the legend can say so.
  */
-async function namedLayers($: EngineInterface, coin: string, candles: readonly Candle[]): Promise<{ name: string; ink: string; marks: Mark[]; of?: number; step?: number; lab?: 'trades' | 'cases'; older?: boolean; inMenu?: boolean }[]> {
+async function namedLayers($: EngineInterface, coin: string, candles: readonly Candle[]): Promise<{ name: string; ink: string; marks: Mark[]; of?: number; step?: number; lab?: 'trades' | 'cases'; older?: boolean; inMenu?: boolean; hint?: boolean }[]> {
   // In bar replay the count of them all would say how many trades come later: the name alone.
   const isReplay = await replayIsOn($)
   const first = candles[0]
@@ -7135,7 +7416,8 @@ async function namedLayers($: EngineInterface, coin: string, candles: readonly C
     const of = isReplay ? 0 : Math.max(0, ...(l.spans ?? []).map(s => tradeInfoOf(s.info)?.of ?? 0))
     const made = madeOn(l)
     const lab = made?.anchor === 'close' ? (l.name === 'test' || l.name === 'swarm' ? ('trades' as const) : ('cases' as const)) : undefined
-    const about = { ...(made ? { step: made.step } : {}), ...(lab ? { lab } : {}) }
+    // None of its marks in view: the legend says so and which way they are; not for alerts a timer pins, nor in practice.
+    const about = { ...(made ? { step: made.step } : {}), ...(lab ? { lab } : {}), ...(!isReplay && l.name !== ALERT_LAYER ? { hint: true } : {}) }
     const name = (LAYER_WORDS[l.name] ?? l.name).slice(0, 24)
     if (own.length > 0) return [{ name, ink: l.ink ?? '', marks: own, ...(of > 0 ? { of } : {}), ...about }]
     // None on these candles because every one is before them: the Lab's own layer says so rather than vanish.
@@ -7248,7 +7530,10 @@ async function saveChart($: EngineInterface): Promise<string> {
   // Moved by hand (or by the member's AI in the same words): the same candles, room and prices as the pane shows, on a
   // picture wide enough for them, without hover values where they would not fit.
   const h = handOn(await read($, hand), view.coin, view.interval)
-  const room = isReplay || (!isHandOn() && h.pitch === 0 && h.lo === null) ? null : await handRoom($, seen.live)
+  // A picked trade is framed there as here: its entry, stop and take profit are on the picture too.
+  const pick = isReplay ? null : await read($, picked)
+  const pickedKey = pick && pick.coin === view.coin && pick.interval === view.interval && pick.key !== '' ? pick.key : null
+  const room = isReplay || (!isHandOn() && h.pitch === 0 && h.lo === null && pickedKey === null) ? null : await handRoom($, seen.live)
   const savedW = room ? Math.max(W, Math.ceil(room.across * 2.2 + room.scaleW)) : W
   const savedPitch = room ? (savedW - room.scaleW) / room.across : pitch
   const back = isReplay ? 0 : Math.min(seen.win.back, room ? Math.max(0, view.candles.length - Math.ceil(room.across - 1e-6)) : deskFarthest({ candles: view.candles, cursor: 0, fan: null, pitch }))
@@ -7268,13 +7553,15 @@ async function saveChart($: EngineInterface): Promise<string> {
       studies: list,
       marks: withProgram(await shownMarks($, view.coin, view.candles), progDraw.marks),
       theme: desk.theme,
+      isFile: true,
       pitch: savedPitch,
       compare: await compareFor($, seen),
       ghost: fan ? null : layerGhost((await read($, layerList)) ?? [], view.coin, view.candles),
       named: [...(await namedLayers($, view.coin, view.candles)), ...progDraw.named],
       ...(back > 0 ? { back } : {}),
       ...handLook,
-    }
+      pickedKey,
+    } as DeskInput & TradeFocus
   // A fund's range (Gold from GLD) names its fund on the picture a member may post.
   const label = fan && fundOf(view.coin) ? `from ${fundOf(view.coin)?.symbol} · ${fanLabelOf(fan)}` : fanLabelOf(fan)
   const isTooFull = room !== null && deskPitch(picture, view.interval, view.coin, label) > savedPitch * 1.02
@@ -7287,7 +7574,11 @@ async function saveChart($: EngineInterface): Promise<string> {
   const dayAgo = isReplay || back > 0 ? null : ((await read($, market))?.coins[view.coin]?.prevDay ?? null)
   const lastClose = view.candles.at(-1)?.c ?? 0
   const dayMove = dayAgo !== null && dayAgo > 0 && lastClose > 0 ? ((lastClose - dayAgo) / dayAgo) * 100 : null
-  const card = shareCard(svg, view.candles.slice(0, view.candles.length - back), view.coin, view.interval, iso.slice(0, 16).replace('T', ' '), desk.theme, PALETTES[desk.options.palette], dayMove)
+  // The price on the card is the last shown candle's: a past one carries its own time.
+  const step = INTERVALS[view.interval] ?? 0
+  const shownTo = closedAt((view.candles[Math.max(0, view.candles.length - back - 1)] as Candle).t, view.interval)
+  const isPast = isReplay || back > 0 || shownTo + step < (await $.clock.now())
+  const card = shareCard(svg, view.candles.slice(0, view.candles.length - back), view.coin, view.interval, iso.slice(0, 16).replace('T', ' '), desk.theme, PALETTES[desk.options.palette], dayMove, isPast ? utcText(shownTo) : null)
   // In words inside both files, as the pane says it: up to the last candle in view (in bar replay, the replay point).
   const alt = deskAlt(view.coin, view.interval, view.candles.slice(0, view.candles.length - back), fan !== null && back === 0, list, dayMove)
   const title = alt.split(', ')[0] ?? alt
@@ -7303,6 +7594,19 @@ async function saveChart($: EngineInterface): Promise<string> {
     `Saved ${file}.svg (the chart as drawn), ${file}_card.svg (a card to post, 1200 x 675) and ${file}.csv (${csv.length - 1} candles, ${list.length === 0 ? 'no indicators' : list.map(s => s.label).join(' · ')}). ` +
     `Open the card in a browser to share it, or ask Claude: "read ${file}.csv and tell me where RSI last crossed 70".`
   )
+}
+
+/** Which marks just drawn the chart cannot show at its prices now (hooks/inview.ts). */
+async function offScaleSaid($: EngineInterface, made: readonly Mark[], ask: (range: string) => string): Promise<string> {
+  const where = made.length === 0 || (await replayIsOn($)) ? 'none' : (barLast?.surface ?? (await tradesHint($)))
+  const seen = where === 'none' ? null : await viewWindow($)
+  if (!seen) return ''
+  const candles = inViewOf(seen).candles.slice(-(await countNow($, seen)))
+  const h = handOn(await read($, hand), seen.live.coin, seen.live.interval)
+  const fc = seen.win.back > 0 ? null : await read($, forecast)
+  const lines = (await chartStudies($, { ...seen.live, candles })).filter(s => s.pane === 'price').flatMap(s => s.series.map(x => x.values))
+  const fan = fc?.fan && fc.coin === seen.live.coin ? fanRange(fc.fan, (candles.at(-1) as Candle).c) : []
+  return offScale({ candles, lines, fan, marks: await coinMarks($, seen.live.coin), made, set: h.lo !== null && h.hi !== null ? [h.lo, h.hi] : null, isDesk: where === 'desktop' }, ask)
 }
 
 function marksLine(mine: readonly Mark[], candles: readonly Candle[]): string {
@@ -7384,7 +7688,8 @@ async function post($: EngineInterface, body: string, tier: Tier = 'asked'): Pro
   deskHealth.meter.add(baseWeight(type), now)
   let r: Awaited<ReturnType<EngineInterface['http']['fetch']>>
   try {
-    r = await $.http.fetch(INFO_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+    // The member's own trades are waited for as long as they take: a history cut short would count wrong.
+    r = await fetched($, HOME, INFO_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, isTradeRead(type))
   } catch (err) {
     throw await infoSilent($, body, err, now)
   }
@@ -7453,6 +7758,8 @@ function freshHealth() {
     gapTo: new Map<string, number>(),
     /** Coins of waiting price alerts that are missing from the prices: when they were last seen (missedAlerts). */
     awayFrom: new Map<string, number>(),
+    /** The note of the coins of silent brokers as this window last read or saved it (null: not read yet). */
+    awaySaved: null as string | null,
     /** The list of coins read again for a condition alert's coin: when, and how long the next such look waits. */
     listLooks: new Map<string, { at: number; wait: number }>(),
     gapFails: 0,
@@ -7527,7 +7834,7 @@ async function ensureTimers($: EngineInterface, isReadOnly = false): Promise<voi
     // What the start of the session could not read, and what a change could not save.
     await restoreDrawings($)
     if (picksUnread.studies && (!isReadOnly || picksUnread.studies.length === 0)) await studiesBack($)
-    if (picksUnread.watch && (!isReadOnly || picksUnread.watch.list === undefined)) await watchBack($)
+    if (picksUnread.watch) await watchBack($)
     await startNotes($, isReadOnly)
     if (!isReadOnly) {
       await saveLeft($)
@@ -7758,11 +8065,11 @@ const theirAsk = { calls: 0, isMissed: false }
 /** Runs an ask; one about another broker's coin alone (named in it, or the chart's) needs no word from Hyperliquid. A coin it did look for there is then "not checked", never "not listed". */
 async function askedOf<T extends { text?: string } | { result?: unknown }>($: EngineInterface, words: string, run: () => Promise<T>): Promise<T> {
   const isTheirs = /\b(?:kraken|coinbase|binance|bybit):/.test(words) || (!/\bhyperliquid\b/i.test(words) && isBrokerCoin((await read($, chart))?.coin ?? ''))
-  if (!isTheirs) return run()
+  if (!isTheirs) return withWord($, run)
   if (theirAsk.calls === 0) theirAsk.isMissed = false
   theirAsk.calls++
   try {
-    const got = await run()
+    const got = await withWord($, run)
     if (!theirAsk.isMissed) return got
     const said = (s: string) => s.replace(/\bNo (?:Hyperliquid )?perp named ([^.;\n]+?)(?: on Hyperliquid)?(?=[.;\n])/g, (_l: string, c: string) => `Hyperliquid could not be read just now, so ${c} can't be checked`)
     const { text, result } = got as { text?: unknown; result?: unknown }
@@ -7861,7 +8168,7 @@ async function showStatus($: EngineInterface): Promise<void> {
   const at = await read($, replay)
   if (at > 0) return void $.ui.status(withHealth(`Lab desk READ-ONLY · Practice (Replay) · ${nameOf(view.coin)} ${view.interval} at ${utcText(closedAt(at, view.interval))} UTC`, health))
   const m = await read($, market)
-  $.ui.status(withHealth(statusText(view.coin, m?.coins[view.coin], chartDataAt(view.at, m, view.coin), await read($, checked), refreshMs(view.interval)), health))
+  $.ui.status(withHealth(statusText(view.coin, m?.coins[view.coin], chartDataAt(view.at, m, view.coin), await read($, checked), refreshMs(view.interval), priceMissed(view.coin) !== null), health))
 }
 
 /** How many candles a chart read asks for: what the indicators want; in practice also back to the last one held, so the two meet (heldOn). */
@@ -7964,9 +8271,8 @@ async function refreshChart($: EngineInterface, tier: Tier = 'asked'): Promise<C
       const other = await post($, candleBody(cmp.coin, view.interval, now, await readCount($, held, view.interval, now)), tier)
         .then(rows => candlesIn($, rows, cmp.coin, now))
         .catch(() => null)
-      // A new interval gets a new anchor, the same number of candles back.
       const line = other && at > 0 ? (heldOn(held, other) ?? other) : other
-      if (line) await update($, compare, c => (c && c.coin === cmp.coin ? { ...c, interval: view.interval, candles: line, from: c.interval === view.interval ? c.from : compareAnchor(candles) } : c))
+      if (line) await update($, compare, c => (c && c.coin === cmp.coin ? { ...c, interval: view.interval, candles: line } : c))
       await compareOlder($)
     }
   } catch (err) {
@@ -8087,6 +8393,8 @@ async function rangeSlow($: EngineInterface, coin: string, flight: string): Prom
 
 /** The forecast asks on their way, by coin, horizon and whether the person pressed for it. */
 const forecastFlights = new Map<string, { at: number; ask: Promise<boolean> }>()
+/** The requests that went out for a range: a reply counts those of its whole call. */
+let rangeAsks = 0
 
 /** Whether DaviddTech+ was asked for a range (one request went out); false when off, kept from the last 6 hours, or not asked. `isPassed`: a newer ask took its place. */
 async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boolean, isPassed: () => boolean): Promise<boolean> {
@@ -8142,6 +8450,7 @@ async function loadForecastOnce($: EngineInterface, coin: string, isAsked: boole
     }
     isDown = false
     isSpent = true
+    rangeAsks++
     if (answer.isError) {
       const why = firstText(answer.content as { type: string; text?: string }[])
       const fund = fundOf(coin)
@@ -8500,7 +8809,7 @@ async function showChart($: EngineInterface, coin: string, interval: string, foc
       : ctx && isMarket(coin)
         ? `${name} ${fmtPrice(ctx.price)}${old} · 24h ${fmtPct(changePct(ctx))}. ${name} here is ${kindOf(coin)}, traded round the clock on Hyperliquid${usClosed(coin, now) ? '; its US market is closed now, so this price is from that round-the-clock trading' : ''}`
         : ctx
-          ? `${name} ${fmtPrice(ctx.price)}${old} · 24h ${fmtPct(changePct(ctx))} · ${coinFacts(coin, ctx.funding)}`
+          ? `${name} ${fmtPrice(ctx.price)}${old} · 24h ${fmtPct(changePct(ctx))} · ${coinFacts(coin, ctx)}`
           : `${name}`
   // No window attached yet (a session the app has not shown yet): the pane waits and draws once one attaches.
   const waits = !opened.isPlaced && /^no-surface/.test(opened.reason ?? '')
@@ -8509,7 +8818,16 @@ async function showChart($: EngineInterface, coin: string, interval: string, foc
     : waits
       ? `${name} ${interval} chart set; it draws as soon as a window shows this session (none has attached yet).`
       : `The chart pane could not open here (${opened.reason}).`
-  return { text: `${placed} ${facts}.${endsReplay ? ' Practice (Replay) ended with the switch.' : ''}` }
+  const ail = await chartAiling($)
+  const open = ail ? `${placed.replace(/, refreshing every \d+ s\.$/, '.')} ${ail.what}` : `${placed} ${facts}.`
+  return { text: `${open}${endsReplay ? ' Practice (Replay) ended with the switch.' : ''}` }
+}
+
+/** What is wrong with the chart open now, and a chart that works (hooks/missing.ts); null when all is well, and in practice. */
+async function chartAiling($: EngineInterface): Promise<{ what: string; next: string } | null> {
+  const v = await read($, chart)
+  if (!v || (await read($, replay)) > 0) return null
+  return ailOf(v, v.error ? chartTrouble(v.error, refreshMs(v.interval), true) : null, !!(await read($, market))?.coins[homeCoin(v.coin)])
 }
 
 /** An SVG's own width and height (from its viewBox), for the Svg element's box; none when it has no viewBox. */
@@ -8566,7 +8884,7 @@ async function applyChange($: EngineInterface, change: Change): Promise<{ text: 
     ...specsOf(result.added)
       .filter(s => unsettled(s, view?.interval) !== '')
       .map(s => `${specLabel(s)} is painted, but its line is a little off: it needs ${warmup(s, view?.interval).toLocaleString('en-US')} candles to settle and the chart reads ${CHART_CANDLES.toLocaleString('en-US')}.${'error' in parseScan(`${s.expr ?? specId(s)} > 0`) ? '' : ` /${SCAN_COMMAND} and /${ALERT_COMMAND} read enough for it.`}`),
-    `On the chart: ${listText(result.ids)}.`,
+    `On the chart: ${listText(result.ids)}.${await leftNow($)}`,
     isKnown ? '' : studiesUnread(', so they stay as they are. They come back by themselves, with this change.'),
   ].filter(x => x !== '')
   return { text: opened + parts.join(' '), ids: result.ids }
@@ -8609,8 +8927,8 @@ const layoutsUnread = (again: string) => `Your layouts could not be read just no
 function layoutsText(all: Record<string, string[]> | null): string {
   if (!all) return layoutsUnread('layouts')
   const names = Object.keys(all)
-  if (names.length === 0) return `No layouts saved yet. Paint some indicators, then /${IND_COMMAND} save swing.`
-  return [`Layouts (/${IND_COMMAND} load <name>):`, ...names.map(n => `· ${n}: ${listText(all[n])}`)].join('\n')
+  if (names.length === 0) return `No layouts saved yet. Paint some indicators, then /${IND_COMMAND} save swing.\nNext: /${IND_COMMAND} trend`
+  return [`Layouts (/${IND_COMMAND} load <name>):`, ...names.map(n => `· ${n}: ${listText(all[n])}`), `Next: /${IND_COMMAND} list`].join('\n')
 }
 
 /** Saves what is on the chart now under a name; the same name updates it. */
@@ -8639,7 +8957,7 @@ async function loadLayout($: EngineInterface, raw: string): Promise<string> {
   const ids = all[layoutKey(all, name)]
   if (!ids) {
     const names = Object.keys(all)
-    return names.length > 0 ? `No layout called "${name}". Yours: ${names.join(', ')}.` : layoutsText(all)
+    return names.length > 0 ? `No layout called "${name}". Yours: ${names.join(', ')}.\nNext: /${IND_COMMAND} layouts` : layoutsText(all)
   }
   const done = await applyChange($, { clear: true, add: ids })
   return `Loaded "${name}". ${done.text}`
@@ -8700,6 +9018,7 @@ export function chartTrouble(error: string, period: number, isTerminal: boolean)
   const by = /^(Kraken|Coinbase|Binance|Bybit)\b/.exec(error)?.[1]
   if (by !== undefined) {
     if (/too many requests/.test(error)) return `${by} is busy. ${again}`
+    if (/ gave no /.test(error)) return `${error}. ${again}`
     if (/refuses requests/.test(error)) return `${by} refuses requests from here, so there is no chart. Waiting does not help: pick Hyperliquid or another broker.`
     if (/in another form|cannot read$/.test(error)) return `${by} changed how it sends candles, so the chart cannot be drawn. Not your side: the Lab needs an update. ${again}`
     return `${by} did not answer. ${again}`
@@ -8711,13 +9030,9 @@ export function chartTrouble(error: string, period: number, isTerminal: boolean)
   if (/^Hyperliquid sent a broken answer$/.test(error)) return `Hyperliquid did not answer properly. ${again}`
   if (/the desk cannot read$/.test(error)) return `Hyperliquid changed how it sends candles, so the chart cannot be drawn. Not your side: the Lab needs an update. ${again}`
   if (code !== undefined) return `Hyperliquid did not answer (error ${code}). ${again}`
-  return `Could not reach Hyperliquid (${error}). Check the internet connection. ${again}`
+  return `${whyWords(error)}. ${again}`
 }
 
-/** The stale line's short reason: a busy Hyperliquid in plain words, any other error as it came. */
-function staleReason(error: string): string {
-  return /\banswered 429\b/.test(error) ? 'Hyperliquid is busy' : error
-}
 // (end of chartTrouble)
 export const RULES_COMMAND = 'lab-rules'
 export const LOOK_COMMAND = 'lab-second-look'
@@ -9086,7 +9401,7 @@ async function tvPoll($: EngineInterface, quiet = false): Promise<number | null>
   if (!flight.isQuiet) await tvTell($, got.tell)
   const view = await read($, chart)
   const m = await read($, market)
-  if (view && got.fresh.some(a => alertCoin(a, m) === view.coin && alertInterval(a) === view.interval)) await tvPins($, view.coin, view.interval)
+  if (view && got.fresh.some(a => isAlertOn(a, view.coin, m) && alertInterval(a) === view.interval)) await tvPins($, view.coin, view.interval)
   return got.fresh.length
 }
 
@@ -9323,7 +9638,7 @@ async function tvOn($: EngineInterface, link: string | null): Promise<string> {
     n === null ? await feedLate($) : '',
     setup,
     n === null || tv.kept.length > 0 ? '' : `Once a few have fired, /${TV_COMMAND} score shows what came after each.`,
-    n === null || tv.kept.length === 0 ? `Next: /${TV_COMMAND} list` : `Next: /${TV_COMMAND} score shows what came after each.`,
+    n === null || tv.kept.length === 0 ? `Next: /${TV_COMMAND} list` : `Next: /${TV_COMMAND} score`,
   ]
     .filter(x => x !== '')
     .join('\n')
@@ -9426,30 +9741,30 @@ async function tvScore($: EngineInterface, name: string): Promise<string> {
   const body =
     scores.length === 1
       ? [scoreText(scores[0] as Score), ...(heldLine ? [`  ${heldLine}`] : []), ...(seriesNote ? [`  ${seriesNote}`] : [])].join('\n')
-      : [`Your TradingView alerts, live (20 candles on, in each alert's direction, ${scores.some(s => s.isFundingPart) ? 'Hyperliquid was busy, so not all funding is counted' : 'funding counted'}, no fees):`, ...scores.map(s => `- ${scoreRow(s)}`)].join('\n')
+      : [`Your TradingView alerts, live (20 candles on${scores.some(s => isElsewhere(s.group)) ? " at Hyperliquid's prices" : ''}, in each alert's direction, ${scores.some(s => s.isFundingPart) ? 'Hyperliquid was busy, so not all funding is counted' : 'funding counted'}, no fees):`, ...scores.map(s => `- ${scoreRow(s)}`)].join('\n')
   const top = (scores.find(s => s.count > 0) ?? scores[0])?.group
   // A read held partway goes on from where it stopped when the same score is asked again.
   const next = heldLine
     ? isAgain
       ? tvScoreNext(top?.name ?? '')
-      : `Next: /${TV_COMMAND} shows the latest alerts.`
+      : `Next: /${TV_COMMAND}`
     : scores.length === 1
       ? top?.rule
         ? `Next: ask Claude "what happened after ${[top.rule, 'on', top.coin, top.interval].filter(Boolean).join(' ')}, with years of history?"`
-        : `Next: /${TV_COMMAND} shows the latest alerts.`
+        : `Next: /${TV_COMMAND}`
       : tvScoreNext(top?.name ?? '')
   return [body, off, next, sourcesLine(false, used)].filter((x): x is string => !!x).join('\n')
 }
 
 /**
  * The Next line that scores one alert in full: its name, or as much of it as runs as typed (the score takes any part of
- * a name, and a bracket or a verb in it would cut the command short); with none of it, the list.
+ * a name, and Tab takes no bracket); with none of it, the list.
  */
 function tvScoreNext(name: string): string {
   const words = name.trim().split(/\s+/)
   for (let n = words.length; n > 0; n--) {
     const cmd = `/${TV_COMMAND} score ${words.slice(0, n).join(' ')}`
-    if (nextSuggestion(`Next: ${cmd}`) === cmd) return `Next: ${cmd}`
+    if (nextTip(`Next: ${cmd}`) === cmd) return `Next: ${cmd}`
   }
   return `Next: /${TV_COMMAND} list`
 }
@@ -9460,7 +9775,7 @@ function tvNextFirst(): string | null {
   if (tv.feed && tv.isGone) return `Next: /${TV_COMMAND} on`
   if (tv.kept.length > 0) return null
   if (isFeedUnread()) return `Next: /${TV_COMMAND} list`
-  return tv.feed ? 'Paste the link into a TradingView alert; it shows here within about 10 seconds once it fires.\nNext: ask Claude "help me set up a TradingView alert with my link"' : `Next: /${TV_COMMAND} on sets them up.`
+  return tv.feed ? 'Paste the link into a TradingView alert; it shows here within about 10 seconds once it fires.\nNext: ask Claude "help me set up a TradingView alert with my link"' : `Next: /${TV_COMMAND} on`
 }
 
 /** The kept link could not be read yet: nobody says then that the alerts are off. */
@@ -10462,7 +10777,7 @@ function sizeIn(given: unknown, coin: string): number | null {
   const unit = m?.[2]?.toLowerCase()
   // "0,25" is not 25: a comma only parts thousands.
   if (/^0,|,(?!\d{3}(?!\d))/.test(word) || (unit !== undefined && unit !== nameOf(coin).toLowerCase() && unit !== cmdOf(coin).toLowerCase())) return null
-  return priceOf(word)
+  return word.includes('$') ? null : priceOf(word)
 }
 
 /** Positions named one by one up to this many. */
@@ -10647,10 +10962,10 @@ async function positionRun($: EngineInterface, wallet: string): Promise<string> 
   const others = p ? [] : openPositions(got.state).filter(o => !samePositionCoin(o.coin, coin))
   const other = others[0]
   const next = p
-    ? `Next: /${LOOK_COMMAND} ${p.side} ${nameOf(coin)} here sets it against your own rules and the market now.`
+    ? `Next: /${LOOK_COMMAND} ${p.side} ${nameOf(coin)} here`
     : other
-      ? `Next: /${CHART_COMMAND} ${nameOf(other.coin)} shows that one with its lines on the chart.`
-      : `Next: /${TRADES_COMMAND} shows the trips closed in the last ${FILLS_DAYS} days.`
+      ? `Next: /${CHART_COMMAND} ${nameOf(other.coin)}`
+      : `Next: /${TRADES_COMMAND}`
   const said = p ? positionSaid(p, got.orders, coin, price, wallet, sortBy) : { words: positionWords(null, coin, price, wallet, others), resting: '' }
   // With a plan drawn on the coin: the check on this same read, and its Next in place of the others.
   const plans = (await plansOf($, coin)).map(x => x.plan)
@@ -10697,10 +11012,10 @@ async function reviewRun($: EngineInterface, wallet: string): Promise<string> {
   const top = r.leaks.find(g => g.adjusted < 0.05)
   const next =
     r.n < 20
-      ? `Next: /${TRADES_COMMAND} shows the trips so far on the chart.`
+      ? `Next: /${TRADES_COMMAND}`
       : top
         ? `If "${top.label.toLowerCase()}" rings true, make it a rule in your own words: /${LOOK_COMMAND} then checks every idea against it.\nNext: ask Claude "help me write a rule for this leak: ${top.label.toLowerCase()}"`
-        : `Next: /${LOOK_COMMAND} long SOL here checks an idea against your own rules and the market now; the review sharpens as trips add up.`
+        : `Next: /${LOOK_COMMAND} long SOL here`
   return [held.cutLine, reviewText(r, wallet, FILLS_DAYS, held.since), next, DATA_LINE].filter(x => x !== '').join('\n')
 }
 
@@ -10717,7 +11032,7 @@ async function tradesRun($: EngineInterface, wallet: string): Promise<string> {
     return [
       held.cutLine,
       ...(last
-        ? [`No round trip of ${shortWallet(wallet)} started ${span}.`, olderText(older, held.before), `Next: /${CHART_COMMAND} ${nameOf(last.coin)} opens its chart.`]
+        ? [`No round trip of ${shortWallet(wallet)} started ${span}.`, olderText(older, held.before), `Next: /${CHART_COMMAND} ${nameOf(last.coin)}`]
         : [`No perp trades for ${shortWallet(wallet)} ${span}. A vault or sub-account has its own address: type /${TRADES_COMMAND} and the address that trades.`]),
       DATA_LINE,
     ]
@@ -10764,7 +11079,7 @@ async function tradesRun($: EngineInterface, wallet: string): Promise<string> {
       ? `Pinned on ${coin} ${interval} in purple: ${onChart} on the candles shown (▲ long opened, ▼ short opened, • closed).`
       : `Not pinned: only the trades of the address set with /${TRADES_COMMAND} go on the chart.`,
     tv.kept.length > 0 ? habitsText(habits, moveOf) : tvLink.isKeptUnread ? TV_UNREAD : `With TradingView alerts on (/${TV_COMMAND} on), this also shows which alerts you took, how late, and what the skipped ones did.`,
-    `Next: /${TRADES_COMMAND} review finds the leaks (time of day, after a loss, size, ...), or ask "what do my trades say about my habits?"`,
+    `Next: /${TRADES_COMMAND} review`,
     DATA_LINE,
   ]
     .filter(x => x !== '')
@@ -10784,7 +11099,7 @@ async function windowRun($: EngineInterface, wallet: string, days: number): Prom
   const start = fillsFrom > from + 86_400_000 ? utcText(fillsFrom).slice(0, 10) : undefined
   const since = cut === null ? start : `${start ?? utcText(from).slice(0, 10)}, read only up to ${utcText(cut)} UTC`
   const older = olderText(olderFills(held.fills).filter(x => x.isClose && x.time >= from && x.time <= end), held.before)
-  const next = tripsIn(trips, from, end).length > 0 ? `Next: /${TRADES_COMMAND} review checks for leaks across all ${FILLS_DAYS} days.` : `Next: /${TRADES_COMMAND} shows all ${FILLS_DAYS} days.`
+  const next = tripsIn(trips, from, end).length > 0 ? `Next: /${TRADES_COMMAND} review` : `Next: /${TRADES_COMMAND}`
   return [held.cutLine, windowText(trips, wallet, days, end, since, older), next, DATA_LINE].filter(x => x !== '').join('\n')
 }
 // (end of positionLine to windowRun)
@@ -10865,8 +11180,8 @@ async function rulesWrite($: EngineInterface, path: string | null, text: string)
   return saveNote($, 'myRules', text)
 }
 
-/** againNext for a command that holds the member's own words: only when the whole of it is what Tab would take, so no cut rule is kept. */
-const againWhole = (typed: string): string => (nextSuggestion(againNext(typed)) === `/${typed}` ? againNext(typed) : againNext())
+/** againNext for a command that holds the member's own words, whole; several lines are no command to type. */
+const againWhole = (typed: string): string => (typed.includes('\n') ? againNext() : againNext(typed))
 
 /** The note when a long rules file is read only in part. */
 function rulesLeftNote(text: string): string {
@@ -10881,8 +11196,8 @@ async function rulesRun($: EngineInterface, args: string): Promise<string> {
     return path
       ? `Could not read your rules file just now (${path}); nothing was changed. Try again in a moment, or close the program that has the file open.\nNext: /${RULES_COMMAND}`
       : `Could not read your rules just now; nothing was changed. Try again in a moment.\nNext: /${RULES_COMMAND}`
-  // "remove 1", "delete", "clear": rules are changed in the file, so nothing is written here.
-  if (/^(remove|delete|rm|clear)(\s|$)/i.test(args.trim())) return `Rules are changed in the file: ${path ? `open ${path}, or ask Claude to edit it with you` : 'ask Claude to edit them with you'}. /${RULES_COMMAND} lists them.`
+  // "remove 1", "edit 2 risk 2%", "clear": rules are changed in the file, so nothing is written here.
+  if (aboutRules(args, allRulesOf(text ?? ''))) return `Rules are changed in the file: ${path ? `open ${path}, or ask Claude to edit it with you` : 'ask Claude to edit them with you'}.\nNext: /${RULES_COMMAND}`
   const add = /^add\s+(.+)$/is.exec(args.trim())
   if (add) {
     // One rule a line: several lines add several rules; list marks and bold are taken off.
@@ -10896,11 +11211,15 @@ async function rulesRun($: EngineInterface, args: string): Promise<string> {
     return [
       `${lines.length === 1 ? 'Rule added' : `${lines.length} rules added`}: ${lines.join('; ')}. ${n} rule${n === 1 ? '' : 's'} now, ${where}.`,
       left,
-      `Next: /${LOOK_COMMAND} long SOL here checks an idea against them.`,
+      `Next: /${LOOK_COMMAND} long SOL here`,
     ]
       .filter(x => x !== '')
       .join('\n')
   }
+  // A rule typed without "add" is said back with it, never dropped quietly.
+  const bare = args.trim().replace(/\s+/g, ' ')
+  if (bare !== '' && ruleLine(bare) === null) return `Not added: "${bare}" is no rule (# in front makes a heading of a line).\nNext: /${RULES_COMMAND}`
+  if (bare !== '' && !/^(?:(?:list|show|all|help|add|open|see|read|view)(?: (?:me )?(?:all )?(?:my |the )?rules)?|my rules)$/i.test(bare)) return `Not added yet: "${bare}". With add in front it goes on your list.\nNext: /${RULES_COMMAND} add ${bare}`
   if (text === null) {
     const ok = await rulesWrite($, path, RULES_TEMPLATE)
     return [
@@ -10918,7 +11237,7 @@ async function rulesRun($: EngineInterface, args: string): Promise<string> {
     rulesLeftNote(text),
     examples > 0 ? `(${examples === rules.length ? 'All are' : `${examples} ${examples === 1 ? 'is' : 'are'}`} still the starting example${examples === 1 ? '' : 's'}; keep, change or delete ${examples === 1 ? 'it' : 'them'} in the file.)` : '',
     rules.length
-      ? `Next: /${LOOK_COMMAND} long SOL here gives the 3 strongest reasons against an idea, from these and the market now.`
+      ? `Next: /${LOOK_COMMAND} long SOL here`
       : `/${RULES_COMMAND} add <rule> adds one.\nNext: ask Claude "help me write my trading rules"`,
   ]
     .filter(x => x !== '')
@@ -10937,75 +11256,25 @@ function agoWords(ms: number): string {
   return `${n} ${unit}${n === 1 ? '' : 's'} ago`
 }
 
-/**
- * The coin an idea names: the word right after long/short ("short sol here"), one with a $ ("$hype") or one in
- * capitals ("SOL"); never an everyday word in a sentence ("too much hype", "not sure"). And a word in the long/short
- * slot that is no coin at all, to say so.
- */
-function coinInIdea(names: Market | null, idea: string): { said: string | null; unknown: string | null; maybe?: string | null } {
-  const find = (w: string) => resolveCoin(names, w) ?? resolveCoin(names, `k${w}`)
-  // The long/short slot and a $word may name a market too ("long gold", "$nvda"); capitals in a sentence stay coins only.
-  // "coin" or "be" in lower case ("long coin here", "long be here") is the word there: a crypto coin only, as in 1.4.7.
-  // The other everyday words have no such reading after long or short: "long arm here", "short net" are the stocks.
-  const slotWord = (w: string) => everydayWord(w) && /^(?:coin|be)$/i.test(bareWord(w))
-  const findAny = (w: string) => find(w) ?? findMarket(names, w)
-  const findSlot = (w: string) => (slotWord(w) ? find(w) : findAny(w))
-  const isMarketWord = (w: string) => marketWord(w) && !slotWord(w)
-  const STOP = /^(here|it|now|the|this|that|again|at|on|in|from|a|an|some|more|and|or|if|is|too|then|when|after|before|into|position|trade|term|bias|side|only|here's)$/i
-  // The first long/short, on any line, whose next word is no everyday word ("Was long here.\nNow short S&P 500").
-  const after = [...idea.matchAll(/\b(?:long|short)\s+(?:on\s+)?(?=(.+))/gi)]
-    .map(x => x[1] as string)
-    // "long the S&P 500", "short the gold here": the article is skipped when a coin or market comes after it ("short the
-    // dip, then long sol" stays SOL).
-    .map(a => {
-      const rest = /^(?:the|a|an)\s+(?=(.+))/i.exec(a)?.[1]
-      const w = rest === undefined ? '' : (marketWords(rest)[0] ?? '').replace(/[^A-Za-z0-9]+$/, '')
-      return rest !== undefined && w !== '' && (findSlot(w) !== null || isMarketWord(w)) ? rest : a
-    })
-    .find(a => {
-      const w = /^[A-Za-z][A-Za-z0-9]{0,9}\b/.exec(a)?.[0]
-      return w !== undefined && !STOP.test(w)
-    })
-  // A market of two or three words right after it ("long S&P 500", "short brent oil") is read whole, without the comma after it.
-  const whole = after ? marketWords(after)[0]?.replace(/[^A-Za-z0-9]+$/, '') : undefined
-  // One word with & or / is read whole too when it is a market ("short S&P500", "long USD/JPY"); "long BTC/USDT" stays BTC.
-  const isSym = whole !== undefined && /[&/]/.test(whole) && (findMarket(names, whole) !== null || marketWord(whole))
-  const multi = whole !== undefined && (/\s/.test(whole) || isSym) ? whole : null
-  const slot = multi || after === undefined ? undefined : /^[A-Za-z][A-Za-z0-9]{0,9}\b/.exec(after)?.[0]
-  const inSlot = slot && !STOP.test(slot) ? slot : null
-  const dollar = [...idea.matchAll(/\$([A-Za-z][A-Za-z0-9]{0,9})\b/g)].map(x => x[1] as string)
-  const caps = (idea.match(/\b[A-Z][A-Z0-9]{1,9}\b/g) ?? []).filter(w => !/^(UTC|ATH|ATL|RSI|EMA|SMA|MA|TP|SL|PNL|ETF|USD|USDT|FOMO|IMO|FUD|CPI|FED|OK|AM|PM|IF|NO)$/.test(w))
-  // A market the markets read could not give just now is said as unknown, never swapped for another coin in the idea.
-  if (marketsDown(names)) {
-    if (multi && !findMarket(names, multi)) return { said: null, unknown: multi }
-    if (inSlot && !find(inSlot) && isMarketWord(inSlot) && !findMarket(names, inSlot)) return { said: null, unknown: inSlot }
-    // A $market ("$NVDA") waits too, unless a crypto coin comes first: in the slot, or as an earlier $word.
-    const d = inSlot && find(inSlot) ? undefined : dollar.find(w => find(w) !== null || marketWord(w))
-    if (d && !find(d) && !findMarket(names, d)) return { said: null, unknown: d }
-  }
-  const said = [multi ? findMarket(names, multi) : null, inSlot ? findSlot(inSlot) : null, ...dollar.map(findAny), ...caps.map(find)].find(c => c !== null) ?? null
-  if (said) return { said, unknown: null }
-  if (multi) return { said, unknown: multi }
-  // A listed market in capitals in a sentence ("NVDA long here") is not taken, but said, so Claude can ask which.
-  const maybe = caps.map(w => findMarket(names, w)).find(c => c !== null && isMarket(c)) ?? null
-  return { said, unknown: inSlot && (inSlot === inSlot.toUpperCase() || isMarketWord(inSlot)) ? inSlot : null, maybe }
-}
-
-/** Markets are missing from this read because the markets read could not be had (not because none is listed). */
-const marketsDown = (m: Market | null): boolean => m !== null && m.xyzAt === undefined
-
 /** The second look's brief: the idea, the rules, the market now, the leaks that apply now. */
 async function secondLook($: EngineInterface, asked: { idea?: unknown; coin?: unknown; side?: unknown }): Promise<string> {
   let input = asked
   const idea = typeof input.idea === 'string' ? input.idea.trim() : ''
-  // "long SOL on Kraken": the coin of the idea, at the broker it names.
-  const there = /\b(?:on|at)\s+(kraken|coinbase|binance|bybit)\b/i.exec(idea)?.[1]?.toLowerCase()
-  if (there !== undefined && isBrokerId(there) && (await read($, replay)) === 0) {
+  // "short btc/eur kraken", "long SOL on Kraken": the coin of the idea in its own money at the broker it names; one
+  // named alone is the one at the chart's broker, as in every other command.
+  if (idea !== '' && (await read($, replay)) === 0) {
     const names = (await marketNow($).catch(() => null)) ?? (await read($, market))
-    const word = typeof input.coin === 'string' && input.coin.trim() !== '' ? input.coin.trim() : (coinInIdea(names, idea).said ?? homeCoin((await read($, chart))?.coin ?? 'BTC'))
-    const got = isBrokerCoin(word) ? { coin: word } : await brokerCoin($, there, word)
-    if ('error' in got) return `Second look: ${got.error}\nNext: ask Claude "the same second look on Hyperliquid"`
-    input = { ...input, coin: got.coin }
+    const own = typeof input.coin === 'string' ? input.coin.trim() : ''
+    const said = coinInIdea(names, idea).said
+    const { id, word } = lookPlace(idea, own, said, w => resolveCoin(names, w) !== null)
+    if (id !== null && id !== 'home' && !isBrokerCoin(own)) {
+      const got = await brokerCoin($, id, word ?? homeCoin((await read($, chart))?.coin ?? 'BTC'))
+      if ('error' in got) return `Second look: ${got.error}\nNext: ask Claude "the same second look on Hyperliquid"`
+      input = { ...input, coin: got.coin }
+    } else if (id === null && word !== null && !isMarket(said ?? '')) {
+      const at = await atChartBroker($, word)
+      if (isBrokerCoin(at)) input = { ...input, coin: at }
+    }
   }
   if (idea === '') return `Second look: say the idea, e.g. /${LOOK_COMMAND} long SOL here, it bounced off 180.`
   // It reads the market now (live price, funding, the last trip), which would give a bar replay away.
@@ -11024,8 +11293,7 @@ async function secondLook($: EngineInterface, asked: { idea?: unknown; coin?: un
   const { said, unknown, maybe } = typed ? { said: null, unknown: null, maybe: null } : coinInIdea(names, idea)
   const named = typed ?? said ?? view?.coin ?? 'BTC'
   const coin = findMarket(names, named) ?? (isMarket(named) ? named : named.toUpperCase())
-  const sides = new Set([...idea.matchAll(/\b(long|short)\b(?![- ]?term)/gi)].map(x => (x[1] as string).toLowerCase()))
-  const ideaSide = sides.size === 1 ? ([...sides][0] as 'long' | 'short') : null
+  const ideaSide = sideInIdea(idea)
   let side = input.side === 'long' || input.side === 'short' ? input.side : ideaSide
   const facts: string[] = []
   // The yen is quoted as USD/JPY, which falls when the yen gains: long the yen is short USD/JPY. Only long or short said
@@ -11044,17 +11312,21 @@ async function secondLook($: EngineInterface, asked: { idea?: unknown; coin?: un
         ? `The markets read could not be had just now, so ${unknown} can't be checked and this brief is on ${nameOf(coin)}; ask again in a minute for ${unknown}.`
         : `No Hyperliquid perp named ${unknown}, so this brief is on ${nameOf(coin)}; ask which coin they meant if that is not it.`,
     )
-  } else if (maybe && maybe !== coin) facts.push(`${nameOf(maybe)} in the idea is a market; this brief is on ${nameOf(coin)}, so ask which they meant (coin ${cmdOf(maybe)} gives a brief on ${nameOf(maybe)}).`)
+  } else if (!typed && !said && !maybe) facts.push(`No coin in the idea, so this brief is on ${nameOf(coin)}, ${view ? "the chart's" : 'the usual one'}; ask which coin they meant if that is not it.`)
+  else if (maybe && maybe !== coin) facts.push(`${nameOf(maybe)} in the idea is a market; this brief is on ${nameOf(coin)}, so ask which they meant (coin ${cmdOf(maybe)} gives a brief on ${nameOf(maybe)}).`)
   const ctx = m?.coins[coin]
   if (ctx && isMarket(coin)) facts.push(`${nameOf(coin)} ${fmtPrice(ctx.price)}, ${fmtPct(changePct(ctx))} in 24h (${kindOf(coin)}, traded round the clock on Hyperliquid).`)
-  else if (ctx) facts.push(`${nameOf(coin)} ${fmtPrice(ctx.price)}, ${fmtPct(changePct(ctx))} in 24h, ${coinFacts(coin, ctx.funding)}${side && ctx.funding !== null && ctx.funding !== 0 ? ` (${(side === 'long') === ctx.funding > 0 ? 'paid by' : 'paid to'} a ${side})` : ''}.`)
+  else if (ctx) facts.push(`${nameOf(coin)} ${fmtPrice(ctx.price)}, ${fmtPct(changePct(ctx))} in 24h, ${coinFacts(coin, ctx)}${side && ctx.funding !== null && ctx.funding !== 0 ? ` (${(side === 'long') === ctx.funding > 0 ? 'paid by' : 'paid to'} a ${side})` : ''}.`)
   else if (m && isMarket(coin) && marketsDown(m)) facts.push(`${nameOf(coin)}: the markets read could not be had just now; the rest is from what could be read.`)
   else facts.push(m && !isBrokerCoin(coin) ? `${nameOf(coin)}: no Hyperliquid perp by that name.` : `${nameOf(coin)}: ${venueOf(coin)}'s prices could not be read just now; the rest is from what could be read.`)
   const h1 = await historyCandles($, coin, '1h')
   const d1 = await historyCandles($, coin, '1d')
   const r1 = h1 ? lastOf(rsiLine(h1.map(c => c.c), 14)) : null
   const rd = d1 ? lastOf(rsiLine(d1.map(c => c.c), 14)) : null
-  if (r1 !== null || rd !== null) facts.push(`rsi 14: ${r1 !== null ? `${r1.toFixed(0)} on 1h` : ''}${r1 !== null && rd !== null ? ', ' : ''}${rd !== null ? `${rd.toFixed(0)} on 1d` : ''}.`)
+  // A read that failed is said: the numbers it would give are not "nothing to say".
+  const noRead = [h1 ? '' : '1h', d1 ? '' : '1d'].filter(x => x !== '').join(' and ')
+  if (noRead !== '') facts.push(`${nameOf(coin)}'s ${noRead} candles could not be read just now, so what they show is not in this; ask again in a minute.`)
+  if (r1 !== null || rd !== null) facts.push(`rsi 14: ${r1 !== null ? `${r1.toFixed(0)} on 1h` : ''}${r1 !== null && rd !== null ? ', ' : ''}${rd !== null ? `${rd.toFixed(0)} on 1d` : ''}, at the last close (the chart counts the candle still open, so it can differ).`)
   const e200 = d1 && d1.length >= 200 ? lastOf(emaLine(d1.map(c => c.c), 200)) : null
   const last = d1?.at(-1)?.c
   if (e200 !== null && last !== undefined) facts.push(`1d close ${pct((last - e200) / e200, 1)} from its 200 ema (${last > e200 ? 'above' : 'below'}).`)
@@ -11085,7 +11357,7 @@ async function secondLook($: EngineInterface, asked: { idea?: unknown; coin?: un
       if (open.length) facts.push(`Still open: ${open.map(t => `${t.side} ${t.coin}`).join(', ')}.`)
     } else facts.push(`Their own trades could not be read from Hyperliquid just now, so their last trip and leaks are not in this.`)
   }
-  const { path, text } = await rulesRead($)
+  const { path, text, isMissing } = await rulesRead($)
   const rules = text ? rulesOf(text) : []
   return [
     secondLookText({
@@ -11099,6 +11371,7 @@ async function secondLook($: EngineInterface, asked: { idea?: unknown; coin?: un
       looked,
       hasTrades,
       left: text ? allRulesOf(text).length - rules.length : 0,
+      isUnread: text === null && !isMissing,
     }),
     tv.wallet ? '' : startUnread.has('wallet') ? '(Their Hyperliquid address could not be read just now, so their own trades are not in this. Ask again in a minute.)' : `(No wallet set, so their own trades are not in this; /${TRADES_COMMAND} 0x… adds them.)`,
     dataLine(coin),
@@ -11144,6 +11417,9 @@ export const WORKSHOP_TOOL = {
   whenToUse: WORKSHOP_WHEN,
   searchHint: 'workshop: build and test my own trading idea or one from a video, post or book; idea card, go, the bench, check or forget a rule',
 } as const
+
+/** Every tool of the desk, with its list of fields. */
+const TOOLS = [CHART_TOOL, READ_TOOL, HISTORY_TOOL, TEST_TOOL, SWARM_TOOL, ALERTS_TOOL, TRADES_TOOL, LOOK_TOOL, WORKSHOP_TOOL] as const
 
 /** `others`: a market's other markets for the fairest check, named on its card (crypto coins use the fixed list). */
 type WorkshopCard = { name: string; rule: string; idea: string; source: string; left: string; coin: string; interval: string; deep: boolean; at: number; others?: string[] }
@@ -11260,14 +11536,8 @@ async function judgingLine($: EngineInterface): Promise<string> {
   }
 }
 
-async function deskVersion($: EngineInterface): Promise<string> {
-  try {
-    const v = (JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version?: unknown }).version
-    return typeof v === 'string' ? `Lab desk ${v}` : 'Lab desk'
-  } catch {
-    return 'Lab desk'
-  }
-}
+/** The number /lab new says; the plugin's own file always holds 0.1.0. */
+const deskVersion = () => `Lab desk ${RELEASES[0]?.v}`
 
 /** A Workshop rule read as a test: one rule (a leading "Name:" dropped), the venue's fee when it gives none. */
 function workshopSpec(rule: string, deep: boolean): { spec: TestSpec; t: NonNullable<ReturnType<typeof parseTestWords>> } | { error: string } {
@@ -11276,6 +11546,7 @@ function workshopSpec(rule: string, deep: boolean): { spec: TestSpec; t: NonNull
   if (!t) return { error: 'the rule needs an open condition, e.g. "rsi < 30 exit rsi > 50"' }
   const parsed = parseTest(t)
   if ('error' in parsed) return { error: parsed.error }
+  if (outOfRange('', 'hold', t.hold)) return { error: 'hold goes from 1 to 1,000 candles' }
   return { spec: deep && t.fee === undefined ? { ...parsed, fee: BINANCE_FEE } : parsed, t }
 }
 
@@ -11528,6 +11799,7 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
   if ((await read($, replay)) > 0) return workshopReplay
   const cardBook = await workshopRead($, 'cards')
   if (cardBook.unread) return workshopUnread('the idea cards', cardBook.unread, 'nothing ran')
+  const began = await chartShown($)
   const cards = cardsOf(cardBook.value)
   const name = slugOf(input.name)
   const card = cards[name]
@@ -11596,7 +11868,7 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
   const chosen = verdict.kind === 'passed' && verdict.best ? verdict.best.spec : got.spec
   // The past cases come only after the verdict, and carry no outcome: they show where the rule would have opened.
   const times = caseTimes(chosen, candles)
-  const pinned = times.length > 0 ? await pinLayer($, coin, interval, 'cases', { pins: times.slice(-200).map(t => ({ time: t, dir: chosen.side === 'long' ? 'up' : 'down' })), color: CASE_INK }) : 0
+  const pinned = times.length > 0 ? await pinLayer($, coin, interval, 'cases', { pins: times.slice(-200).map(t => ({ time: t, dir: chosen.side === 'long' ? 'up' : 'down' })), color: CASE_INK }, false, began) : 0
   const mood = verdict.best ? (moodLine(moodSplit(verdict.best.seen.trades, candles), verdict.best.seen.n)?.replace('seen and unseen', 'seen part only') ?? null) : null
   const full = closesOnce(swarmText(result, label, interval, venue, []))
   const folder = `workshop/${name}`
@@ -11640,16 +11912,17 @@ async function workshopRun($: EngineInterface, input: { name?: unknown }): Promi
     luck: full.split('\n').filter(l => l.startsWith('Luck check') || l.startsWith('Left out, needs more history')),
     mood,
     cases: times.length,
-    pinned,
+    pinned: Math.max(0, pinned),
     marker: mk ? { file: `${folder}/marker.pine`, left: mk.left } : null,
     aid,
     since,
     tries: { total: book?.coins[homeCoin(coin)]?.total ?? 0, resets: book?.resets ?? 0 },
-    version: await deskVersion($),
+    version: deskVersion(),
     judging: await judgingLine($),
     folder,
   }
   let text = await pinnedSaid($, cardText(run, WORKSHOP_CHECK))
+  if (pinned === AWAY) text = text.replace(/^Past cases: .*$/m, l => `${l} ${awaySaid('They are', ...chartOf({ coin, interval }))}`)
   // A market's card says markets, not coins; a fee that is not plainly Hyperliquid's crypto one says whose it is.
   if (isMkt) text = marketsWorded(text)
   // Each other one paid twice its own fee (a market's own, or the member's for that coin), not twice this one's: the
@@ -11813,7 +12086,7 @@ async function workshopCheck($: EngineInterface): Promise<string> {
     `Workshop bench: ${bench.length} rule${bench.length === 1 ? '' : 's'}, each scored only on trades opened after its date (no try counted; numbers from ${MIN_UNSEEN} trades):`,
     ...lines,
     `/${WORKSHOP_COMMAND} forget <name> takes one off.`,
-    `Next: ${WORKSHOP_CHECK} again in a ${anyWaits ? 'minute' : 'week'}`,
+    `Next: ${WORKSHOP_CHECK}`,
     // A bench with rules on both venues names both.
     anyDeep && anyHl ? sourcesLine(true, used, bench.some(r => r.deep && !isSpot(r.coin))).replace('Market data: ', () => `${dataLine(own, ownOn)}, `) : anyHl ? runSources(own, ownOn, false, used) : sourcesLine(anyDeep, used, bench.some(r => r.deep && !isSpot(r.coin))),
   ].join('\n')
@@ -11828,11 +12101,11 @@ async function workshopForget($: EngineInterface, raw: unknown): Promise<string>
   if (cardBook.unread) return workshopUnread('the idea cards', cardBook.unread, 'nothing was changed', again)
   const bench = benchOf(benchBook.value)
   const cards = cardsOf(cardBook.value)
-  if (!bench.some(r => r.name === name) && !cards[name]) return `Workshop: nothing named "${name}"${bench.length ? ` (on the bench: ${bench.map(r => r.name).join(', ')})` : ''}.`
+  if (!bench.some(r => r.name === name) && !cards[name]) return `Workshop: nothing named "${name}"${bench.length ? ` (on the bench: ${bench.map(r => r.name).join(', ')})` : ''}.\nNext: /${WORKSHOP_COMMAND} ${bench[0] ? 'list' : 'dip under the 200 ema'}`
   delete cards[name]
   const left: BenchRow[] = bench.filter(r => r.name !== name)
   if (!(await workshopSave($, 'bench', left)) || !(await workshopSave($, 'cards', cards))) return `Workshop: could not change the bench just now. Try again in a moment.\n${againNext()}`
-  return `Workshop: "${name}" is off the bench. Its files in workshop/${name}/ stay, as they are yours, and the tries it counted stay counted.\nNext: ${WORKSHOP_CHECK} scores what is left.`
+  return `Workshop: "${name}" is off the bench. Its files in workshop/${name}/ stay, as they are yours, and the tries it counted stay counted.\nNext: ${left.length > 0 ? WORKSHOP_CHECK : `/${WORKSHOP_COMMAND} dip under the 200 ema`}`
 }
 
 async function workshopTool($: EngineInterface, input: { action?: unknown; name?: unknown; rule?: unknown; idea?: unknown; source?: unknown; left_out?: unknown; coin?: unknown; interval?: unknown; deep?: unknown }): Promise<string> {
@@ -11847,7 +12120,7 @@ function workshopHelp(): string {
   return [
     'The Workshop: your own trading idea (or one from a video, post or book) built and tested in one go.',
     `· /${WORKSHOP_COMMAND} <the idea in your words>: Claude writes it as one rule and shows the idea card; nothing runs yet`,
-    '· Say go: the rule and up to 39 versions of it, judged with every earlier try on that coin and timeframe; if it holds, 4 other coins at twice the fee (4 other markets on a market, each at twice its own); then the past cases on the chart, a TradingView marker with alerts (none when it opens only on funding, open interest or fear gauges), and the rule on the bench from today',
+    '· Say go: the rule and up to 39 versions of it, judged with every earlier try on that coin and timeframe; if it holds, 4 other coins at twice the fee (4 other markets on a market, each at twice its own); then the past cases on the chart, a TradingView marker with alerts (none when it opens on funding, open interest or fear gauges alone), and the rule on the bench from today',
     `· ${WORKSHOP_CHECK}: the bench, scored since each date (no try counted) · /${WORKSHOP_COMMAND} forget <name>`,
     `Next: /${WORKSHOP_COMMAND} SOL 4h after a sharp drop under the 200 EMA it tends to bounce`,
   ].join('\n')
@@ -12073,7 +12346,8 @@ async function handMove($: EngineInterface, move: Move, bar: BarLast | null): Pr
   const drawn = isHandOn() ? undefined : bar?.trade().countAt?.(pitch)
   const [least, most] = barLimits(room.right)
   const isCut = Math.abs(across - asked) > 1
-  return `${Math.round(across)} candles across.${isCut ? ` This chart takes ${Math.round(least)} to ${Math.round(most)}.` : ''}${drawn !== undefined && drawn < across * 0.9 ? ` With this much on it ${drawn} fit now.` : ''}`
+  const isFewer = drawn !== undefined && drawn < across * 0.9
+  return `${isFewer ? drawn : Math.round(across)} candles across.${isCut ? ` This chart takes ${Math.round(least)} to ${Math.round(most)}.` : ''}${isFewer ? ` With this much on it ${drawn} fit now.` : ''}`
 }
 
 /** Said to the member's AI when the pane's prices, set by hand, hold no candle in view: the person sees an empty chart. */
@@ -12091,7 +12365,8 @@ async function handLine($: EngineInterface, seen: { view: ChartView; win: ChartW
   if (!isHandOn() && h.pitch === 0 && h.lo === null) return ''
   const room = await handRoom($, live)
   if (!room) return ''
-  const n = !isHandOn() && barLast && barLast.stamp === (await barStamp($)) ? barLast.press.n : Math.round(room.across)
+  // Just changed and not drawn yet: as many as the pane will draw, with much on the chart fewer than asked for.
+  const n = isHandOn() ? Math.round(room.across) : barLast.stamp === (await barStamp($)) ? barLast.press.n : Math.min(Math.round(room.across), barLast.trade().countAt?.(room.pitch) ?? Infinity)
   const right = isHandOn() && h.gap !== null && h.gap >= 1 ? `, room for ${Math.round(h.gap)} right of the newest one` : ''
   return `The pane shows ${n} candles across${right}, prices ${h.lo === null || h.hi === null ? 'fitted to them' : `${fmtPrice(h.lo)} to ${fmtPrice(h.hi)}, set by hand`}.${offWords(seen, n, h.lo, h.hi)}`
 }
@@ -12193,37 +12468,53 @@ async function pressNowQuiet($: EngineInterface): Promise<void> {
   await toLive($)
 }
 
+/** The view at now, asked in words, and what that changed. */
+async function nowText($: EngineInterface): Promise<string> {
+  const wasBack = (await read($, past)) !== null || (await read($, picked)) !== null || (await isHandSet($))
+  await pressNowQuiet($)
+  return (await read($, replay)) > 0 ? 'The newest shown candle is in view; Practice (Replay) stays on (replay "off" ends it).' : wasBack ? 'Back to the live chart.' : 'The chart is live already.'
+}
+
 /** A timeframe button or the Timeframe picker: the same coin on another interval, the picked trade and the place looked back to kept (showChart). */
 async function pressTimeframe($: EngineInterface, coin: string, interval: string): Promise<void> {
   await showChart($, coin, interval, false)
   await guideDid($, 1)
 }
 
-/** The Coin picker: a coin of another broker is looked up there first, so one it does not have says so and the chart stays. */
-async function pressCoin($: EngineInterface, coin: string, interval: string): Promise<void> {
-  const c = brokerParts(coin)
-  const got = c && !(await read($, market))?.coins[coin] ? await brokerCoin($, c.id, `${c.base}/${c.quote}`) : { coin }
-  if ('error' in got) return void $.ui.toast(got.error)
-  await pressTimeframe($, got.coin, interval)
-}
+/** The coin and the broker picked and still looked up, and the number of the newest pick; `typed`: that number when the command running now began. */
+const wish = { n: 0, coin: null as string | null, broker: null as string | null, typed: 0 }
+/** A chart opened by a command, the AI or the watchlist: a pick still looked up is an older wish. */
+const dropWish = (): void => void Object.assign(wish, { n: wish.n + 1, coin: null, broker: null })
 
-/** The Broker picker: the same coin at another broker, on the same timeframe. */
-async function pressBroker($: EngineInterface, id: string): Promise<void> {
+/**
+ * The Coin and the Broker picker. A coin is looked up at its broker first, so one it does not have says so and the chart
+ * stays. The last pick wins, however slow a broker is: an older one still looked up is dropped, but its other half stays
+ * (Broker Kraken, then Coin SOL, is SOL at Kraken), and a timeframe pressed meanwhile holds.
+ */
+async function pickChart($: EngineInterface, coin: string | null, broker: string | null): Promise<void> {
+  const mine = ++wish.n
   const view = await read($, chart)
-  if (!view || isMarket(view.coin)) return
-  const now = brokerParts(view.coin)
-  const home = homeCoin(view.coin)
-  if (id === 'home') {
-    const m = await marketNow($).catch(() => null)
-    if (m && !m.coins[home]) return void $.ui.toast(`${HOME} has no ${home}.`)
-    return void (await pressTimeframe($, home, view.interval))
+  if (!view) return
+  const idAt = (c: string) => brokerParts(c)?.id ?? 'home'
+  if (coin !== null) wish.coin = coin
+  // A coin of another broker than the chart's (one of the watchlist) says its broker too.
+  if (broker !== null || (coin !== null && idAt(coin) !== idAt(view.coin))) wish.broker = broker ?? idAt(coin as string)
+  const from = wish.coin ?? view.coin
+  const id = wish.broker ?? idAt(from)
+  const [own, home, listed] = [brokerParts(from), homeCoin(from), (await read($, market))?.coins ?? {}]
+  const isThere = isMarket(from) || id === idAt(from)
+  let got: Resolved = { coin: isThere ? from : home }
+  if ((!isThere && isBrokerId(id)) || (!isMarket(from) && !listed[got.coin])) {
+    if (isBrokerId(id)) {
+      // The same money when that broker has it (euros stay euros), else its usual one.
+      got = await brokerCoin($, id, own ? `${home}/${own.quote}` : home)
+      if ('error' in got && got.isGone && own && own.id !== id) got = await brokerCoin($, id, home)
+    } else if ((await marketNow($).catch(() => null))?.coins[home] === undefined && Object.keys(listed).length > 0) got = { error: `${HOME} has no ${home}.`, isGone: true }
   }
-  if (!isBrokerId(id)) return
-  // The same money when that broker has it (euros stay euros), else its usual one.
-  let got = await brokerCoin($, id, now ? `${home}/${now.quote}` : home)
-  if ('error' in got && got.isGone && now) got = await brokerCoin($, id, home)
+  if (wish.n !== mine) return
+  wish.coin = wish.broker = null
   if ('error' in got) return void $.ui.toast(got.error)
-  await pressTimeframe($, got.coin, view.interval)
+  await pressTimeframe($, got.coin, (await read($, chart))?.interval ?? view.interval)
 }
 
 /** The most characters a chart picture may have and still keep every hover value (hooks/svg.ts draws less above it). */
@@ -12379,6 +12670,22 @@ const PRACTICE_BAR_OFF = `Practice (Replay) is on: the later candles stay hidden
 /** Zoom asked where no desktop chart bar drew this chart. */
 export const NO_ZOOM = 'Zoom is on the desktop chart; this pane has none. Earlier, later, now and a time to end at work here.'
 
+/** A view asked for before the desktop pane drew that chart (the call that opens it): taken with its first drawing. */
+let viewWish: { of: string; what: string } | null = null
+/** Keeps the view for the pane that is about to draw, and says so; '' where no desktop pane will. */
+async function wishView($: EngineInterface, what: string): Promise<string> {
+  const view = await read($, chart)
+  if (!view || barLast?.surface === 'terminal' || !(await $.session.surfaces().catch(() => [] as const)).some(s => s === 'desktop')) return ''
+  viewWish = { of: `${view.coin}|${view.interval}`, what }
+  return `The chart ${paneClosed ? 'pane is closed' : 'is still being drawn'}; it opens with the view you asked for (${what.trim()}).`
+}
+/** Called by the pane once it has drawn the chart: the view that waited for it, unless another chart came up. */
+function takeWish($: EngineInterface, of: string): void {
+  const was = viewWish
+  viewWish = null
+  if (was?.of === of) void viewField($, was.what).catch(() => undefined)
+}
+
 /**
  * The chart moved for a tool: Earlier, Later, − and + are the very presses the pane makes (barPress), the other words the
  * moves a hand makes there (handMove). What is refused is said in the reply.
@@ -12390,7 +12697,12 @@ async function viewField($: EngineInterface, what: string): Promise<string> {
   if ((await read($, replay)) > 0) return PRACTICE_BAR_OFF
   const got = await barPress($)
   if (!got) return ''
-  if (w === 'end' || w === 'bars' || w === 'auto' || w === 'prices' || w === 'fit' || ((w === 'zoom in' || w === 'zoom out') && isHandOn())) return handMove($, move, got.bar)
+  const isZoom = w === 'zoom in' || w === 'zoom out'
+  if (w !== 'end' && w !== 'earlier' && w !== 'later' && !(isZoom && !isHandOn() ? got.bar?.zoom : barLast?.surface === 'desktop' && handMem.width > 0)) {
+    const kept = await wishView($, what)
+    if (kept) return kept
+  }
+  if (w === 'end' || w === 'bars' || w === 'auto' || w === 'prices' || w === 'fit' || (isZoom && isHandOn())) return handMove($, move, got.bar)
   const say: Say = []
   let word = ''
   if (w === 'earlier') word = (await pressEarlier($, got.press, say)) === 'moved' ? 'Moved one page back.' : ''
@@ -12402,6 +12714,13 @@ async function viewField($: EngineInterface, what: string): Promise<string> {
     if (!bar?.zoom) return barLast?.surface === 'desktop' ? 'The chart is still drawing that change; zoom again in a moment.' : NO_ZOOM
     const isIn = w === 'zoom in'
     if (await pressZoom($, isIn ? 'in' : 'out', bar.zoom, isIn ? undefined : bar.showsMore, say)) word = isIn ? 'Zoomed in: bigger candles, fewer of them.' : 'Zoomed out: more candles.'
+    else if (isIn) {
+      // The last step of the buttons is not the last a count can ask for.
+      const seen = await seenChart($)
+      const room = seen && (await handRoom($, seen))
+      const least = room ? Math.ceil(barLimits(room.right)[0]) : Infinity
+      if (least + 2 < got.press.n) say.splice(0, say.length, `This is the closest zoom in goes; "${least} candles" goes closer.`)
+    }
   }
   const said = [...say, word].filter(x => x !== '').join(' ')
   // Moved by hand the pane has no Earlier to press.
@@ -12533,20 +12852,23 @@ export const register: Register = (on, rawOptions) => {
   Object.assign(sharedSeen, { alerts: new Set(), marks: new Set(), layers: new Set() })
   Object.assign(sharedJoin, { marks: 0, layers: 0 })
   marksHad.clear()
+  numbersGone()
   startUnread.clear()
   againTimer?.cancel()
   againTimer = null
   unsaved.clear()
   listUnread.clear()
   cameInPractice.clear()
-  Object.assign(picksUnread, { studies: null, watch: null })
+  Object.assign(picksUnread, { studies: null, watch: false })
+  watchWas = null
   joinedAt = null
   joining = null
   Object.assign(nav, { stored: -1, said: false, moved: null, warm: null, isWarm: false, isReadBack: false, isWiping: false, isFresh: false, cleared: { marks: null, alerts: null, studies: null } })
   // What the pane and the reset list left in the module goes with the old desk.
+  Object.assign(sitting, { from: Infinity, back: null })
   resetAskedAt = null
   paneClosed = false
-  barLast = null
+  barLast = viewWish = null
   Object.assign(handMem, freshHand())
   // The member's program: seen, said and timed anew.
   Object.assign(program, freshProgram())
@@ -12597,6 +12919,7 @@ export const register: Register = (on, rawOptions) => {
     await $.tool.register(WORKSHOP_TOOL).catch(() => undefined)
     // TradingView alerts and the wallet come back as the person left them; the feed is read again.
     tv.isJustLoaded = false
+    sitting.from = Math.min(sitting.from, await $.clock.now())
     await cursorLoad($)
     if (tv.kept.length === 0) await tvTake($)
     const feed = await noteValue($, 'tvFeed')
@@ -12614,10 +12937,7 @@ export const register: Register = (on, rawOptions) => {
     if (((await read($, alerts)) ?? []).length > 0) await setAlerts($, all => all)
     // The watchlist is the person's choice from an earlier /lab-watch: it comes back on.
     if ((await read($, watch)) !== null) startBand($)
-    else {
-      picksUnread.watch = {}
-      await watchBack($)
-    }
+    else await watchBack($)
     // A reload with the pane still up picks its refresh back up.
     const view = await read($, chart)
     const panes = await $.ui.panes().catch(() => [])
@@ -12632,9 +12952,9 @@ export const register: Register = (on, rawOptions) => {
   // Markets keep their exact name (xyz:GOLD) only in what the desk stores and in the Python export's code: every
   // reply and tool result says the plain name (Gold, S&P 500, NVDA). The belt under each screen spot.
   // A tool call that ticked a tour step tells the member's AI what comes next (once the chat has said the tour).
-  on('tool.run', { tool: /^mcp__lab-desk__/ }, async ($, e, next) => {
+  on('tool.run', { tool: /^mcp__lab-desk__/ }, async ($, asked, next) => {
     // The two read-only tools write nothing: the tour kept after a reset waits for the next tool that is not read-only.
-    const tool: string = e.tool
+    const tool: string = asked.tool
     if (tool !== READ_TOOL_NAME && tool !== LOOK_TOOL_NAME) await freshSync($)
     // A timer that stopped starts again with any tool call; the read-only two still write nothing.
     await ensureTimers($, tool === READ_TOOL_NAME || tool === LOOK_TOOL_NAME)
@@ -12642,17 +12962,27 @@ export const register: Register = (on, rawOptions) => {
     // The chart and chart_read say the whole chart; every other tool that moved or painted it says so in one line.
     const isReport = tool === CHART_TOOL_NAME || tool === READ_TOOL_NAME
     const before = isReport ? null : await chartSnap($)
+    // Each field in the shape its list asks for; what nobody can read is said below.
+    const spec = TOOLS.find(t => tool.endsWith(`__${t.name}`))
+    const { fields, notes } = asFields(asked as unknown as Record<string, unknown>, (spec?.inputSchema.properties ?? {}) as never)
+    const e = { ...asked, ...fields } as typeof asked
     // A coin named with its broker ("BTC Kraken") by its full name, before any field is read.
-    const there = await toolCoins($, e as unknown as Record<string, unknown>)
-    if (there && 'error' in there) return { result: `${there.error}\nNext: ask Claude "the same on ${there.next ? BROKERS[there.next.split(' ')[1] as BrokerId].name : 'Hyperliquid'}"` } as Awaited<ReturnType<typeof next>>
+    const left: string[] = []
+    const there = await withWord($, () => toolCoins($, e as unknown as Record<string, unknown>, left))
+    // The hint is a coin and another broker ("BTC coinbase"); in dollars at Hyperliquid when that is what was missing.
+    const other = there && 'error' in there ? /\S+$/.exec(there.next ?? '')?.[0] : undefined
+    const same = other === 'hyperliquid' ? 'the same in dollars' : `the same on ${other !== undefined && other in BROKERS ? BROKERS[other as BrokerId].name : HOME}`
+    if (there && 'error' in there) return { result: `${there.error}\nNext: ask Claude "${same}"` } as Awaited<ReturnType<typeof next>>
     const run = (there ? { ...e, ...there.fields } : e) as typeof e
     const r = await askedOf($, JSON.stringify(run), () => next(run))
     const moved = nav.moved
     nav.moved = null
     const res0: unknown = 'result' in r ? r.result : undefined
     if (typeof res0 !== 'string') return r
-    const nowLine = isReport ? null : chartNowLine(before, await chartSnap($), await $.clock.now())
-    const res = nowLine ? beforeClosing(res0, nowLine) : res0
+    const near = nearCoin(res0, await read($, market))
+    const alone = [near ? `Nearest name here: ${near.near}.` : '', ...notes].filter(x => x !== '').reduce(beforeClosing, nextAlone(res0))
+    const nowLine = isReport ? left.join(' ') : chartNowLine(before, await chartSnap($), await $.clock.now())
+    const res = homeNext(nowLine ? beforeClosing(alone, nowLine) : alone, (await read($, chart))?.coin ?? null, (await read($, market))?.coins ?? {})
     const plainRes = hasExact(res) && !/^Suggested file name: \S+\.py\b/.test(res) ? plainOutsideCode(res) : res
     const said = moved !== null && nav.said ? beforeClosing(plainRes, moved === 0 ? `Tour: done; tell the member: ${TOUR_DONE}` : tourAiLine(moved)) : plainRes
     const out = unsaved.size > 0 ? beforeClosing(said, unsavedLine()) : said
@@ -12668,8 +12998,10 @@ export const register: Register = (on, rawOptions) => {
   /** Commands whose own "help" reply stays, with every word after it; the others answer with their words only. */
   const OWN_HELP = new Set([IND_COMMAND, MARK_COMMAND, TEST_COMMAND, WORKSHOP_COMMAND, FEE_COMMAND])
 
-  on('command.run', async ($, e, next) => {
-    if (!e.command.startsWith('lab')) return next(e)
+  on('command.run', async ($, asked, next) => {
+    if (!asked.command.startsWith('lab')) return next(asked)
+    const e = { ...asked, args: noAsk(asked.args) }
+    wish.typed = wish.n
     await freshSync($)
     // A timer that stopped starts again with any desk command.
     await ensureTimers($)
@@ -12677,10 +13009,13 @@ export const register: Register = (on, rawOptions) => {
     await tipDone($, `/${e.command} ${e.args}`.trim())
     // Every command answers "help" with all its words (hooks/help.ts); /lab's own help is the short list.
     const words = e.command !== MENU_COMMAND && /^\s*help\s*$/i.test(e.args) ? commandHelp(e.command) : null
-    const there = !words && !isNoBroker(e.command) && namesBroker(e.args) ? await commandCoins($, e.command, e.args) : null
-    const ran = words && !OWN_HELP.has(e.command) ? { text: words } : there && 'error' in there ? { text: `${there.error}\nNext: ${there.next?.startsWith('/') ? there.next : `/${CHART_COMMAND} ${there.next ?? 'BTC'} 1h`}` } : await askedOf($, there?.text ?? e.args, () => next(there ? { ...e, args: there.text } : e))
-    const raw = words && OWN_HELP.has(e.command) && ran.text ? { ...ran, text: `${dropNext(ran.text)}\n\n${words}` } : ran
-    const plainR = raw.text && hasExact(raw.text) ? { ...raw, text: plainOutsideCode(raw.text) } : raw
+    const left: string[] = []
+    const there = !words && !isNoBroker(e.command) && namesBroker(e.args) ? await withWord($, () => commandCoins($, e.command, e.args, left)) : null
+    const ran = words && !OWN_HELP.has(e.command) ? { text: words } : there && 'error' in there ? { text: noCoinText(e.command, e.args, there, (await read($, market))?.coins ?? {}) } : await askedOf($, there?.text ?? e.args, () => next(there ? { ...e, args: there.text } : e))
+    const raw = words && OWN_HELP.has(e.command) && ran.text ? { ...ran, text: `${dropNext(ran.text)}\n\n${words}` } : left.length > 0 && ran.text ? { ...ran, text: beforeClosing(ran.text, left.join(' ')) } : ran
+    // A line of the desk's own names Hyperliquid with its coin; the lines added below repeat the member's words, where a coin alone is the chart's broker's.
+    const sayHere = raw.text ? homeNext(raw.text, (await read($, chart))?.coin ?? null, (await read($, market))?.coins ?? {}, asked.args) : ''
+    const plainR = raw.text && (sayHere !== raw.text || hasExact(sayHere)) ? { ...raw, text: hasExact(sayHere) ? plainOutsideCode(sayHere) : sayHere } : raw
     const r = plainR
     const moved = nav.moved
     nav.moved = null
@@ -12690,9 +13025,25 @@ export const register: Register = (on, rawOptions) => {
       text = moved === 0 ? withTourDone(text) : `${dropNext(text)}\n\n${tourText(moved, await isTerminalOnly($))}`
     }
     if (unsaved.size > 0 && text !== '') text = beforeClosing(text, unsavedLine())
+    // One command alone, that runs as printed, on every reply. A coin that is near a listed one is offered in the same line.
+    if (text !== '') text = nextAlone(text)
+    const near = nearCoin(text, await read($, market))
+    const nearer = near && nearLine(e.command, e.args, near)
+    if (near && nearer) text = `${dropNext(text)}\nNearest name here: ${near.near}.\nNext: ${nearer}`
+    if (isSameAgain(e.command, e.args, text)) text = dropNext(text)
+    if (text !== '') {
+      const view = await seenChart($)
+      const step = stepFor(e.command, e.args, text, { coin: view ? cmdOf(view.coin) : null, interval: view?.interval ?? '1h', isPractice: await replayIsOn($) })
+      if (step !== null) text = beforeClosing(text, `Next: ${step}`)
+      text = indRoom(text, (await read($, studies)) ?? [])
+    }
+    if (/\b(?:65000|58000|47120)\b/.test(text)) {
+      const now = (await read($, replay)) > 0 ? null : await read($, market)
+      text = examplesAt(text, e.args, (await seenChart($))?.candles.at(-1)?.c, c => now?.coins[c]?.price)
+    }
     // The reply's "Next:" step goes in the empty prompt box as a dim suggestion (Tab takes it), each at most 3 times;
     // after reset everything it is shown but not counted, so the desk keeps nothing.
-    const tip = nextSuggestion(text)
+    const tip = nextTip(text)
     const isWipe = e.command === CHART_COMMAND && /^\s*reset\s+everything\s*$/i.test(e.args)
     if (tip && isWipe) void suggestSoon($, tip).catch(() => undefined)
     else if (tip && tip !== `/${e.command} ${e.args}`.trim()) await tipSoon($, tip).catch(() => undefined)
@@ -12704,14 +13055,15 @@ export const register: Register = (on, rawOptions) => {
     if (words[0]?.toLowerCase() === 'close') return { text: await closeChart($) }
     if (words[0]?.toLowerCase() === 'save') return { text: await saveChart($) }
     // Practice is replay's member word: both start it, both take off.
-    if (words[0]?.toLowerCase() === 'replay' || words[0]?.toLowerCase() === 'practice') {
-      const rest = words.slice(1).join(' ')
+    if (/^(?:replay|practi[cs]e)$/i.test(words[0] ?? '')) {
+      const day = /^yesterday$/i.test(words[1] ?? '') ? new Date((await $.clock.now()) - 86_400_000).toISOString() : null
+      const rest = day ?? words.slice(1).join(' ')
       if (/^(off|stop|live|exit)$/i.test(rest)) return { text: await backToLive($) }
       return { text: await startReplay($, rest) }
     }
     if (words[0]?.toLowerCase() === 'compare') {
       const what = words.slice(1).join(' ')
-      if (what === '') return { text: `Compare with which coin? /${CHART_COMMAND} compare ETH lays it over the chart as a % line; /${CHART_COMMAND} compare off.` }
+      if (what === '') return { text: `Compare with which coin? /${CHART_COMMAND} compare ETH lays it over the chart as a % line; /${CHART_COMMAND} compare off.\nNext: /${CHART_COMMAND} compare ${(await read($, chart))?.coin === 'ETH' ? 'SOL' : 'ETH'}` }
       if (/^(off|none|clear|stop)$/i.test(what)) return { text: await stopCompare($) }
       return { text: await startCompare($, what) }
     }
@@ -12719,15 +13071,26 @@ export const register: Register = (on, rawOptions) => {
       const n = Number(words[1] ?? 1)
       return { text: await stepReplay($, Number.isFinite(n) && n !== 0 ? Math.round(n) : 1) }
     }
+    if (words[0]?.toLowerCase() === 'undo') return { text: (await undoAll($)).join('\n') }
+    // The view's words (now, earlier, a date), as the chart tool's view takes them; NOW in capitals is the stock.
+    const view = viewWord(e.args)
+    if (view !== null) return { text: (await read($, chart)) === null ? 'No chart is open.' : view !== 'now' ? (await viewField($, view)).replace(/ view "fit" shows them again\.$/, `\nNext: /${CHART_COMMAND} fit`) : (await read($, replay)) > 0 ? await backToLive($) : await nowText($) }
     if (words[0]?.toLowerCase() === 'context') return { text: await contextRun($, words[1] ?? '') }
     if (words[0]?.toLowerCase() === 'reset') return { text: await resetRun($, words.slice(1).join(' ').toLowerCase() === 'everything') }
     let typedCoin: string | null = null
     let interval: string | null = null
+    const wrong = brokerSaid(words)
+    const away = wrong && `${wrong.why}\nNext: /${CHART_COMMAND} ${wrong.line}`
     for (const w of chartWords(words.join(' '))) {
       const iv = intervalOf(w)
       if (iv && interval === null) interval = iv
       else if (typedCoin === null) typedCoin = w
-      else return { text: `Usage: /${CHART_COMMAND} [coin] [timeframe], e.g. /${CHART_COMMAND} BTC 1h. Timeframes: 1m 5m 15m 1h 4h 1d 1w.` }
+      else {
+        if (away) return { text: away }
+        // "show ETH 4h with RSI": the coin and the timeframe in it, as the next line.
+        const seen = chartIn(words.join(' '), await marketNow($).catch(() => null))
+        return { text: `/${CHART_COMMAND} takes a coin, a broker (Hyperliquid, ${BROKER_IDS.map(id => BROKERS[id].name).join(', ')}) and a timeframe (1m 5m 15m 1h 4h 1d 1w).\nNext: ${seen ? `/${CHART_COMMAND} ${seen}` : askLine(CHART_COMMAND, words.join(' '))}` }
+      }
     }
     const previous = await read($, chart)
     interval = interval ?? previous?.interval ?? '1h'
@@ -12735,7 +13098,7 @@ export const register: Register = (on, rawOptions) => {
     try {
       m = await marketNow($)
     } catch (err) {
-      return { text: `Hyperliquid could not be reached (${err instanceof Error ? err.message : String(err)}). Try again in a moment.` }
+      return { text: failSaid(err, 'Hyperliquid', 'the chart was not opened', `${CHART_COMMAND} ${e.args.trim() || `BTC ${interval}`}`, `${CHART_COMMAND} BTC kraken ${interval}`) }
     }
     const asked = typedCoin ?? previous?.coin ?? 'BTC'
     // While the markets read is down the market already open stays open ("/lab-chart 4h", "/lab-chart gold 1d" on Gold),
@@ -12745,18 +13108,29 @@ export const register: Register = (on, rawOptions) => {
     const hasMarkets = m !== null && Object.keys(m.coins).some(isMarket)
     if (!coin && marketAwaited(m, asked)) return { text: `${MARKETS_AWAITED}, so ${awaitedNames(asked)} can't be opened. Try again in a minute.\n${againNext(`${CHART_COMMAND} ${cmdOf(marketKeyOf(asked))} ${interval}`)}` }
     if (!coin && m === null) return { text: `Hyperliquid is not answering just now, so the ${nameOf(asked)} ${interval} chart was not opened. Try again in a minute.\n${againNext(`${CHART_COMMAND} ${cmdOf(asked)} ${interval}`)}` }
+    if (!coin && away) return { text: away }
     if (!coin) return { text: `No perp named ${nameOf(asked)} on Hyperliquid. Try BTC, ETH, SOL or HYPE${hasMarkets ? ', or a market: Gold, S&P 500, NVDA' : ''}.` }
+    if (typedCoin !== null && (await isLost($, asked, coin))) {
+      const home = homeCoin(previous?.coin ?? 'BTC')
+      return { text: `${venueOf(coin)} does not answer just now, so ${asked} could not be looked up; the chart stays as it is. Try again in a minute.\nNext: /${CHART_COMMAND} ${m?.coins[home] ? home : 'BTC'} hyperliquid ${interval}` }
+    }
+    if (wish.n !== wish.typed) return { text: `Another chart was picked while ${nameOf(coin)} was looked up, so that one stays.\nNext: /${CHART_COMMAND} ${cmdOf(coin)} ${interval}` }
+    dropWish()
     const shown = await showChart($, coin, interval, true)
     const isWatchOn = (await read($, watch)) !== null
+    const mine = isWatchOn ? [] : await watchMine($)
     // SPX on Hyperliquid is a crypto coin, not the index: said once, where it matters.
     const spx = coin === 'SPX' && typedCoin !== null && /^spx/i.test(typedCoin) && m?.coins['xyz:SP500'] ? ` SPX here is a crypto coin; the S&P 500 is /${CHART_COMMAND} sp500.` : ''
-    const tip = isWatchOn
-      ? `Next: /${CHART_COMMAND} ETH 15m opens another coin or timeframe.`
+    const ail = await chartAiling($)
+    const tip = ail
+      ? `Next: /${CHART_COMMAND} ${ail.next}`
+      : isWatchOn
+      ? `Next: /${CHART_COMMAND} ${besideAt(coin)} 15m`
       : isMarket(coin)
         ? // The market kept open while the markets read is down: the watchlist would wait for it too.
-          `${m === null || m.xyzAt === undefined ? `The watchlist can take ${nameOf(coin)} in a minute.\n` : ''}Next: /${WATCH_COMMAND} BTC ETH ${cmdOf(coin)} puts them above the prompt.`
-        : `Next: /${WATCH_COMMAND} puts ${DEFAULT_WATCH.join(' ')} above the prompt.`
-    return { text: plain(`${shown.text}${spx}\n${tip}`) }
+          `${m === null || m.xyzAt === undefined ? `The watchlist can take ${nameOf(coin)} in a minute.\n` : ''}Next: /${WATCH_COMMAND}${mine.includes(coin) || mine.length >= SCAN_MAX || !m?.coins[coin] ? '' : ` add ${cmdOf(coin)}`}`
+        : `Next: /${WATCH_COMMAND}`
+    return { text: plain(`${shown.text}${spx}${thousandNote(typedCoin, coin)}\n${tip}`) }
   })
 
   on('command.run', { command: 'lab-watch' }, async ($, e) => ({ text: await watchRun($, e.args) }))
@@ -12764,6 +13138,9 @@ export const register: Register = (on, rawOptions) => {
   // 1.5.7 typed /lab: W
   on('command.run', { command: MENU_COMMAND }, async ($, e) => {
     const sub = e.args.trim().toLowerCase().replace(/\s+/g, ' ')
+    // A word it does not know is said back with the nearest one; it opens nothing.
+    const other = menuStep(sub, e.args.trim(), (await read($, guide)) > 0, async w => chartIn(w, await marketNow($).catch(() => null)))
+    if (other) return { text: `/${MENU_COMMAND} does not know "${e.args.trim()}"; it opens the desk.\nNext: ${await other}` }
     // The lists answer at once and open nothing, also while Hyperliquid can't be reached.
     if (sub === 'help') return { text: shortHelp() }
     if (sub === 'help all') return { text: helpAll() }
@@ -12806,7 +13183,7 @@ export const register: Register = (on, rawOptions) => {
       try {
         m = await marketNow($)
       } catch (err) {
-        return { text: `Hyperliquid could not be reached (${err instanceof Error ? err.message : String(err)}). Try /${MENU_COMMAND} again in a moment.` }
+        return { text: failSaid(err, 'Hyperliquid', 'no chart was opened', `${MENU_COMMAND} ${sub}`.trim(), `${CHART_COMMAND} BTC kraken`) }
       }
       const coin = want.coin === view?.coin ? view.coin : (findMarket(m, want.coin) ?? resolveCoin(m, 'BTC') ?? 'BTC')
       const shown = (await showChart($, coin, want.tf, true)).text
@@ -12821,7 +13198,8 @@ export const register: Register = (on, rawOptions) => {
     const isPractice = (await read($, replay)) > 0
     const isBack = !isTour && step === 0 && !isOpen && visit !== null && !visit.noChart && visit.coin === coinNow && visit.tf === tfNow
     const lead = opened === 'no' || opened === 'yes' ? 'Lab desk is open' : `${opened} Lab desk`
-    const head = `${lead}: ${coinNow} ${IV_WORDS[tfNow] ?? tfNow}${isBack ? ', where you left it' : ''}, ${isPractice ? 'practice (the later candles hidden)' : 'live prices'}, read-only.`
+    const ail = await chartAiling($)
+    const head = `${lead}: ${coinNow} ${IV_WORDS[tfNow] ?? tfNow}${isBack ? ', where you left it' : ''}, ${isPractice ? 'practice (the later candles hidden)' : ail ? 'no live prices' : 'live prices'}, read-only.${ail ? ` ${ail.what}` : ''}`
     // On the tour: the step and its one Next line (the welcome's is an ask); BTC 1h's history is read meanwhile.
     if (step > 0) {
       nav.said = true
@@ -12836,11 +13214,11 @@ export const register: Register = (on, rawOptions) => {
     return {
       text: [
         head,
-        ids.length > 0 ? `On the chart: ${listText(ids)}.` : '',
+        ids.length > 0 ? `On the chart: ${listText(ids)}.${await leftNow($)}` : '',
         (await sinceNow($, visit)) ?? '',
         newLine.replace(/ More: \/lab new$/, ''),
         `More: /${MENU_COMMAND} help · /${MENU_COMMAND} tour${newLine !== '' ? ` · /${MENU_COMMAND} new` : ''}`,
-        isWatchOn ? `Next: /${SCAN_COMMAND} now` : `Next: ask Claude "${EXPLAIN_ASK}"`,
+        ail ? `Next: /${CHART_COMMAND} ${ail.next}` : isWatchOn ? `Next: /${SCAN_COMMAND} now` : `Next: ask Claude "${EXPLAIN_ASK}"`,
       ]
         .filter(x => x !== '')
         .join('\n'),
@@ -12857,7 +13235,7 @@ export const register: Register = (on, rawOptions) => {
       const values = view && ids.length > 0 ? valueLines(studiesFor(ids, view.candles)) : []
       return {
         text: [
-          `On the chart: ${listText(ids)}.${values.length > 0 ? ' ' + values.join(' · ') + '.' : ''}${picksUnread.studies ? ` ${studiesUnread()}` : ''}`,
+          `On the chart: ${listText(ids)}.${await leftNow($)}${values.length > 0 ? ' ' + values.join(' · ') + '.' : ''}${picksUnread.studies ? ` ${studiesUnread()}` : ''}`,
           `Add one: /${IND_COMMAND} ema 50 · /${IND_COMMAND} bb · /${IND_COMMAND} rsi. Sets: ${Object.keys(PRESETS).join(', ')}.`,
           `Your own, in Pine: /${IND_COMMAND} plot ta.ema(close, 20) - ta.ema(close, 50) (a price level draws on the chart, anything else in a pane).`,
           `Remove: /${IND_COMMAND} remove ema (all EMAs) or /${IND_COMMAND} clear. Up to ${MAX_STUDIES}, ${MAX_LOWER} lower panes.`,
@@ -12876,7 +13254,7 @@ export const register: Register = (on, rawOptions) => {
     }
     if (lower === 'undo') return { text: await undoStudies($) }
     if (lower === 'layouts' || lower === 'load') return { text: layoutsText(await layoutsOf($)) }
-    const learnAsk = /^(what|explain|learn)(?:\s+(?:is\s+)?(.+?))?\??$/.exec(lower)
+    const learnAsk = /^(what|explain|learn)(?:\s+(?:is\s+|does\s+)?(.+?)(?:\s+means?)?)?\s*\??$/.exec(lower.replace(/^what['’]?s\s/, 'what '))
     if (learnAsk) return { text: await learnText($, learnAsk[2] ?? '') }
     const lay = /^(save|load|forget)(?:\s+(.+))?$/.exec(lower)
     if (lay) {
@@ -12894,7 +13272,7 @@ export const register: Register = (on, rawOptions) => {
       const how =
         lang === 'pine'
           ? 'Pine Script v6, written with the DaviddTech Aid rules. Paste each script into TradingView\'s Pine editor and add it to the chart.'
-          : 'Python 3.9+ with pandas. It fetches the same Hyperliquid candles and adds every indicator as a column.'
+          : `Python 3.9+ with pandas. It fetches the same ${venueOf(view.coin)} candles and adds every indicator as a column.`
       return {
         text: [
           `${nameOf(view.coin)} ${view.interval}: ${listText((await read($, studies)) ?? [])} as ${lang === 'pine' ? 'Pine' : 'Python'}. ${how}`,
@@ -12910,7 +13288,7 @@ export const register: Register = (on, rawOptions) => {
     // Commas inside a formula's brackets stay with it: "ema 20, plot ta.ema(close, 20) - close".
     const items = splitTop(m ? m[2] ?? '' : arg.replace(/^(add|\+)\s+/i, ''))
     const done = await applyChange($, m ? { remove: items } : { add: items })
-    return { text: `${done.text} /${IND_COMMAND} clear removes all.\nNext: /${IND_COMMAND} lists values` }
+    return { text: `${done.text} /${IND_COMMAND} clear removes all.\nNext: /${IND_COMMAND}` }
   })
 
   on('command.run', { command: SCAN_COMMAND }, async ($, e) => ({ text: /^\s*now\s*$/i.test(e.args) ? await watchCheck($) : await runScan($, e.args) }))
@@ -12920,6 +13298,9 @@ export const register: Register = (on, rawOptions) => {
     // "ahead 5" anywhere: "rsi < 30 ahead 5 on 4h" reads as "rsi < 30 on 4h ahead 5".
     const m = /(?:^|\s)ahead\s+(\d+)(?=\s|$)/i.exec(rest)
     let when = m ? `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}`.trim() : rest
+    // "rsi < 25 on 4h 20 candles" looks 20 candles ahead.
+    const more = m ? null : /\s(\d+)\s+candles?(?:\s+(?:ahead|later|after))?\s*$/i.exec(when)
+    if (more) when = when.slice(0, more.index)
     if (when.trim() === '') return { text: `Try: /${AFTER_COMMAND} rsi < 30 · /${AFTER_COMMAND} golden cross on 1d · /${AFTER_COMMAND} close crosses above ema 200 on 4h ahead 20` }
     // "ETH rsi < 30": a coin first, when the words alone are not a condition.
     let coin: string | undefined
@@ -12935,12 +13316,13 @@ export const register: Register = (on, rawOptions) => {
         spx = spxNote(names, lead[0], c, `/${AFTER_COMMAND} sp500 ${when}`)
       }
     }
-    const text = await runAfter($, { when, coin, ahead: m ? Number(m[1]) : undefined, deep })
-    return { text: typedAgain(spx ? underFirst(text, spx) : text, AFTER_COMMAND, e.args) }
+    const text = await runAfter($, { when, coin, ahead: m ? Number(m[1]) : more ? Number(more[1]) : undefined, deep })
+    return { text: typedAgain(spx ? underFirst(text, spx) : text, AFTER_COMMAND, e.args).replace(/^Scan: /, 'Condition: ') }
   })
 
   on('command.run', { command: LIKE_COMMAND }, async ($, e) => {
-    const words = marketWords(e.args.trim())
+    const { deep, rest: said } = deepWord(e.args)
+    const words = marketWords(said.trim())
     const names: string[] = []
     let interval: string | undefined
     let ahead: number | undefined
@@ -12954,15 +13336,16 @@ export const register: Register = (on, rawOptions) => {
     // or Coinbase stock; alone (or said again) it is the stock, as typed. The last name left is the coin, as before.
     const m = names.length > 1 ? ((await marketNow($).catch(() => null)) ?? (await read($, market))) : null
     const coin = slotCoin(m, names, true)
-    return { text: typedAgain(await withSpx($, coin, await runLike($, { coin, interval, ahead })), LIKE_COMMAND, e.args) }
+    const text = typedAgain(await withSpx($, coin, await runLike($, { coin, interval, ahead })), LIKE_COMMAND, e.args)
+    return { text: deep ? underFirst(text, `Moments like now read the chart's own candles, so deep changes nothing here; /${AFTER_COMMAND} takes it.`) : text }
   })
 
   on('command.run', { command: TEST_COMMAND }, async ($, e) => {
-    const { deep, rest: typed } = deepWord(e.args)
+    const { deep, rest: typed } = deepWord(onList(e.args))
     // "fill live" and "size 1000" anywhere ("... on gold 1h fill live size 1000"): taken out first, so the coin named
     // last and the interval at the end still read.
     const live = fillWords(typed)
-    const said = live.text
+    const said = holdWords(live.text, (await read($, chart))?.interval ?? '1h')
     // "gold rsi < 30 ..." or "... on gold": the coin or market named is the one tested, as /lab-after takes it.
     const named = /^\s*help\s*$/i.test(said) ? null : await testNamed($, said)
     const rest = named?.rest ?? said
@@ -12971,6 +13354,8 @@ export const register: Register = (on, rawOptions) => {
     const stray = t ? /(?:^|\s)(hold|fee|across|fill|size)(?:\s|$)/i.exec(`${t.enter} ${t.exit ?? ''}`) : null
     const takes: Record<string, string> = { hold: 'a number of candles, e.g. hold 10', fee: 'a % a side, e.g. fee 0.045', across: '2 to 5 coins at the end, e.g. across BTC ETH SOL', fill: 'live or close, e.g. fill live', size: 'a dollar amount, e.g. size 1000' }
     const strayWord = (stray?.[1] ?? '').toLowerCase()
+    if (/\btrailing\b/i.test(rest)) return { text: 'Test: a stop stays where it was set; there is no trailing one.' }
+    if (/\s(?:stop(?:\s+loss)?|take(?:\s+profit)?|sl|tp)\s+(?:(?:at|of)\s+)?(?:[\d.]+\s*(?:x|\*|times)?\s*)?(?:the\s+)?atr\b/i.test(` ${rest}`)) return { text: 'Test: a stop and a take profit are in % from the entry, e.g. stop 4%.' }
     if (stray) return { text: `Test: "${strayWord}" takes ${takes[strayWord] ?? ''}.\nNext: /${TEST_COMMAND} rsi < 30 exit rsi > 50 ${strayWord === 'fill' || strayWord === 'size' ? 'fill live size 1000' : 'hold 10'}` }
     if (!t) return { text: `Try: /${TEST_COMMAND} rsi < 30 exit rsi > 50 · /${TEST_COMMAND} rsi < 30 exit rsi > 50 stop 4% take profit 10% on 4h deep · /${TEST_COMMAND} ema 20 crosses above ema 50 exit ema 20 crosses below ema 50 on 4h · /${TEST_COMMAND} rsi > 70 hold 12 short · /${TEST_COMMAND} rsi < 30 exit rsi > 50 across BTC ETH SOL` }
     // BTC 1h's history is still being read for the tour (a slash command has 10 s): asked again in a moment.
@@ -12978,9 +13363,9 @@ export const register: Register = (on, rawOptions) => {
     const testTf = (typeof t.interval === 'string' ? intervalOf(t.interval) : null) ?? (await read($, chart))?.interval ?? '1h'
     if (nav.warm && !nav.isWarm && !deep && !t.coins && testCoin === 'BTC' && testTf === '1h') return { text: `Still reading BTC history for the test. Ask again in a moment.\nNext: /${TEST_COMMAND} ${e.args.trim()}` }
     const ended = { text: '' }
-    const ran = await calmly('The test', runTestTool($, { ...t, deep, ...(named ? { coin: named.coin } : {}), ...(live.fill ? { fill: live.fill } : {}), ...(live.size !== undefined ? { size: live.size } : {}), ended }))
+    const ran = await calmly('The test', runTestTool($, { ...t, deep, ...(named?.coin ? { coin: named.coin } : {}), ...(live.fill ? { fill: live.fill } : {}), ...(live.size !== undefined ? { size: live.size } : {}), ended }))
     const text = ended.text + ran
-    const spx = named ? spxNote(named.m, named.coin, findMarket(named.m, named.coin), `/${TEST_COMMAND} sp500 ${named.rest}`) : ''
+    const spx = named?.coin ? spxNote(named.m, named.coin, findMarket(named.m, named.coin), `/${TEST_COMMAND} sp500 ${named.rest}`) : ''
     const out = typedAgain(spx ? underFirst(text, spx) : text, TEST_COMMAND, e.args)
     // "across spx" alone is SPX's own test: the same note.
     return { text: !named && t.coins?.length === 1 ? await withSpx($, t.coins[0], out) : out }
@@ -13041,7 +13426,7 @@ export const register: Register = (on, rawOptions) => {
       return {
         text:
           arg === '' || days !== null
-            ? `Your trades on the chart: /${TRADES_COMMAND} 0x… with your public Hyperliquid address. It is read straight from Hyperliquid by this PC and kept here, never sent to DaviddTech. No keys: an address only reads.`
+            ? `Your trades on the chart: /${TRADES_COMMAND} 0x… with your public Hyperliquid address. It is read straight from Hyperliquid by this PC and kept here, never sent to DaviddTech. No keys: an address can just read.`
             : // Words that are no window and no address ("yesterday"): the windows it knows, and the address when none is set.
               !/0x/i.test(arg)
               ? `/${TRADES_COMMAND} week, month or 3 days shows the trips closed in that time; ${tv.wallet || startUnread.has('wallet') ? `/${TRADES_COMMAND} alone shows all ${FILLS_DAYS} days` : `first /${TRADES_COMMAND} 0x… with your public Hyperliquid address`}.`
@@ -13113,8 +13498,9 @@ export const register: Register = (on, rawOptions) => {
     if (/^(forget|list)$/i.test(args)) {
       const bench = benchOf(await workshopLoad($, 'bench'))
       if (bench.length === 0) return { text: await workshopCheck($) }
-      return { text: `On the bench: ${bench.map(r => r.name).join(', ')}. /${WORKSHOP_COMMAND} forget <name> takes one off.\nNext: /${WORKSHOP_CHECK.replace(/^\//, '')} scores them.` }
+      return { text: `On the bench: ${bench.map(r => r.name).join(', ')}. /${WORKSHOP_COMMAND} forget <name> takes one off.\nNext: /${WORKSHOP_CHECK.replace(/^\//, '')}` }
     }
+    if (/^undo$/i.test(args)) return { text: `An idea taken off the bench does not come back by itself: its card is in workshop/, so ask Claude to run that again.\nNext: /${WORKSHOP_COMMAND} list` }
     if (/^(go|run)$/i.test(args)) return { text: 'Say go to Claude in the chat, after it shows the idea card.' }
     const ask = `Workshop this idea: ${args}. Use chart_workshop: write the idea card first and show it to me; run it only when I say go.`
     const filled = await $.prompt.fill({ text: ask }).catch(() => ({ isFilled: false }))
@@ -13220,7 +13606,7 @@ export const register: Register = (on, rawOptions) => {
       const c = listed ?? list.find(a => [a.coin, cmdOf(a.coin), nameOf(a.coin)].some(name => name.toLowerCase() === word))?.coin ?? null
       if (c) {
         const n = list.filter(a => a.coin === c).length
-        if (n === 0) return { text: `No alerts on ${nameOf(c)}.${someMissing('alerts')} /${ALERT_COMMAND} lists them.` }
+        if (n === 0) return { text: `No alerts on ${nameOf(c)}${/^hyperliquid:/.test(what) ? ' at Hyperliquid' : ''}.${someMissing('alerts')} /${ALERT_COMMAND} lists them.` }
         await setAlerts($, all => all.filter(a => a.coin !== c))
         return { text: `Removed ${n === 1 ? '1 alert' : `${n} alerts`} on ${nameOf(c)}.` }
       }
@@ -13228,7 +13614,7 @@ export const register: Register = (on, rawOptions) => {
     }
     // "btc above 65000" on a Kraken chart is Kraken's BTC, as everywhere else in the Lab. Asked before the list of coins is
     // read: a coin just found there is in it only from then on, and one that is not in it would be taken for a note.
-    arg = coinFirst((await read($, market)) ?? (await marketNow($).catch(() => null)), arg)
+    arg = coinFirst((await read($, market)) ?? (await marketNow($).catch(() => null)), moveWords(arg))
     const { name: lead, after } = alertName(arg) ?? { name: '', after: '' }
     const there = lead !== '' ? await atChartBroker($, lead) : ''
     const late = await notFoundYet($, there)
@@ -13245,7 +13631,7 @@ export const register: Register = (on, rawOptions) => {
     const when = await addWhenAlert($, arg, m, view?.coin ?? null, view?.interval ?? null)
     // SPX typed: a crypto coin here, not the index; said once when the S&P 500 is listed.
     const spx = (coin: string | null) => spxNote(m, isBrokerCoin(there) ? lead : arg.split(/\s+/)[0], brokerParts(coin)?.base ?? coin, `/${ALERT_COMMAND} ${arg.replace(/^\S+/, 'sp500')}`)
-    if (when !== null) return { text: when.startsWith('Alert set:') ? `${when} /${ALERT_COMMAND} lists them.${/^Alert set: SPX[ /]/.test(when) && spx('SPX') ? ` ${spx('SPX')}` : ''}` : when }
+    if (when !== null) return { text: when.startsWith('Alert set:') ? `${when}${/^Alert set: SPX[ /]/.test(when) && spx('SPX') ? ` ${spx('SPX')}` : ''}\nNext: /${ALERT_COMMAND} list` : when }
     const isPractice = (await read($, replay)) > 0
     const got = parseAlerts(arg, m, view?.coin ?? null, await $.clock.now(), isPractice)
     if ('error' in got) return { text: got.error }
@@ -13254,11 +13640,14 @@ export const register: Register = (on, rawOptions) => {
     if (list.length + got.length > MAX_ALERTS) return { text: alertRoom(list.length, got.length) }
     await setAlerts($, all => [...all, ...got])
     const note = spx(got[0]?.coin ?? null)
-    return { text: `${setText(got)} ${alertTold(got.length, isPractice)} /${ALERT_COMMAND} lists them.${note ? ` ${note}` : ''}` }
+    return { text: `${setText(got, isPractice ? null : m)} ${alertTold(got.length, isPractice)}${note ? ` ${note}` : ''}\nNext: /${ALERT_COMMAND} list` }
   })
 
   on('command.run', { command: MARK_COMMAND }, async ($, e) => {
-    const arg = e.args.trim()
+    const off = /^(?:remove|rm|delete|del|erase|take off)\b\s*(.*)$/i.exec(e.args.trim())
+    const named = await markHere($, off ? (off[1] ?? '') : e.args.trim())
+    if ('error' in named && !off) return { text: named.error }
+    const arg = off ? e.args.trim() : plainMark('text' in named ? named.text : '')
     const lower = arg.toLowerCase()
     const view = await read($, chart)
     // What was typed is said back when it reads as a mark (a price first, or fib or trend), so the Next line draws what
@@ -13267,11 +13656,12 @@ export const register: Register = (on, rawOptions) => {
     const head = asked.split(' ')[0] ?? ''
     // A fib is bare (the recent swing) or two prices, as parseMark reads it without candles.
     const isMark = /^(?:fib|fibo|fibonacci)$/i.test(head) ? asked === head || !('error' in parseMark('BTC', asked)) : priceOf(head) !== null || /^(?:trend|trendline|plan)$/i.test(head)
-    if (lower === 'undo') return { text: await undoMarks($) }
+    if (lower === 'undo') return { text: nav.cleared.layers && !nav.cleared.marks ? await undoLayers($, nav.cleared.layers) : await undoMarks($) }
     if (!view) return { text: `Open a chart first, then /${MARK_COMMAND} ${isMark ? asked : '65000 resistance'}.\nNext: /${CHART_COMMAND} BTC 1h` }
     if (arg === '' || lower === 'list' || lower === 'help') {
       await sharedMarks($)
       const list = await coinMarks($, view.coin)
+      numbersShown(view.coin, (await read($, marks)) ?? [])
       const isHeld = list.length === 0 && listUnread.has('marks')
       const waits = waitingInPractice(((await read($, marks)) ?? []).filter(x => x.coin === view.coin).length - list.length, 'mark')
       if (isHeld && lower !== 'help') return { text: `${unreadWords('marks')}\n${againNext(`${MARK_COMMAND} list`)}` }
@@ -13279,15 +13669,16 @@ export const register: Register = (on, rawOptions) => {
       const lastT = seenCandles.at(-1)?.t
       return {
         text: [
-          list.length > 0 ? `${view.coin} marks: ${list.map(m => markText(m, lastT, seenCandles)).join(' · ')}.${someMissing('marks')}${waits !== '' ? ` ${waits}` : ''}` : isHeld ? unreadWords('marks') : waits !== '' ? waits : `No marks on ${view.coin} yet.`,
-          `Level: /${MARK_COMMAND} 65000 resistance · zone: /${MARK_COMMAND} 58000 60000 demand · /${MARK_COMMAND} clear. Up to ${MAX_MARKS} per coin.`,
+          list.length > 0 ? `${view.coin} marks: ${list.map((m, i) => `${list.length > 1 ? `${i + 1}. ` : ''}${markText(m, lastT, seenCandles)}`).join(' · ')}.${someMissing('marks')}${waits !== '' ? ` ${waits}` : ''}` : isHeld ? unreadWords('marks') : waits !== '' ? waits : `No marks on ${view.coin} yet.`,
+          `Level: /${MARK_COMMAND} 65000 resistance · zone: /${MARK_COMMAND} 58000 60000 demand · one off: /${MARK_COMMAND} remove 1 · all: /${MARK_COMMAND} clear. Up to ${MAX_MARKS} per coin.`,
           `Trend line: /${MARK_COMMAND} trend lows (or highs) · Fibonacci: /${MARK_COMMAND} fib (the recent swing) or /${MARK_COMMAND} fib 58000 65000.`,
-          `Plan, a drawing only: ${PLAN_FORM}.`,
+          `Plan, just a drawing: ${PLAN_FORM}.`,
           'Or ask Claude: "mark the support and resistance on this chart".',
         ].join('\n'),
       }
     }
-    if (lower === 'clear' || lower === 'off') {
+    if (off && !('text' in named && /^(?:all|everything|(?:all )?(?:the |my )?(?:marks|drawings)|all of (?:them|it))$/i.test(named.text))) return { text: await removeMark($, view.coin, off[1] ?? '') }
+    if (off || /^(?:clear|off)(?: all| everything| marks| all marks)?$/.test(lower)) {
       const had = await clearMarks($, view.coin)
       if (had === null) return { text: `${unreadWords('marks', NOT_CLEARED)}\n${againNext(`${MARK_COMMAND} clear`)}` }
       return { text: had > 0 ? `Marks cleared on ${view.coin}.${someMissing('marks')}\nNext: /${MARK_COMMAND} undo` : `No marks were on ${view.coin}.` }
@@ -13296,23 +13687,32 @@ export const register: Register = (on, rawOptions) => {
     const m = parseMark(view.coin, arg, seen.candles, await drawnNow($))
     if ('error' in m) return { text: m.error }
     let gone = 0
+    let old: Mark | undefined
     await setMarks($, all => {
       const next = addMarks(all, [m])
+      old = all.find(x => sameMark(x, m) && x.label !== '' && x.label !== m.label)
       gone = all.filter(x => x.coin === view.coin && !next.includes(x) && !sameMark(x, m)).length
       return next
     })
     const full = gone > 0 ? ` ${view.coin} keeps ${MAX_MARKS} marks, so the oldest came off.` : ''
+    const last = seen.candles.at(-1)?.c
+    // In practice an alert wants its side said: the live price is not looked at.
+    const isPractice = await replayIsOn($)
+    const tell = (p: number) => `${ALERT_COMMAND} ${!isPractice || last === undefined ? '' : p >= last ? 'above ' : 'below '}${Number(p.toPrecision(10))}`
+    const far = m.kind === 'plan' ? '' : farWords(m.price, last) || farWords(m.price2 ?? m.price, last)
     if (m.kind === 'plan') {
       await nowFor($)
-      return { text: `${planWords(m, nameOf(view.coin), seen.candles)}${full}\nThe desk can tell you when price gets to your stop, while Claude Code is open.\nNext: /${ALERT_COMMAND} ${String(Number((m.stop ?? m.price).toPrecision(10)))}` }
+      return { text: `${planWords(m, nameOf(view.coin), seen.candles)}${full}\nThe desk can tell you when price gets to your stop, while Claude Code is open.\nNext: /${tell(m.stop ?? m.price)}` }
     }
-    return { text: `Drew ${markText(m, seen.candles.at(-1)?.t)} on ${view.coin}.${full} /${MARK_COMMAND} lists them, /${MARK_COMMAND} clear removes them.` }
+    const unseen = far === '' ? await offScaleSaid($, [m], x => `/${CHART_COMMAND} prices ${x}`) : far
+    return { text: `Drew ${markText(m, seen.candles.at(-1)?.t)} on ${view.coin}.${old ? ` It takes the place of ${markText(old, seen.candles.at(-1)?.t)}.` : ''}${full}${unseen && ` ${unseen}`}\nNext: /${far !== '' ? `${MARK_COMMAND} remove ${removalOf(await coinMarks($, view.coin), m)}` : m.kind === 'level' ? tell(m.price) : `${MARK_COMMAND} list`}` }
   })
 
   on('tool.run', { tool: CHART_TOOL_NAME }, async ($, e) => {
     const input = e as unknown as { coin?: unknown; interval?: unknown; add?: unknown; remove?: unknown; clear?: unknown; marks?: unknown; clear_marks?: unknown; alerts?: unknown; remove_alerts?: unknown; clear_alerts?: unknown; save?: unknown; layout?: unknown; save_layout?: unknown; replay?: unknown; compare?: unknown; layers?: unknown; remove_layers?: unknown; clear_layers?: unknown; tour?: unknown; view?: unknown; undo?: unknown; trade?: unknown; guess?: unknown; fees?: unknown; watchlist?: unknown; rules?: unknown; settings?: unknown; reset?: unknown; close?: unknown; show_range?: unknown; refresh?: unknown; forget_layout?: unknown; readout?: unknown }
     const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : typeof v === 'string' ? [v] : [])
     const notes: string[] = []
+    const asks = rangeAsks
     // The desk-wide fields first: they need no chart. close and reset run alone; a call with only desk-wide fields opens
     // no chart and says its own words (with the chart's report when one is open).
     const given = Object.keys(CHART_TOOL.inputSchema.properties).filter(k => (e as unknown as Record<string, unknown>)[k] !== undefined && (e as unknown as Record<string, unknown>)[k] !== null)
@@ -13321,12 +13721,12 @@ export const register: Register = (on, rawOptions) => {
       const done = input.close === true ? await closeChart($) : await resetField($, String(input.reset))
       const left = given.filter(k => k !== own)
       const open = await read($, chart)
-      const again = own === 'close' && open ? `\nNext: /${CHART_COMMAND} ${cmdOf(open.coin)} ${open.interval} opens it again.` : ''
+      const again = own === 'close' && open ? `\nNext: /${CHART_COMMAND} ${cmdOf(open.coin)} ${open.interval}` : ''
       return { result: `${done}${left.length > 0 ? `\nNot done in this call: ${left.join(', ')}; ask again for those.` : ''}${again}` }
     }
     const pre: string[] = []
     if (typeof input.fees === 'string' && input.fees.trim() !== '') pre.push(await feeRun($, input.fees))
-    if (typeof input.watchlist === 'string' && input.watchlist.trim() !== '') pre.push(await watchRun($, /^on$/i.test(input.watchlist.trim()) ? '' : input.watchlist))
+    if (typeof input.watchlist === 'string' && input.watchlist.trim() !== '') pre.push(await watchRun($, input.watchlist))
     if (typeof input.rules === 'string') pre.push(await rulesRun($, /^\s*(?:list|show)?\s*$/i.test(input.rules) ? '' : input.rules))
     if (input.settings !== undefined && input.settings !== null) pre.push(await settingsRun($, input.settings))
     // A changed forecast setting shows on the chart this call ends on, so no request goes out for a coin it leaves.
@@ -13387,8 +13787,9 @@ export const register: Register = (on, rawOptions) => {
     if (typeof input.coin === 'string') {
       const m = await marketNow($).catch(() => null)
       const found = await atBrokerOr($, m, input.coin)
+      if (found && (await isLost($, input.coin, found))) return notOpened(`${venueOf(found)} does not answer just now, so ${input.coin.trim()} could not be looked up: it`)
       // SPX given: a crypto coin here, not the index (said once, as typed /lab-chart says it).
-      const spx = spxNote(m, input.coin, found, 'sp500')
+      const spx = spxNote(m, input.coin, found, 'sp500') || thousandNote(input.coin, found ?? '').trim()
       if (spx) notes.push(spx)
       if (found) coin = found
       // While the markets read is down the market already open stays open, and the rest of the call applies to it.
@@ -13400,6 +13801,7 @@ export const register: Register = (on, rawOptions) => {
       else notes.push(`No Hyperliquid perp named ${input.coin}; kept ${nameOf(coin)}.`)
     }
     const panes = await $.ui.panes().catch(() => [])
+    if (typeof input.coin === 'string') dropWish()
     if (!view || view.coin !== coin || view.interval !== interval || !panes.some(p => p.id === PANE_ID)) await showChart($, coin, interval, true, true)
     else {
       // The chart asked by its name is the one open already (or nothing was asked but the chart): a list in its place steps aside.
@@ -13411,9 +13813,7 @@ export const register: Register = (on, rawOptions) => {
     if (typeof input.tour === 'string' && !isTourEarly) notes.push(await tourField($, input.tour, coin, interval))
     const isNow = typeof input.view === 'string' && input.view.trim().toLowerCase() === 'now'
     if (isNow) {
-      const wasBack = (await read($, past)) !== null || (await read($, picked)) !== null || (await isHandSet($))
-      await pressNowQuiet($)
-      notes.push((await read($, replay)) > 0 ? 'The newest shown candle is in view; Practice (Replay) stays on (replay "off" ends it).' : wasBack ? 'Back to the live chart.' : 'The chart is live already.')
+      notes.push(await nowText($))
     }
     if (input.undo === true && !isUndoEarly) notes.push(...(await undoAll($)))
     if (typeof input.layout === 'string' && input.layout.trim() !== '' && !isLayoutList) notes.push(await loadLayout($, input.layout))
@@ -13428,7 +13828,7 @@ export const register: Register = (on, rawOptions) => {
             : `The candles could not be read again just now, so the chart ${isAny ? 'keeps the ones it had' : 'has none yet'}.\nNext: ask Claude "refresh the chart"`,
       )
     }
-    if (input.show_range === true) notes.push(await showRangeField($, coin))
+    if (input.show_range === true) notes.push(await showRangeField($, coin, asks))
     if (typeof input.compare === 'string' && input.compare.trim() !== '') {
       notes.push(/^(off|none|clear|stop)$/i.test(input.compare.trim()) ? await stopCompare($) : await startCompare($, input.compare.trim(), false))
     }
@@ -13441,58 +13841,85 @@ export const register: Register = (on, rawOptions) => {
       notes.push([walked, ...say].join(' '))
     }
     // "ema 20, rsi" or "bb 20,2.5" in one item reads as it does typed after /lab-ind.
-    const change: Change = { add: strings(input.add).flatMap(splitTop), remove: strings(input.remove).flatMap(splitTop), clear: input.clear === true }
+    // "mark 58000" in remove is a drawing.
+    const offAsked = strings(input.remove).flatMap(splitTop)
+    const isDrawing = (w: string) => /^(?:mark|drawing)\s+\S/i.test(w.trim())
+    const change: Change = { add: strings(input.add).flatMap(splitTop), remove: offAsked.filter(w => !isDrawing(w)), clear: input.clear === true }
     const changed = change.clear || (change.add?.length ?? 0) > 0 || (change.remove?.length ?? 0) > 0 ? await applyChange($, change) : null
     // Marks go on the coin now shown, snapped to the candles the person sees.
     const shown = await seenChart($)
+    for (const w of offAsked.filter(isDrawing)) notes.push((await removeMark($, coin, w.trim().replace(/^\S+\s+/, ''))).split('\n')[0] ?? '')
     if (input.clear_marks === true) {
       const had = await clearMarks($, coin)
       notes.push(had === null ? unreadWords('marks', NOT_CLEARED) : had > 0 ? `Marks cleared on ${coin}.${someMissing('marks')}` : `No marks were on ${coin}.`)
     }
+    let drawn: Mark[] = []
     if (Array.isArray(input.marks) && input.marks.length > 0) {
       const drawnAt = await drawnNow($)
       // A note keeps the candle length of the chart it was put on, so a shorter chart finds the candle it points at
       // (noteAt). Notes only: a plan, a trend line and the rest are drawn as before.
       const noteStep = shown ? INTERVALS[shown.interval] : undefined
+      // A mark that names a coin of its own ({coin: "ETH", price}) goes on that coin's chart or nowhere.
+      const all = await read($, market)
+      const isElsewhere = (raw: unknown) => {
+        const named = (raw as { coin?: unknown } | null)?.coin
+        if (typeof named !== 'string' || named.trim() === '') return false
+        // "btc kraken" is the coin and its broker; a broker alone is the chart's coin there.
+        const [ask] = brokerWords(named.trim()).asked
+        return !isSamePlace(coin, ask ? { broker: ask.id, coin: ask.coin } : { broker: null, coin: named.trim() }, all)
+      }
       const made = (input.marks as unknown[]).map(raw => {
+        if (isElsewhere(raw)) return null
         const m = markFrom(coin, raw, shown?.candles ?? [], drawnAt)
         return m?.kind === 'note' && noteStep ? { ...m, step: noteStep } : m
       })
       const good = made.filter((x): x is Mark => x !== null)
       if (good.length > 0) {
         // Past MAX_MARKS on a coin the oldest come off: said, so Claude can tell the person.
-        let gone = 0
+        let gone: Mark[] = []
         await setMarks($, all => {
           const next = addMarks(all, good)
-          gone = all.filter(x => x.coin === coin && !next.includes(x) && !good.some(g => sameMark(g, x))).length
+          // Those of this very call as well, when it draws more than fit.
+          gone = [...all.filter(x => x.coin === coin), ...good].filter(x => !next.some(y => y === x || sameMark(y, x)))
           return next
         })
-        if (gone > 0) notes.push(`${coin} keeps ${MAX_MARKS} marks, so the oldest ${gone === 1 ? 'one' : gone} came off.`)
-        for (const p of good) if (p.kind === 'plan') notes.push(planWords(p, nameOf(coin), shown?.candles ?? []))
+        drawn = good.filter(x => !gone.includes(x))
+        if (gone.length > 0) notes.push(`${coin} keeps ${MAX_MARKS} marks, so the oldest ${gone.length === 1 ? 'one' : gone.length} came off. Not on the chart: ${gone.map(m => markText(m, undefined, shown?.candles ?? [])).join(' · ')}.`)
+        made.forEach((p, i) => {
+          if (p?.kind === 'plan') notes.push(`${planWords(p, nameOf(coin), shown?.candles ?? [])}${isToCome((input.marks as { time?: unknown }[])[i]?.time, shown?.candles ?? [], drawnAt) ? ' The time given has not come yet, so it counts from now.' : ''}`)
+        })
         // A plan from now is drawn right of the live candles: a chart looked back on would not show it.
         if (typeof input.view !== 'string' && good.some(p => p.kind === 'plan' && p.t === shown?.candles.at(-1)?.t)) notes.push(await nowFor($, coin))
       }
       // The reason for each skipped mark, not one fixed line.
       const why = (o: Record<string, unknown>) =>
+        isElsewhere(o)
+          ? `it names ${String(o.coin).slice(0, 20)}, and the chart shows ${nameOf(coin)}: open that coin first (coin), then draw`
         // Nothing is drawn on candles that are not there: no word on what they hold.
-        shown?.candles.length === 0 && (o.kind !== undefined || o.time !== undefined || o.stop !== undefined)
+          : shown?.candles.length === 0 && (o.kind !== undefined || o.time !== undefined || o.stop !== undefined)
           ? `the ${nameOf(coin)} ${shown.interval} candles are not here yet, ask again in a moment`
           : o.kind === 'trend' && (o.swing === 'lows' || o.swing === 'highs')
           ? `no two swing ${o.swing} in the candles shown yet; try a longer timeframe`
           : o.kind === 'trend'
             ? 'a trend line needs time, price, time2 and to, both times inside the chart'
             : o.kind === 'fib'
-              ? 'no clear swing for a fib here; give price and to'
+              ? (o.price !== undefined || o.to !== undefined ? 'a fib needs price and to, or neither for the recent swing' : 'no clear swing for a fib here; give price and to')
               : o.kind === 'plan' || o.stop !== undefined || o.take !== undefined
-                ? 'a plan needs price (the entry), stop and take on either side of it, and a time inside the chart when given'
-                : 'a level needs a price, a note a time inside the chart'
+                ? 'a plan needs price (the entry), stop and take on either side of it, all over zero, and a time inside the chart when given'
+                : o.kind === 'zone'
+                  ? 'a zone needs price and to'
+                  : isToCome(o.time, shown?.candles ?? [], drawnAt)
+                    ? `${String(o.time)} has not come yet, so there is no candle to put it on`
+                    : 'a level needs a price, a note a time inside the chart'
       const bad = made.flatMap((x, i) => (x === null ? [why(((input.marks as unknown[])[i] ?? {}) as Record<string, unknown>)] : []))
       if (bad.length > 0) notes.push(`${bad.length} mark(s) skipped: ${[...new Set(bad)].join('; ')}.`)
     }
     // Layers: clearing and removing first, so one call can redraw a layer from scratch.
     if (input.clear_layers === true) {
-      const had = (await sharedLayers($)).filter(l => l.coin === coin).length
+      const gone = (await sharedLayers($)).filter(l => l.coin === coin)
+      const had = gone.length
       const isHeld = had === 0 && listUnread.has('layers')
+      if (had > 0) nav.cleared.layers = gone
       if (!isHeld) await setLayers($, ((await read($, layerList)) ?? []).filter(l => l.coin !== coin))
       notes.push(isHeld ? unreadWords('layers', NOT_CLEARED) : had > 0 ? `Layers cleared on ${coin}.${someMissing('layers')}` : `No layers were on ${coin}.`)
     }
@@ -13501,6 +13928,8 @@ export const register: Register = (on, rawOptions) => {
     if (rmLayers.length > 0 && listUnread.has('layers') && !inReach.some(l => l.coin === coin)) notes.push(unreadWords('layers', NOT_CLEARED))
     else if (rmLayers.length > 0) {
       const r = removeLayers(inReach, coin, rmLayers)
+      const gone = inReach.filter(l => !r.next.includes(l))
+      if (gone.length > 0) nav.cleared.layers = gone
       await setLayers($, r.next)
       notes.push(...r.notes)
     }
@@ -13521,7 +13950,7 @@ export const register: Register = (on, rawOptions) => {
       if (r.next !== before) await setLayers($, r.next)
       const added = r.next.filter(l => l.coin === coin && !before.includes(l))
       if (added.length > 0) notes.push(`Painted ${added.map(l => l.name).join(', ')} on ${coin}.`)
-      notes.push(...r.notes)
+      notes.push(...r.notes, layersToCome(added, await drawnNow($)))
       // Only two lower panes show; indicators come first.
       const view = await seenChart($)
       if (view) {
@@ -13556,7 +13985,7 @@ export const register: Register = (on, rawOptions) => {
       const gone = before.filter(a => rmCoins.includes(a.coin.toUpperCase()))
       await setAlerts($, all => all.filter(a => !rmCoins.includes(a.coin.toUpperCase())))
       const isPractice = await replayIsOn($)
-      notes.push(gone.length > 0 ? `Removed ${gone.map(a => alertNow(a, isPractice)).join(', ')}.` : `No alerts on ${strings(input.remove_alerts).join(', ')}.`)
+      notes.push(gone.length > 0 ? `Removed ${gone.map(a => alertNow(a, isPractice)).join(', ')}.` : `No alerts on ${strings(input.remove_alerts).map(x => (/^hyperliquid:/i.test(x) ? `${bareWord(x.slice(12)).toUpperCase()} at Hyperliquid` : x)).join(', ')}.`)
     }
     if (Array.isArray(input.alerts) && input.alerts.length > 0) {
       const m = await marketNow($).catch(() => null)
@@ -13577,7 +14006,7 @@ export const register: Register = (on, rawOptions) => {
           notes.push(marketAwaited(m, given ?? '') ? `${MARKETS_AWAITED}, so the ${awaitedNames(given ?? '')} alert was not set.` : `No Hyperliquid perp named ${given}; nothing set. E.g. coin "BTC", "ETH" or "SOL".`)
           continue
         }
-        const late = await notFoundYet($, c)
+        const late = (await notFoundYet($, c)) ?? (given !== null && typeof o.price === 'number' && isByThousand(given, c) ? `${thousandWords(c, 0, null).why}. So no ${c} alert was set; give the price of one ${c}.` : null)
         if (late !== null) {
           notes.push(late)
           continue
@@ -13627,6 +14056,7 @@ export const register: Register = (on, rawOptions) => {
     if (input.guess === 'higher' || input.guess === 'lower') notes.push(await guessField($, input.guess))
     if (typeof input.readout === 'number' && Number.isFinite(input.readout)) notes.push(await readoutField($, input.readout))
     if (typeof input.save_layout === 'string') notes.push(await saveLayout($, input.save_layout))
+    notes.push(await offScaleSaid($, drawn, x => `view "prices ${x}"`))
     if (input.save === true) notes.push(await saveChart($))
     return { result: nextLast(await chartReport($, joinNotes(pre, [changed?.text ?? '', ...notes]), 0)) }
   })
@@ -13640,7 +14070,7 @@ export const register: Register = (on, rawOptions) => {
     // 1.5.7 chart_read, early (read-only: it writes nothing): B
     // (end of B's slot)
     if (typeof input.learn === 'string') return { result: await learnText($, input.learn) }
-    if (input.watchlist === true) return { result: `${await watchCheck($)}\n${dataLine((await read($, watch)) ?? DEFAULT_WATCH)}` }
+    if (input.watchlist === true) return { result: `${await watchCheck($)}\n${dataLine(await watchMine($))}` }
     if (typeof input.scan === 'string') return { result: await runScan($, input.scan) }
     if (input.export === 'pine' || input.export === 'python') {
       const code = await exportText($, input.export)
@@ -13723,7 +14153,7 @@ export const register: Register = (on, rawOptions) => {
               <Text>stale {ageText(age ?? 0)}</Text>
             </Box>
           ) : (
-            <Text dimColor>{isMarket(view.coin) ? 'round the clock on Hyperliquid' : coinFacts(view.coin, ctx && replayAt === 0 ? ctx.funding : null)}</Text>
+            <Text dimColor>{isMarket(view.coin) ? 'round the clock on Hyperliquid' : coinFacts(view.coin, ctx && replayAt === 0 ? ctx : null)}</Text>
           )}
         </Box>
       )
@@ -13742,7 +14172,7 @@ export const register: Register = (on, rawOptions) => {
       if (!ctx) return ''
       const lead = `${headName} ${fmtPrice(headPrice ?? ctx.price)}  24h ${fmtPct(headChange)}`.length
       let out = ''
-      for (const piece of [...(isMarket(view.coin) || isBrokerCoin(view.coin) ? [] : [fundingText(ctx.funding)]), `OI ${fmtUsd(ctx.openInterest === null ? null : ctx.openInterest * ctx.price)}`, `vol ${fmtUsd(ctx.dayVolume)}`]) {
+      for (const piece of [...(isMarket(view.coin) || isBrokerCoin(view.coin) ? [] : [coinFacts(view.coin, ctx)]), ...headSizes(view.coin, ctx, fmtUsd)]) {
         if (lead + out.length + 2 + piece.length > headCols) break
         out += `  ${piece}`
       }
@@ -13825,7 +14255,7 @@ export const register: Register = (on, rawOptions) => {
           : capRows
     // No wallet set: one muted line says where the member's own position would show (live chart only). In the terminal
     // it sits beside READ-ONLY on the foot line when both fit, so it costs the chart no row; else on a row of its own.
-    const isWalletless = replayAt === 0 && !tv.wallet && !startUnread.has('wallet') && !heldPos
+    const isWalletless = replayAt === 0 && !isBrokerCoin(view.coin) && !tv.wallet && !startUnread.has('wallet') && !heldPos
     const footRange = fan && fundOf(view.coin) ? ` · range from ${fundOf(view.coin)?.symbol}` : ''
     // With no prices yet: "loading" while they are read, "no candles yet" once the read failed (the line over the
     // chart says why), never "loading" under an error.
@@ -13874,9 +14304,12 @@ export const register: Register = (on, rawOptions) => {
     const termAgo = e.surface === 'terminal' ? Math.min(heldBack, Math.max(0, view.candles.length - termPlot)) : 0
     // A test's jump and a timeframe switch frame a trade for the candles this pane shows (paneCount).
     if (e.surface === 'terminal' && termPlot > 0 && replayAt === 0) paneCount = termPlot
+    termRoom = e.surface === 'terminal' && size ? { ...size, hasRow: !!input.compare } : null
     const termIn = termAgo > 0 ? pastInput({ ...input, studies: list }, termAgo) : { ...input, studies: list }
     const termFirst = termIn.candles[Math.max(0, termIn.candles.length - termPlot)]
     const termEnd = termIn.candles.at(-1)
+    const termSeen = size && termPlot > 0 ? layoutFor(termIn, size.columns).shown : []
+    if (termIn.compare && termSeen[0]) termIn.compare = { ...termIn.compare, from: termSeen[0].t }
     const termSpan = termAgo > 0 && termFirst && termEnd ? spanWords(termFirst.t, termEnd.t, isDaily, await $.clock.now()) : null
     const termPast = pastLineOf(
       reachNow,
@@ -13902,7 +14335,7 @@ export const register: Register = (on, rawOptions) => {
     } else if (e.surface === 'terminal') {
       if (size) {
         const { Raster } = $.ui.resolve(e)
-        const cells = isLine ? lineCells(termIn, size.columns, size.rows) : deskCells({ ...termIn, marks: withProgram(mine, progMarks), position: openLook, pickedKey, named: [...(await namedLayers($, view.coin, view.candles)), ...progDraw.named] }, size.columns, size.rows)
+        const cells = isLine ? narrowCells(termIn, size.columns, size.rows) : deskCells({ ...termIn, marks: withProgram(mine, progMarks), position: openLook, pickedKey, named: [...(await namedLayers($, view.coin, view.candles)), ...progDraw.named] }, size.columns, size.rows)
         picture = <Raster key="chart" columns={size.columns} rows={size.rows} cells={packCells(cells)} />
         axis = <Text dimColor>{timeAxis(termIn, view.interval, size.columns, fanLabel, isLine)}</Text>
       } else {
@@ -13960,7 +14393,7 @@ export const register: Register = (on, rawOptions) => {
         : `Explain my Lab desk chart, ${chartWords}, in plain words: what the price has been doing lately. Then paint the indicators that fit it best.`
     const quiz = `Quiz me on my practice chart, ${chartWords}: ask me one question about what it shows and what I expect next, without saying what came next. After I answer, show the next candles on the chart and tell me how I did.`
     const moveCursor = (by: number) => update($, cursor, n => Math.max(0, Math.min(view.candles.length - 1, n + by)))
-    const staleRow = isOld ? `Stale ${ageText(age ?? 0)}${view.error ? ` · ${staleReason(view.error)}` : ''} · retrying every ${period / 1000} s` : null
+    const staleRow = isOld ? `Stale ${ageText(age ?? 0)}${view.error ? ` · ${whyWords(view.error)}` : ''} · retrying every ${period / 1000} s` : null
     // (end of pane, shared)
     // 1.5.7 pane, app: C
     if (e.surface !== 'terminal') {
@@ -14013,6 +14446,7 @@ export const register: Register = (on, rawOptions) => {
       const zoomTo = zoomSteps(pitch, drawPitch, held, width ?? W)
       const viewFrom = held[Math.max(0, held.length - ago - nView)]
       const viewTo = held[held.length - 1 - ago]
+      if (drawn.compare && viewFrom) drawn.compare = { ...drawn.compare, from: viewFrom.t }
       // While a press reads older candles the line says so (pastLineOf), also on the live chart's first Earlier.
       const pastLine = isDrag ? null : pastLineOf(hasBar ? reachNow : null, view.coin, view.interval, ago > 0 && viewFrom && viewTo ? `Looking back: ${spanWords(viewFrom.t, viewTo.t, isDaily, await $.clock.now())} UTC. Press Now for the live chart.` : null)
       // The program's line: its longest words that keep to two lines here.
@@ -14069,11 +14503,12 @@ export const register: Register = (on, rawOptions) => {
           : // Framed where it is drawn (a 1h trade on 15m sits on the quarters that close with its hours).
             pressHeldTrade($, view, trades, v, k => deskCentre(pastIn, (tradeDrawn(k)[0] + tradeDrawn(k)[1]) / 2, tradeDrawn(k)))
       // The chart bar as the chart tool's view and trade fields press it (barLast): the same press, zoom and Trades ask.
-      if (hasBar) barLast = { stamp: await barStamp($), surface: 'desktop', press: pagePress, ...(isDrag ? { isDrag } : {}), zoom: zoomTo, showsMore: to => countAt(ZOOM_PITCH[to] ?? pitch, ago > 0 ? 1 : 0) > nView, trade: () => ({ coin: view.coin, interval: view.interval, live: nowCandles, n: countAt(ownPitch), pitch: ownPitch, pitches, countAt, liveCount: p => countAt(p, 0) }), heldBack: k => deskCentre(pastIn, (tradeDrawn(k)[0] + tradeDrawn(k)[1]) / 2, tradeDrawn(k)) }
+      if (hasBar) barLast = { stamp: await barStamp($), surface: 'desktop', press: pagePress, across: nView, ...(isDrag ? { isDrag } : {}), zoom: zoomTo, showsMore: to => countAt(ZOOM_PITCH[to] ?? pitch, ago > 0 ? 1 : 0) > nView, trade: () => ({ coin: view.coin, interval: view.interval, live: nowCandles, n: countAt(ownPitch), pitch: ownPitch, pitches, countAt, liveCount: p => countAt(p, 0) }), heldBack: k => deskCentre(pastIn, (tradeDrawn(k)[0] + tradeDrawn(k)[1]) / 2, tradeDrawn(k)) }
       const setNow = ids.length === 0 ? 'none' : (PRESET_CHIPS.find(([, set]) => { const m = PRESETS[set] ?? []; return m.length === ids.length && m.every(id => ids.includes(id)) })?.[1] ?? 'mine')
       const mixText = listText(ids)
+      if (hasBar) takeWish($, `${view.coin}|${view.interval}`)
       const showOptions = [
-        { value: 'none', label: 'Price only' },
+        { value: 'none', label: 'Price' },
         ...PRESET_CHIPS.map(([label, set]) => ({ value: set as string, label })),
         ...(setNow === 'mine' ? [{ value: 'mine', label: width !== undefined && width < 560 ? 'Your own set' : `Your own: ${mixText.length > 26 ? mixText.slice(0, 25) + '…' : mixText}` }] : []),
       ]
@@ -14103,10 +14538,17 @@ export const register: Register = (on, rawOptions) => {
       const tileValue = (t: { value: string }) => (isNarrow ? shortReading(t.value) : t.value)
       const tileText = (t: { label: string; value: string }) => `${t.label} ${tileValue(t)}`
       // The lines the readings take as one line of words: each reading stays whole, so they wrap reading by reading.
-      const tileLines = tiles && width !== undefined ? wrapRows(tiles.map(t => Math.ceil(tileText(t).length * 6.8)), Math.max(100, width), Math.ceil(READING_GAP.length * 6.8)) : 1
+      const linesOf = (lead: number) => wrapRows((tiles ?? []).map((t, i) => Math.ceil((tileText(t).length + (i === 0 ? lead : 0)) * 6.8)), Math.max(100, width ?? 0), Math.ceil(READING_GAP.length * 6.8))
+      const tileLines = tiles && width !== undefined ? linesOf(0) : 1
       // Wide enough: the three readings as plain words in one row, their question at its end; else one line of words,
       // and the question joins the buttons. No frame and no dots: an outline made the readings look like a button.
-      const tilesInRow = tiles !== null && width !== undefined && wrapRows([...tiles.map(t => Math.round(tileText(t).length * PX_PER_COL)), buttonPx(TILES_WHY)], width, READING_GAP_PX) === 1
+      const rowOf = (lead: number[]) => wrapRows([...lead, ...(tiles ?? []).map(t => Math.round(tileText(t).length * PX_PER_COL)), buttonPx(TILES_WHY)], width ?? 0, READING_GAP_PX)
+      const tilesInRow = tiles !== null && width !== undefined && rowOf([]) === 1
+      // While looking back the readings stay those of now and begin with that word: before them where they keep their
+      // lines with it, else in the place of the word Trend, so nothing in the pane moves.
+      const tileNow = ago > 0 ? 'Now:' : ''
+      const isNowApart = tilesInRow ? rowOf([Math.round(4 * PX_PER_COL)]) === 1 : linesOf(5) === tileLines
+      const tileLabel = (t: { label: string }, i: number) => (i === 0 && tileNow && !isNowApart ? 'Now' : t.label)
       // One press: Claude says what the readings mean, with the same reasons they were worked out from.
       const tilesAsk = tiles
         ? `In plain words, what do the three readings over my Lab desk chart (${chartWords}) mean right now? ${tiles.map(t => `${t.label}: ${t.value.replace(/ [▲▼]$/, '')}, because ${t.why}`).join('. ')}. Explain each one for a beginner in a sentence or two, then say what I could look at next on the chart.`
@@ -14155,16 +14597,26 @@ export const register: Register = (on, rawOptions) => {
       const ivName = isNarrow ? 'Time' : 'Timeframe'
       const ivLabel = (iv: string) => (isNarrow ? iv : (IV_WORDS[iv] ?? iv))
       const showName = showPickerLabel(width)
-      const showLabel = showOptions.find(o => o.value === setNow)?.label ?? ''
+      const longLabel = showOptions.find(o => o.value === setNow)?.label ?? ''
       // From 900 px the timeframes are buttons, one press each, where the row has room for them; else the picker.
-      const { px: ivButtonsPx, isButtons: hasIvButtons } = timeframeRow(width, pickPx('Coin', coinShown), pickPx(showName, showLabel), ivs)
-      const pickerRows = (withBroker: boolean) =>
-        wrapRows([pickPx('Coin', coinShown), ...(withBroker ? [pickPx('Broker', venueOf(view.coin))] : []), hasIvButtons ? ivButtonsPx : pickPx(ivName, ivLabel(view.interval)), pickPx(showName, showLabel)], width ?? 0, 16)
+      // These buttons and the Broker picker hang on the width alone, not on what is on the chart: a list of indicators that would push one away is called "Your own set".
+      const pickersFor = (label: string) => {
+        const showPx = Math.max(pickPx(showName, 'Your own set'), pickPx(showName, label))
+        const iv = timeframeRow(width, pickPx('Coin', coinShown), showPx, ivs)
+        const rows = (withBroker: boolean) =>
+          wrapRows([pickPx('Coin', coinShown), ...(withBroker ? [pickPx('Broker', venueOf(view.coin))] : []), iv.isButtons ? iv.px : pickPx(ivName, ivLabel(view.interval)), showPx], width ?? 0, 16)
+        return { iv, rows, key: [iv.isButtons, rows(true), rows(false)].join() }
+      }
+      const showLabel = pickersFor(longLabel).key === pickersFor('').key ? longLabel : 'Your own set'
+      const { iv: { isButtons: hasIvButtons }, rows: pickerRows } = pickersFor(showLabel)
       // The Broker picker stands beside the coin where it takes no row of its own from the chart; on another broker always, as the way back.
       const hasBroker = !onMarket && (theirs !== null || width === undefined || pickerRows(true) === pickerRows(false))
       // The chart takes what the pane has left: the px of everything around it, counting the rows that wrap.
       let priceH: number | undefined
       let lowerH: number | undefined
+      // In a low pane the picture's smallest size pushes the buttons under it out of sight: while the tour or practice asks
+      // for one of them they stand above it. Practice counts the line of the last guess always, so they never change places.
+      let isLow = false
       // By hand, the row under the pickers: where the chart stands (or what to try next), Now, and the Trades picker. One
       // height wherever the chart is, so nothing moves under a pull: the words are cut to the room there is.
       const isStill = isDesktop && replayAt > 0 && DRAG && handMem.can === 'yes'
@@ -14211,6 +14663,7 @@ export const register: Register = (on, rawOptions) => {
         if (isDoneNote) around += GUIDE_PAD_PX + block(wrapRows([Math.ceil(TOUR_DONE.length * 7.2), ...(doneHint ? [Math.min(width - 24, Math.ceil(TOUR_DONE_HINT.length * 6.8))] : []), buttonPx('Close')], width - 24, 16), CTRL_PX)
         // The return line is one row, cut at its end if a font runs wide: exactly one line, no estimate to get wrong.
         if (backLine) around += block(1, LINE_PX)
+        const toButtons = around + (isOld ? block(1, TILE_PX) : 0) + (replayAt > 0 && !resultLine ? LINE_PX : 0)
         // The two rows stand close together in one box; 10 px to spare, with one row as with two.
         if (caption) around += capRows * LINE_PX + 2 * GAP_PX
         if (showSetup) around += block(textLinesPx(setupWords.length + setupLink.length + 1, width), LINE_PX)
@@ -14227,6 +14680,7 @@ export const register: Register = (on, rawOptions) => {
         priceH = Math.round(Math.max(lowerCount === 0 ? 200 : 160, room - lowerCount * (lowerH ?? 0)))
         // The picture under the hand is a whole number of the module's rows tall (svg.ts rounds up): the px over go off here.
         if (isDrag) priceH = Math.max(140, priceH - (svgHeight(lowerCount, priceH, lowerH) % 20))
+        isLow = (guideStep > 0 || replayAt > 0) && toButtons + svgHeight(lowerCount, priceH, lowerH) > rows * ROW_PX
       }
       // Practice: the candle just guessed is marked on the chart while its result shows. The close check drops a
       // result left from another coin or timeframe.
@@ -14373,8 +14827,8 @@ export const register: Register = (on, rawOptions) => {
             </Text>
           )}
           <Box key="pickers" flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={1}>
-            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c, label: coinLabel(c) }))} value={view.coin} onSelect={v => void pressCoin($, v, view.interval)} />
-            {hasBroker && <Select key="broker" label="Broker" options={venues} value={theirs?.id ?? 'home'} onSelect={v => void pressBroker($, v)} />}
+            <Select key="coin" label="Coin" options={coins.map(c => ({ value: c, label: coinLabel(c) }))} value={view.coin} onSelect={v => void pickChart($, v, null)} />
+            {hasBroker && <Select key="broker" label="Broker" options={venues} value={theirs?.id ?? 'home'} onSelect={v => void pickChart($, null, v)} />}
             {hasIvButtons ? (
               <Box key="timeframes" flexDirection="row" columnGap={1}>
                 {ivs.map(iv => (
@@ -14387,7 +14841,7 @@ export const register: Register = (on, rawOptions) => {
             <Select
               key="show"
               label={showName}
-              options={showOptions}
+              options={showOptions.map(o => (o.value === setNow ? { ...o, label: showLabel } : o))}
               value={setNow}
               onSelect={v => {
                 if (v === 'none') void applyChange($, { clear: true })
@@ -14398,7 +14852,7 @@ export const register: Register = (on, rawOptions) => {
           {tiles && !tilesInRow && (
             <Text key="tiles-line" wrap="wrap">
               {tiles.flatMap((t, i) => [
-                <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? READING_GAP : ''}${t.label}\u00a0`}</Text>,
+                <Text key={`tl-${t.key}`} dimColor>{`${i > 0 ? READING_GAP : tileNow && isNowApart ? `${tileNow}\u00a0` : ''}${tileLabel(t, i)}\u00a0`}</Text>,
                 <Text key={`tv-${t.key}`} weight="bold" color={t.tone ?? undefined}>
                   {tileValue(t).replace(/ /g, '\u00a0')}
                 </Text>,
@@ -14408,11 +14862,12 @@ export const register: Register = (on, rawOptions) => {
           {tiles && tilesInRow && (
             <Box key="tiles" flexDirection="row" columnGap={3} alignItems="center">
               {/* Plain words, no frame and no dots: the readings are facts to read; the grey button at the end is the one to press. */}
-              {tiles.map(t => (
+              {tileNow !== '' && isNowApart && <Text key="tiles-now" dimColor>{tileNow}</Text>}
+              {tiles.map((t, i) => (
                 <Text key={`tile-${t.key}`} wrap="truncate-end">
-                  <Text key={`tl-${t.key}`} dimColor>{`${t.label} `}</Text>
+                  <Text key={`tl-${t.key}`} dimColor>{`${tileLabel(t, i)} `}</Text>
                   <Text key={`tv-${t.key}`} weight="bold" color={t.tone ?? undefined}>
-                    {t.value}
+                    {tileValue(t)}
                   </Text>
                 </Text>
               ))}
@@ -14460,12 +14915,12 @@ export const register: Register = (on, rawOptions) => {
               {progLine}
             </Text>
           )}
-          {chartPic}
-          {staleRow && (
+          {buttonsLast(isLow, chartPic,
+          staleRow && (
             <Box key="stale" {...STALE_BOX} alignSelf="flex-start">
               <Text wrap="truncate-end">{staleRow}</Text>
             </Box>
-          )}
+          ),
           <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={1}>
             {replayAt > 0
               ? [
@@ -14493,7 +14948,7 @@ export const register: Register = (on, rawOptions) => {
                   <Button key="test" label="Test an idea" variant={ago === 0 && !canRetry && guideStep === 3 ? 'primary' : undefined} onPress={() => void ask(tourAt === 3 ? TOUR_TEST_ASK : testAsk)} />,
                   ...(tiles && !tilesInRow ? [<Button key="tiles-why" label={TILES_WHY} onPress={() => void ask(tilesAsk)} />] : []),
                 ]}
-          </Box>
+          </Box>)}
           {caption && (
             <Box key="caption" flexDirection="column">
               <Text wrap="truncate-end">{caption.lineA}</Text>
@@ -14561,7 +15016,9 @@ export const register: Register = (on, rawOptions) => {
         ? pressTradeStep($, dir, { coin: view.coin, interval: view.interval, live: nowCandles, n: Math.max(1, termPlot), liveCount: () => (size ? layoutFor(input, size.columns).plot : termPlot) })
         : stepHeldTrade($, view, trades, pickedKey, dir, termPlot)
     // The terminal's keys as the chart tool's view and trade fields press them (barLast).
-    if (termPlot > 0 && replayAt === 0) barLast = { stamp: await barStamp($), surface: 'terminal', press: termPress, zoom: null, trade: () => ({ coin: view.coin, interval: view.interval, live: nowCandles, n: Math.max(1, termPlot), liveCount: () => (size ? layoutFor(input, size.columns).plot : termPlot) }), heldBack: k => backFor(view.candles, k, termPlot) }
+    if (termPlot > 0 && replayAt === 0) barLast = { stamp: await barStamp($), surface: 'terminal', press: termPress, across: termSeen.length, zoom: null, trade: () => ({ coin: view.coin, interval: view.interval, live: nowCandles, n: Math.max(1, termPlot), liveCount: () => (size ? layoutFor(input, size.columns).plot : termPlot) }), heldBack: k => backFor(view.candles, k, termPlot) }
+    // A terminal has none of what a view can wait for.
+    viewWish = null
     // The buttons by their labels, drawn row by row as navOf wrapped them.
     const navButton = (label: string) => {
       const iv = (PANE_INTERVALS as readonly string[]).indexOf(label)
@@ -14838,8 +15295,8 @@ export const register: Register = (on, rawOptions) => {
           const ctx = m?.coins[c]
           const ch = changePct(ctx)
           return (
-            <Button key={`coin-${c}`} plain onPress={() => void showChart($, c, interval, true)}>
-              {nameOf(c)} {ctx ? fmtPrice(ctx.price) : '-'} <Text color={ch === null ? 'inactive' : ch >= 0 ? 'success' : 'error'}>{fmtPct(ch, 1)}</Text>
+            <Button key={`coin-${c}`} plain onPress={() => (dropWish(), void showChart($, c, interval, true))}>
+              {nameOf(c)} {ctx ? fmtPrice(ctx.price) : '-'} <Text color={ch === null ? 'inactive' : ch >= 0 ? 'success' : 'error'}>{changeWords(ctx)}</Text>
             </Button>
           )
         })}

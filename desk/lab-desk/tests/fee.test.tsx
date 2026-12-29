@@ -86,13 +86,14 @@ test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one
       '· Crypto coins: 0.045%',
       '· Markets, each by its own rule: Gold 0.09%, S&P 500 0.009%',
       '· Other brokers: Kraken 0.8%, Coinbase 0.9%, Binance 0.05%, Bybit 0.055%; what a new account pays, unless yours',
-      "A fee in the ask (fee 0.02) wins over these; deep runs pay Binance's 0.05%.",
-      'Next: /lab-fee 0.035 sets your own, if Hyperliquid charges you less.',
+      "A fee in the ask (fee 0.02) wins over these; deep runs of Hyperliquid's coins pay Binance's 0.05%, a coin at another broker keeps that broker's fee.",
+      'If Hyperliquid charges you less, set your own: /lab-fee 0.035.',
+      'Next: /lab-test rsi < 40 hold 10',
     ].join('\n'),
   )
-  expect(await run('0.035')).toBe("Your fee is set: 0.035% a side on crypto coins. Markets scale it by their own rule: Gold 0.07%, S&P 500 0.007%. Tests, the Swarm and the Workshop use it from now on, kept by the desk on this PC; runs on years of Binance candles (the Workshop's usual on crypto) pay Binance's 0.05%.\nNext: /lab-test rsi < 40 hold 10 runs a test with it.")
+  expect(await run('0.035')).toBe("Your fee is set: 0.035% a side on crypto coins. Markets scale it by their own rule: Gold 0.07%, S&P 500 0.007%. Tests, the Swarm and the Workshop use it from now on, kept by the desk on this PC; runs on years of Binance candles (the Workshop's usual on crypto) pay Binance's 0.05%.\nNext: /lab-test rsi < 40 hold 10")
   expect(store.get('fees')).toEqual({ tier: 0.035, coins: {} })
-  expect(await run('gold 0.05')).toBe("Gold's fee is set: 0.05% a side for every test on Gold. Other coins and markets keep theirs.\nNext: /lab-fee shows the fees the tests use.")
+  expect(await run('gold 0.05')).toBe("Gold's fee is set: 0.05% a side for every test on Gold. Other coins and markets keep theirs.\nNext: /lab-fee")
   expect(store.get('fees')).toEqual({ tier: 0.035, coins: { 'xyz:GOLD': 0.05 } })
   expect(await run('')).toBe(
     [
@@ -101,9 +102,9 @@ test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one
       "· Markets, your fee scaled by each one's rule: S&P 500 0.007%, EUR/USD 0.007%",
       '· Other brokers: Kraken 0.8%, Coinbase 0.9%, Binance 0.05%, Bybit 0.055%; what a new account pays, unless yours',
       '· Set one by one: Gold 0.05%',
-      "A fee in the ask (fee 0.02) wins over these; deep runs pay Binance's 0.05%.",
+      "A fee in the ask (fee 0.02) wins over these; deep runs of Hyperliquid's coins pay Binance's 0.05%, a coin at another broker keeps that broker's fee.",
       "/lab-fee reset goes back to Hyperliquid's fees.",
-      'Next: /lab-test rsi < 40 hold 10 runs a test with yours.',
+      'Next: /lab-test rsi < 40 hold 10',
     ].join('\n'),
   )
   await run('sp500 0.01')
@@ -114,9 +115,9 @@ test('/lab-fee in its four forms: the fees used, 0.035 sets yours, gold 0.05 one
   // On a market's chart, that market is the one named.
   await $.command.run(typed('lab-chart', 'nvda 1h'))
   expect(await run('')).toContain("· Markets, your fee scaled by each one's rule: NVDA 0.007%\n")
-  expect(await run('reset')).toBe("Back to Hyperliquid's fees: 0.045% a side on crypto coins, and each market by its own rule (NVDA 0.009%). Your own fees are gone.\nNext: /lab-fee shows them.")
+  expect(await run('reset')).toBe("Back to Hyperliquid's fees: 0.045% a side on crypto coins, and each market by its own rule (NVDA 0.009%). Your own fees are gone.\nNext: /lab-fee")
   expect(store.has('fees')).toBe(false)
-  expect(await run('reset')).toBe("Back to Hyperliquid's fees: 0.045% a side on crypto coins, and each market by its own rule (NVDA 0.009%). You had set none.\nNext: /lab-fee shows them.")
+  expect(await run('reset')).toBe("Back to Hyperliquid's fees: 0.045% a side on crypto coins, and each market by its own rule (NVDA 0.009%). You had set none.\nNext: /lab-fee")
   // The help names it.
   expect((await $.command.run(typed('lab', 'help all'))).text ?? '').toContain('/lab-fee: the fees the tests use')
 })
@@ -127,10 +128,10 @@ test('/lab-fee takes "%", a name before or after the fee and names of several wo
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const run = async (args: string) => (await $.command.run(typed('lab-fee', args))).text ?? ''
-  expect(await run('5')).toBe("A fee a side is between 0 and 1%, so 5% can't be right.\nNext: /lab-fee 0.035 sets yours to 0.035% a side.")
-  expect(await run('gold 1%')).toBe("A fee a side is between 0 and 1%, so 1% can't be right.\nNext: /lab-fee gold shows its fee now.")
-  expect(await run('-0.01')).toBe("A fee a side is between 0 and 1%, so -0.01% can't be right.\nNext: /lab-fee 0.035 sets yours to 0.035% a side.")
-  expect(await run('NOPE 0.02')).toBe('No Hyperliquid perp or market named NOPE.\nNext: /lab-fee shows the fees the tests use.')
+  expect(await run('5')).toBe("A fee a side is between 0 and 1%, so 5% can't be right. Say it like /lab-fee 0.035.\nNext: /lab-fee")
+  expect(await run('gold 1%')).toBe("A fee a side is between 0 and 1%, so 1% can't be right.\nNext: /lab-fee gold")
+  expect(await run('-0.01')).toBe("A fee a side is between 0 and 1%, so -0.01% can't be right. Say it like /lab-fee 0.035.\nNext: /lab-fee")
+  expect(await run('NOPE 0.02')).toBe('No Hyperliquid perp or market named NOPE.\nNext: /lab-fee')
   expect(store.has('fees')).toBe(false)
   expect(await run('0.03%')).toContain('Your fee is set: 0.03% a side on crypto coins.')
   expect(await run('0.05 gold')).toContain("Gold's fee is set: 0.05% a side")
@@ -138,14 +139,14 @@ test('/lab-fee takes "%", a name before or after the fee and names of several wo
   expect(await run('eth 0')).toContain("ETH's fee is set: 0% a side")
   expect(store.get('fees')).toEqual({ tier: 0.03, coins: { 'xyz:GOLD': 0.05, 'xyz:SP500': 0.01, ETH: 0 } })
   expect(await run('0.035')).toContain('Fees you set one by one stay: Gold 0.05%, S&P 500 0.01%, ETH 0%.')
-  expect(await run('gold')).toBe('Tests on Gold pay 0.05% a side (your fee for Gold, set with /lab-fee). /lab-fee gold reset removes your own.\nNext: /lab-fee shows the fees the tests use.')
-  expect(await run('gold reset')).toBe("Gold's own fee is gone. Tests on Gold pay 0.07% a side (your fee set with /lab-fee, scaled by Gold's own rule).\nNext: /lab-fee shows the fees the tests use.")
-  expect(await run('nvda')).toBe("Tests on NVDA pay 0.007% a side (your fee set with /lab-fee, scaled by NVDA's own rule).\nNext: /lab-fee shows the fees the tests use.")
-  expect(await run('btc')).toBe('Tests on BTC pay 0.035% a side (your fee, set with /lab-fee).\nNext: /lab-fee shows the fees the tests use.')
+  expect(await run('gold')).toBe('Tests on Gold pay 0.05% a side (your fee for Gold, set with /lab-fee). /lab-fee gold reset removes your own.\nNext: /lab-fee')
+  expect(await run('gold reset')).toBe("Gold's own fee is gone. Tests on Gold pay 0.07% a side (your fee set with /lab-fee, scaled by Gold's own rule).\nNext: /lab-fee")
+  expect(await run('nvda')).toBe("Tests on NVDA pay 0.007% a side (your fee set with /lab-fee, scaled by NVDA's own rule).\nNext: /lab-fee")
+  expect(await run('btc')).toBe('Tests on BTC pay 0.035% a side (your fee, set with /lab-fee).\nNext: /lab-fee')
   expect(store.get('fees')).toEqual({ tier: 0.035, coins: { 'xyz:SP500': 0.01, ETH: 0 } })
   // A fee saved by hand out of range is not used.
   store.set('fees', { tier: 5, coins: { BTC: 'x', SOL: 0.02 } })
-  expect(await run('btc')).toBe("Tests on BTC pay 0.045% a side (Hyperliquid's fee for BTC).\nNext: /lab-fee shows the fees the tests use.")
+  expect(await run('btc')).toBe("Tests on BTC pay 0.045% a side (Hyperliquid's fee for BTC).\nNext: /lab-fee")
   expect(await run('sol')).toContain('Tests on SOL pay 0.02% a side (your fee for SOL, set with /lab-fee).')
 })
 
@@ -334,7 +335,7 @@ test('across mixes coins and markets, each paying its own fee, said in the first
   await $.command.run(typed('lab-chart', 'gold 4h'))
   const deep = String((await $.tool.call({ tool: TEST_TOOL_NAME, coins: ['HYPE', 'gold'], interval: '4h', enter: 'rsi < 38', exit: 'rsi > 55', deep: true } as never)).result ?? '')
   expect(deep).toMatch(/^· Gold: no years of history: Binance has no such market\.$/m)
-  expect(deep).toContain('open it, then /lab-test rsi < 38 exit rsi > 55 fee 0.05 on 4h deep.\nNext: /lab-chart HYPE 4h')
+  expect(deep).toContain('open it, then /lab-test rsi < 38 exit rsi > 55 on 4h deep.\nNext: /lab-chart HYPE 4h')
   // Open interest words: the market's row says why, the coin still runs.
   const oi = await across('oi change 24 > 10', { hold: 6, exit: undefined })
   expect(oi).toMatch(/^· Gold: open interest words are for crypto coins\.$/m)

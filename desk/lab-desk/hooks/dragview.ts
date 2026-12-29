@@ -1452,6 +1452,16 @@ export function dateTicks(bars: readonly Bar[], i: number, j: number, a: number,
   return out
 }
 
+/** How many round times a chart `w` px wide aims for: as many as fit the px its candles take, however few they are. */
+export const dateRoom = (w: number, candlesPx: number): number => Math.max(2, Math.min(Math.max(5, Math.min(12, Math.floor((w - 80) / 70))), Math.floor(candlesPx / 48)))
+
+/** Of the round times (`x` in px) those whose words stand clear of one another, a day before an hour; the others keep their line alone. */
+export function clearDates<T extends { x: number; text: string; isDay: boolean }>(all: readonly T[]): Set<T> {
+  const kept: T[] = []
+  for (const d of [...all.filter(e => e.isDay), ...all.filter(e => !e.isDay)]) if (kept.every(k => Math.abs(k.x - d.x) >= (k.text.length + d.text.length) * 3.7 + 6)) kept.push(d)
+  return new Set(kept)
+}
+
 // ---- The drawing, in cells ------------------------------------------------------------------------------------------
 
 /** A filled rectangle, in columns and rows. */
@@ -1652,13 +1662,17 @@ export function buildBlock(h: Hand, s: Size, taken: number): Block {
   }
   // Dates and arrows cost characters too, more of them the more candles there are to spare: a first plan with the least
   // of both, then the real one with those that the first one reaches. It never reaches further than the first.
-  const dates = Math.max(5, Math.min(12, Math.floor((geo.w - 80) / 70)))
+  const barPx = geo.right / across
+  const dates = dateRoom(geo.w, (j0 - i0 + 1) * barPx)
   type Few = { grid: Rect[]; dates: Word[]; arrows: Word[] }
   const few = (spare: number): Few => {
     const [a, b] = [Math.max(0, i0 - spare), Math.min(n - 1, j0 + spare)]
     const out: Few = { grid: [], dates: [], arrows: [] }
-    for (const d of dateTicks(bars, a, b, i0, j0, dates, stepOf(h) >= DAY).slice(-MOST_DATES)) {
+    const all = dateTicks(bars, a, b, i0, j0, dates, stepOf(h) >= DAY).slice(-MOST_DATES).map(d => ({ ...d, x: d.i * barPx }))
+    const clear = clearDates(all)
+    for (const d of all) {
       out.grid.push(rect(X(d.i) + bc / 2, top, pw, geo.base * ph - top, ink.grid))
+      if (!clear.has(d)) continue
       out.dates.push({ x: cut2(X(d.i) + bc / 2 - 6), w: 12, y: cut2(geo.base * ph + 0.15), text: d.text, ink: d.isDay ? ink.bright : ink.text })
     }
     for (const { t, i } of (feed.trades ?? []).map(t => ({ t, i: indexOf(bars, stepOf(h), t.t) })).filter(e => e.i >= a && e.i <= b).slice(-MOST_ARROWS)) {

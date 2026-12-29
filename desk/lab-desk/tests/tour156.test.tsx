@@ -36,8 +36,8 @@ const tool = async ($: { tool: { call: (i: never) => Promise<{ result?: unknown;
 }
 
 const SKIP_1 = 'Step 1 (Explain) skipped. You can do it any time: ask Claude "explain this chart".\nTour 2 of 3: press Practice and guess Higher or Lower for the next candle, then press Back to live.\nNext: /lab-chart practice'
-const SKIP_2 = `Step 2 (Practice) skipped. You can do it any time: /lab-chart practice.\nTour 3 of 3: your first test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`
-const LAST = `Step 3 (Test) is the last step. It ends when your first test runs; /lab tour off ends the tour now.\nNext: ask Claude "${STARTER_ASK}"`
+const SKIP_2 = `Step 2 (Practice) skipped. You can do it any time: /lab-chart practice.\nTour 3 of 3: your own test, on BTC 1h. Each different test is counted, so luck is judged fairly.\nNext: ask Claude "${STARTER_ASK}"`
+const LAST = `Step 3 (Test) is the last step. It ends when your test runs; /lab tour off ends the tour now.\nNext: ask Claude "${STARTER_ASK}"`
 const OFF = 'The tour is off. /lab tour starts it.\nNext: /lab tour'
 
 test('settled: the skip words, for the member and for their AI, are the plan\'s; one Next each that runs as typed', () => {
@@ -210,7 +210,7 @@ test('settled: skip to step 3, then the first test says Tour done; skipped steps
   expect(store.get('tourStep')).toBe(3)
   await warmSettled()
   const ran = (await $.command.run(typed('lab-test', 'rsi < 35 hold 24 stop 2% take profit 3%'))).text ?? ''
-  expect(ran).toMatch(/\nTour done\. You ran your first test\.\nNext: /)
+  expect(ran).toMatch(/\nTour done\. You ran your test\.\nNext: /)
   expect(store.get('tourStep')).toBe(0)
   expect(await pane.find({ type: 'Text', text: TOUR_DONE })).toBeTruthy()
   await pane.unmount()

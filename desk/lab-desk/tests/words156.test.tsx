@@ -30,7 +30,7 @@ function memStore(on: On, start: Record<string, unknown> = {}): Map<string, unkn
 
 // The banned-word check of tests/position.test.tsx.
 const BANNED = /\b(buy|sell|signals?|targets?|edge|expected move)\b/i
-const TAIL = 'A drawing only. Only orders resting on your exchange close a trade.'
+const TAIL = 'Just a drawing: a trade closes with an order resting on your exchange.'
 const TOLD = 'The desk tells you once when it gets there, while Claude Code is open. A price reached while it was closed is told at the next open.'
 const PLAN_SAYS = 'The desk can tell you when price gets to your stop, while Claude Code is open.'
 /** The whole text after the reply's last "Next: ". */
@@ -87,7 +87,7 @@ test('a price alert set, typed or by the tool, says once, while Claude Code is o
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const p = Math.round(w.price('BTC'))
   const typedSet = (await $.command.run(typed('lab-alert', `BTC above ${p + 500}`))).text ?? ''
-  expect(typedSet.endsWith(`. ${TOLD} /lab-alert lists them.`)).toBe(true)
+  expect(typedSet.endsWith(`. ${TOLD}\nNext: /lab-alert list`)).toBe(true)
   // By a price, and by "price above …" in a condition's place: the two tool notes.
   const byPrice = String((await $.tool.call({ tool: CHART_TOOL_NAME, coin: 'BTC', alerts: [{ price: p + 900 }] } as never)).result ?? '')
   expect(byPrice.split(TOLD)).toHaveLength(2)
@@ -137,7 +137,7 @@ test('help: /lab names tour next; /lab-test and /lab-trades name the 1.5.6 words
   expect(all).toContain('· /lab-test ... fill live size 1000: the dollars a trade for live fills ($10,000 by default)')
   expect(all).toContain('· /lab-trades check: does your position match your plan: a fresh read of your position and resting orders')
   expect(all).toContain("· /lab-trades check size 0.25: with your plan's size in coins (0.25 BTC)")
-  expect(all).toContain('· /lab-trades notice off: stop only the message that a position has no stop on Hyperliquid; notice on brings it back')
+  expect(all).toContain('· /lab-trades notice off: stop the message that a position has no stop on Hyperliquid; notice on brings it back')
   expect(all).not.toMatch(BANNED)
   // Each command's own help keeps the Next it had.
   expect(commandHelp('lab-test')?.split('\n').at(-1)).toBe('Next: /lab-test rsi < 30 exit rsi > 50')

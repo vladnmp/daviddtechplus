@@ -18,7 +18,7 @@ import { INK_SLOTS, INKS } from './svg'
 
 const AID_LINE = '// Written with the DaviddTech Aid rules (skool.com/daviddtech/about)'
 const CHECKS =
-  '// Checks: v6 · indicator only, no orders, so no costs or size · no higher timeframes · no future data · nothing live-only · no alerts'
+  '// Checks: v6 · an indicator, no orders, so no costs or size · no higher timeframes · no future data · nothing that needs live candles · no alerts'
 const UP = '#26a69a'
 const DOWN = '#ef5350'
 
@@ -175,9 +175,9 @@ function marksPine(marks: readonly Mark[]): string[] {
       return
     }
     if (m.kind === 'plan') {
-      // A plan is a drawing only: its three prices as lines from the candle it starts on, carried right.
+      // A plan is just a drawing: its three prices as lines from the candle it starts on, carried right.
       if (m.t === undefined || m.stop === undefined || m.take === undefined) return
-      out.push(`// Plan (a drawing only) from ${new Date(m.t).toISOString().slice(0, 16).replace('T', ' ')} UTC: ${m.stop < m.price ? 'long' : 'short'}, entry ${num(m.price)}, stop ${num(m.stop)}, take profit ${num(m.take)}`)
+      out.push(`// Plan (just a drawing) from ${new Date(m.t).toISOString().slice(0, 16).replace('T', ' ')} UTC: ${m.stop < m.price ? 'long' : 'short'}, entry ${num(m.price)}, stop ${num(m.stop)}, take profit ${num(m.take)}`)
       for (const [name, p, ink, w] of [['entry', m.price, 'color.gray', 1], ['stop', m.stop, DOWN, 2], ['take', m.take, UP, 2]] as const)
         out.push(`var line plan_${k}_${name} = line.new(${m.t}, ${num(p)}, ${m.t + 1}, ${num(p)}, xloc = xloc.bar_time, extend = extend.right, color = ${ink}, width = ${w})`)
       return

@@ -428,7 +428,7 @@ test('the card in practice reads up to the shown candle; with no answer it leave
   await w.clock.advance(2 * H)
   const gone = await run($, 'lab-ind', 'what ema 200')
   expect(gone).not.toMatch(/ now: | as of /)
-  expect(gone).toMatch(/\nNext: \/lab-ind ema 200 paints it\.$/)
+  expect(gone).toMatch(/\nNext: \/lab-ind ema 200$/)
   expect(await run($, 'lab-ind', 'what rsi')).toMatch(/\nBTC 1h as of 12:00 UTC: \d+\.\d\.\n/)
 })
 

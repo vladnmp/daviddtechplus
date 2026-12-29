@@ -68,7 +68,7 @@ test('#1 a coin or market with no closed candle yet on 1d or 1w: what happened a
   expect(await run($, 'lab-after', 'gold rsi < 40 on 1d')).toBe('History: Gold 1d has only 0 closed candles so far, too few to ask (50 needed).\nNext: /lab-after gold rsi < 40 on 4h')
   // Asked again later: the same, never "try again in a minute".
   expect(await run($, 'lab-after', 'kPEPE rsi < 40 on 1w')).not.toMatch(/Could not read|try again in a minute/)
-  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'SOL', when: 'rsi < 40', interval: '1d' })).toBe('Could not read SOL 1d history from Hyperliquid just now; try again in a minute.')
+  expect(await call($, HISTORY_TOOL_NAME, { mode: 'after', coin: 'SOL', when: 'rsi < 40', interval: '1d' })).toBe('Could not read SOL 1d history from Hyperliquid just now; try again in a minute.\nNext: ask Claude "try that again"')
   expect(ledgerKeys(store)).toEqual([])
   expect(await call($, READ_TOOL_NAME, {})).toMatch(/^Chart: BTC 1h,/m)
   await settle($)
@@ -219,8 +219,8 @@ test('#6 /lab-fee "0.035 now" and "reset now" are the member\'s own fee; "0.035 
   expect(await run($, 'lab-fee', 'reset now')).toMatch(/^Back to Hyperliquid's fees: .* Your own fees are gone\./)
   expect(store.get('fees')).toBeUndefined()
   expect(await run($, 'lab-fee', '0.03 for now')).toMatch(/^Your fee is set: 0\.03% a side on crypto coins\./)
-  expect(await run($, 'lab-fee', '0.035 net')).toBe('Nothing was changed: "net" after the fee reads as a word here (NET in capitals is the market).\nNext: /lab-fee 0.035 sets yours.')
-  expect(await run($, 'lab-fee', 'reset coin')).toBe('Nothing was changed: "coin" after the reset reads as a word here (COIN in capitals is the market).\nNext: /lab-fee shows the fees the tests use.')
+  expect(await run($, 'lab-fee', '0.035 net')).toBe('Nothing was changed: "net" after the fee reads as a word here (NET in capitals is the market).\nNext: /lab-fee 0.035')
+  expect(await run($, 'lab-fee', 'reset coin')).toBe('Nothing was changed: "coin" after the reset reads as a word here (COIN in capitals is the market).\nNext: /lab-fee')
   expect(store.get('fees')).toEqual({ coins: {}, tier: 0.03 })
   // The Next line runs as said: the member's own fee, never one set on the stock.
   expect(await run($, 'lab-fee', '0.035')).toMatch(/^Your fee is set: 0\.035% a side/)
@@ -238,7 +238,7 @@ test('#6 /lab-fee with the markets read down: "0.035 net" changes nothing and wa
   mock.clock(on, { now: NOW })
   const { store } = world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(await run($, 'lab-fee', '0.035 net')).toBe('Nothing was changed: "net" after the fee reads as a word here.\nNext: /lab-fee 0.035 sets yours.')
+  expect(await run($, 'lab-fee', '0.035 net')).toBe('Nothing was changed: "net" after the fee reads as a word here.\nNext: /lab-fee 0.035')
   expect(store.get('fees')).toBeUndefined()
   expect(await run($, 'lab-fee', '0.035 now')).toMatch(/^Your fee is set: 0\.035% a side on crypto coins\./)
   await settle($)

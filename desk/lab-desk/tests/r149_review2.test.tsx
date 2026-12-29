@@ -186,12 +186,12 @@ test('#5 a scan points its Next at a match, never at the chart already open', { 
   await run($, 'lab-chart', 'gold 4h')
   const none = await run($, 'lab-scan', 'rsi < 1')
   expect(none).toContain('No matches right now.')
-  expect(none).toMatch(/^Next: \/lab-watch picks the coins to scan\.$/m)
+  expect(none).toMatch(/^Next: \/lab-watch$/m)
   // Every coin matches: the first that is not the open chart.
   const all = await run($, 'lab-scan', 'rsi < 101')
   expect(all).toMatch(/^Matches: Gold /m)
   expect(all).not.toContain('/lab-chart gold 4h')
-  expect(all).toMatch(/^Next: \/lab-chart \S+ 4h opens it/m)
+  expect(all).toMatch(/^Next: \/lab-chart \S+ 4h$/m)
 })
 
 test('#6 a second look reads one-word market names with & or / whole: S&P500, s&p, USD/JPY', { timeoutMs: 20000 }, async ($, on) => {
@@ -341,9 +341,11 @@ test('#15 a second look: a market in capitals it did not take is said', { timeou
   world(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await run($, 'lab-chart', 'BTC 1h')
-  const nv = await call($, LOOK_TOOL_NAME, { idea: 'NVDA long here' })
-  expect(nv).toMatch(/\(BTC, long\)\./)
+  const nv = await call($, LOOK_TOOL_NAME, { idea: 'NVDA looks strong' })
+  expect(nv).toMatch(/\(BTC\)\./)
   expect(nv).toContain('NVDA in the idea is a market; this brief is on BTC, so ask which they meant')
+  // Named on its own it is taken, wherever it stands in the idea.
+  expect(await call($, LOOK_TOOL_NAME, { idea: 'NVDA long here' })).toMatch(/\(NVDA, long\)\./)
   expect(await call($, LOOK_TOOL_NAME, { idea: 'long NVDA here' })).not.toContain('in the idea is a market')
   await settle($)
 })

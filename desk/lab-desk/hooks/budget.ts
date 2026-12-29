@@ -147,5 +147,6 @@ function whole(n: number): string {
 export function loadLine(used: number, peak: number, isWaited: boolean): string {
   if (!(peak > SOFT_CAP) && !isWaited) return ''
   const waited = isWaited ? `; background reads waited above ${whole(SOFT_CAP)}` : ''
+  if (used > IP_LIMIT) return `Desk reads: ${whole(used)} this minute, over the ${whole(IP_LIMIT)} a minute Hyperliquid allows one PC, so it may refuse reads for a minute; they come back by themselves (top ${whole(peak)} in the last 10 min)${waited}.`
   return `Desk reads: ${whole(used)} of Hyperliquid's ${whole(IP_LIMIT)} a minute for this PC (top ${whole(peak)} in the last 10 min)${waited}.`
 }

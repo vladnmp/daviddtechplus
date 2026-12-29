@@ -140,12 +140,15 @@ test('zones only for the picked trade, the hovered one, or when two trades or fe
   expect(takeLines(resting(draw({ width: 1400 }, two)))).toBe(2)
   const three = tradesLayer([[n - 40, n - 38], [n - 30, n - 21, 'short'], [n - 15, n - 9]])
   expect(takeLines(resting(draw({ width: 1400 }, three)))).toBe(0)
-  // A zone stops over the volume band (its tallest bar's top).
+  // Over the volume band (its tallest bar's top) a zone is softer.
   const bars = [...picked.matchAll(/<path d="([^"]+)" fill="#(?:26a69a|ef5350)" fill-opacity="\.22"\/>/g)].flatMap(m => [...(m[1] ?? '').matchAll(/M[\d.-]+ ([\d.-]+)/g)].map(p => Number(p[1])))
   const volTop = Math.min(...bars)
-  const zones = [...resting(picked).matchAll(/<rect x="[\d.-]+" y="([\d.-]+)" width="[\d.]+" height="([\d.]+)" fill="#(?:26a69a|ef5350)" fill-opacity="[\d.]+"\/>/g)]
+  const zones = [...resting(picked).matchAll(/<rect x="[\d.-]+" y="([\d.-]+)" width="[\d.]+" height="([\d.]+)" fill="#(?:26a69a|ef5350)" fill-opacity="([\d.]+)"\/>/g)]
   expect(zones.length).toBeGreaterThan(0)
-  for (const m of zones) expect(Number(m[1]) + Number(m[2])).toBeLessThanOrEqual(volTop + 0.2)
+  for (const m of zones) {
+    if (m[3] === '.16') expect(Number(m[1]) + Number(m[2])).toBeLessThanOrEqual(volTop + 0.2)
+    else expect([m[3], Number(m[1]) >= volTop - 0.2]).toEqual(['.08', true])
+  }
 })
 
 test('the picked trade is drawn last at full strength with its tag, and keeps its label in a crowded narrow chart', () => {

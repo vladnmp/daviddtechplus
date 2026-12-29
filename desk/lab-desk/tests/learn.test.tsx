@@ -43,10 +43,10 @@ test('/lab-ind what rsi explains it and gives its value on the chart now', { tim
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const said: string[] = []
   for (const q of ['what rsi', 'what is stoch rsi?', 'explain macd', 'learn plot', 'what ema 200', 'what plot ta.ema(close, 5) - close']) said.push((await $.command.run(typed('lab-ind', q))).text ?? '')
-  expect(said[0]).toMatch(/^RSI 14: relative strength index, 0 to 100\.\nHow people read it: .+\nWatch: .+\nBTC 1h now: \d+\.\d\.\nNext: \/lab-ind rsi 14 paints it\.$/)
+  expect(said[0]).toMatch(/^RSI 14: relative strength index, 0 to 100\.\nHow people read it: .+\nWatch: .+\nBTC 1h now: \d+\.\d\.\nNext: \/lab-ind rsi 14$/)
   expect(said[1]).toMatch(/^Stoch RSI 3 3 14 14: /)
   expect(said[3]).toMatch(/^Plot: your own formula/)
-  expect(said[3]).toMatch(/Next: \/lab-ind plot ta\.ema\(close, 20\) - ta\.ema\(close, 50\) paints it/)
+  expect(said[3]).toMatch(/Next: \/lab-ind plot ta\.ema\(close, 20\) - ta\.ema\(close, 50\)/)
   expect(said[5]).toMatch(/BTC 1h now: -?[\d,.]+\./)
   expect((await $.command.run(typed('lab-ind', 'what nope'))).text).toMatch(/^No indicator called "nope"/)
   // Once painted, the card says so and points to Claude.

@@ -10,6 +10,7 @@ import type { On } from 'claude-code'
 
 import { COMMANDS } from '../hooks/help'
 import { ALERTS_TOOL, ALERTS_TOOL_NAME, CHART_TOOL_NAME, LOOK_TOOL, LOOK_TOOL_NAME, READ_TOOL_NAME, TEST_TOOL_NAME, TRADES_TOOL, TRADES_TOOL_NAME } from '../hooks/register'
+import { nextTip } from '../hooks/nextline'
 import { nextSuggestion } from '../hooks/tour'
 import { NOW, candlesFixture, engine, typed } from './fixtures'
 import { UNKNOWN_LINK } from './fixtures-r1'
@@ -20,8 +21,7 @@ import { OTHER, desk, posRow, stateOf } from './fixtures-y'
 const H = 3_600_000
 const LONG = { timeoutMs: 120_000 }
 
-/** The verbs that end a command in a Next line (NEXT_VERB in hooks/tour.ts) and the words that take something away (UNDO_WORD). */
-const VERB = /^(opens|paints|lists|says|puts|picks|changes|removes|hides|jumps|goes|checks|stops|makes|draws|shows|adds|saves|loads|turns|sets|finds|runs|gives|scores|again)$/
+/** The words that take something away (UNDO_WORD in hooks/tour.ts). */
 const UNDO = /(?:^|\s)(off|clear|remove|reset|stop|forget|none|undo)(?:\s|$)/i
 /** What a reply says when it did not know the words it was given. */
 const UNKNOWN = /^Usage: |No perp named|No Hyperliquid perp|not a wallet address|needs a comparison|^No layout called/
@@ -47,12 +47,13 @@ function nextOf(reply: string, where: string): string | null {
   }
   if (!/^\/lab(-[a-z-]+)?( |$)/.test(rest)) fail('neither a command nor an ask')
   if (!COMMANDS.some(c => rest.split(' ')[0] === `/${c.name}`)) fail('no such command')
-  const tip = nextSuggestion(reply)
+  // Tab offers the line whole, or nothing: a line that takes something away, or one with brackets the prompt box can't hold.
+  const tip = nextTip(reply)
   if (tip === null) {
-    if (!UNDO.test(rest) || /[.,;:]$/.test(rest)) fail('the prompt box offers nothing')
+    if (!UNDO.test(rest) && !/[()"]|:(?:\s|$)/.test(rest)) fail('the prompt box offers nothing')
     return rest
   }
-  if (rest !== tip && !(rest.startsWith(`${tip} `) && VERB.test(rest.slice(tip.length + 1).split(' ')[0] ?? ''))) fail(`the prompt box offers "${tip}"`)
+  if (rest !== tip) fail(`the prompt box offers "${tip}"`)
   return tip
 }
 
@@ -109,7 +110,7 @@ test('the words of these commands and the fields of these tools all have a case 
   // Checked against the help table and the tools' own fields, so a new word or field without a case fails here.
   const cases: Record<string, readonly string[]> = {
     lab: ['', 'help', 'help all', 'tour', 'tour next', 'tour off', 'new'],
-    'lab-watch': ['', 'BTC ETH gold', 'off'],
+    'lab-watch': ['', 'BTC ETH gold', 'add DOGE', 'list', 'off'],
     'lab-tv': ['', 'on', 'link https://…', 'score', 'off', 'clear'],
     'lab-trades': ['0x…', 'week', 'review', 'check', 'check size 0.25', 'notice off', 'off', 'live'],
     'lab-second-look': ['long SOL here'],
@@ -136,7 +137,10 @@ test('welcome, tour, help, watchlist, rules, second look, reset: each reply\'s N
   for (const c of COMMANDS) if (c.name !== 'lab') await run(c.name, 'help')
   // The watchlist: its own coin next, never one Hyperliquid does not list.
   expect(await run('lab-watch', '')).toMatch(/ Press a coin in it to open its chart; \/lab-watch off hides it\.\nNext: \/lab-chart BTC$/)
-  expect(await run('lab-watch', 'NOPE gold ETH')).toMatch(/ Not on Hyperliquid perps: NOPE\. [^\n]*\nNext: \/lab-chart gold$/)
+  expect(await run('lab-watch', 'NOPE gold ETH')).toMatch(/^No coin called NOPE here; [^\n]* \/lab-watch gold ETH is a new list\.\nNext: \/lab-watch add gold$/)
+  expect(await run('lab-watch', 'gold ETH')).toMatch(/\nNext: \/lab-chart gold$/)
+  expect(await run('lab-watch', 'add SOL')).toMatch(/Gold[^\n]*ETH[^\n]*SOL[^]*\nNext: \/lab/)
+  expect(await run('lab-watch', 'list')).toMatch(/Gold[^\n]*ETH[^\n]*SOL[^]*\nNext: \/lab/)
   await run('lab-watch', 'off')
   await run('lab', '')
   // Rules: the examples, one added, the list, what the file is for.
@@ -234,8 +238,8 @@ test('rules that cannot be read or written: nothing is changed, and Tab never ke
   Object.assign(mode, { read: true, write: false })
   const no = 'Could not write the rules just now; nothing was changed. Try again in a moment.\nNext: '
   expect(await run('lab-rules', 'add max 3 trades a day')).toBe(`${no}/lab-rules add max 3 trades a day`)
-  // Words the prompt box would cut at a verb, a comma or a bracket: the ask stands in, so half a rule is never kept.
-  for (const rule of ['no trade when price opens far away', 'one trade, then rest', 'risk 1% (never more)', 'no trade after a stop']) expect(await run('lab-rules', `add ${rule}`)).toBe(`${no}ask Claude "try that again"`)
+  // Words once cut at a verb, a comma or a bracket: the line is the whole rule, so half a rule is never kept.
+  for (const rule of ['no trade when price opens far away', 'one trade, then rest', 'risk 1% (never more)', 'no trade after a stop']) expect(await run('lab-rules', `add ${rule}`)).toBe(`${no}/lab-rules add ${rule}`)
   expect(kept.has('myRules')).toBe(false)
 })
 
@@ -258,7 +262,7 @@ test('your trades: every word and field, with no address, with one, with a leak,
   fills = tripFills(6)
   await clock.advance(10 * 60_000)
   await every()
-  expect(await run('lab-trades', 'review')).toMatch(/\nNext: \/lab-trades shows the trips so far on the chart\.\n/)
+  expect(await run('lab-trades', 'review')).toMatch(/\nNext: \/lab-trades\n/)
   fills = tripFills(150, true)
   await clock.advance(10 * 60_000)
   await every()
@@ -342,7 +346,7 @@ test('TradingView alerts: off, on with none, on with some, a dead link, and a sc
   await every()
   // The link again, its alerts kept already: the scorecard is next.
   await run('lab-tv', 'off')
-  expect(await run('lab-tv', `link ${HOOK}`)).toMatch(/\nNext: \/lab-tv score shows what came after each\.$/)
+  expect(await run('lab-tv', `link ${HOOK}`)).toMatch(/\nNext: \/lab-tv score$/)
   await back()
   isGone = true
   await clock.advance(61_000)

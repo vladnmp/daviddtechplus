@@ -58,7 +58,7 @@ test('an alert set in the other window stays when this one sets, removes or is t
   // Listed here at once, and taken off by its number.
   expect(await d.say('')).toMatch(/1\. BTC above 99,000\n2\. ETH above 4,000\n3\. SOL below 150\n/)
   d.other(all => [...all, alert('HYPE', 'above', 90)])
-  expect(await d.say('remove 3')).toBe('Removed SOL below 150.')
+  expect(await d.say('remove 3')).toBe('Removed SOL below 150.\nNext: /lab-alert list')
   expect(d.kept()).toEqual(['BTC above 99000', 'ETH above 4000', 'HYPE above 90'])
   d.other(all => [...all, alert('SOL', 'above', 300)])
   d.w.setPrice('BTC', 99_500)

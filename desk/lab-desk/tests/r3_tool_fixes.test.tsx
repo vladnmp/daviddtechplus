@@ -41,12 +41,12 @@ test('chart tool alerts: "> price" is set, clear plus set in one call keeps the 
   expect(moved).toMatch(/1 alert cleared\./)
   expect(moved).toMatch(/Alert set: BTC above [\d,]+\./)
   expect(text(await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ when: 'rsi' }] }))).toMatch(/needs a comparison/)
-  expect(text(await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ price: 4000, coin: 'ETH-PERP' }] }))).toMatch(/No Hyperliquid perp named ETH-PERP; nothing set\./)
-  expect(text(await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ when: 'rsi < 30', coin: 'BTC-PERP' }] }))).toMatch(/No Hyperliquid perp named BTC-PERP; nothing set\./)
+  expect(text(await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ price: 4000, coin: 'ETHX-PERP' }] }))).toMatch(/No Hyperliquid perp named ETHX-PERP; nothing set\./)
+  expect(text(await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ when: 'rsi < 30', coin: 'BTCX-PERP' }] }))).toMatch(/No Hyperliquid perp named BTCX-PERP; nothing set\./)
   expect(text(await $.tool.call({ tool: CHART_TOOL_NAME, alerts: [{ price: 4000, coin: 'eth' }] }))).toMatch(/Alert set: ETH above 4,000\./)
   const kept = (store.get('alerts') as { coin: string; price: number }[] | undefined) ?? []
   expect(kept.some(a => a.coin === 'BTC' && a.price === 4000)).toBe(false)
-  expect((await $.command.run(typed('lab-alert', 'ETH-PERP 4000'))).text).toMatch(/^No Hyperliquid perp named ETH-PERP\./)
+  expect((await $.command.run(typed('lab-alert', 'ETHX-PERP 4000'))).text).toMatch(/^No Hyperliquid perp named ETHX-PERP\./)
 })
 
 test('chart_test reads a whole rule in enter, and says a part given two ways', { timeoutMs: 20000 }, async ($, on) => {
@@ -87,8 +87,8 @@ test('skipped marks say why; a second look on an unknown coin builds nothing; re
   const trend = text(await $.tool.call({ tool: CHART_TOOL_NAME, marks: [{ kind: 'trend', time: '2026-11-15T00:00', price: 95000 }] }))
   expect(trend).toMatch(/1 mark\(s\) skipped: a trend line needs time, price, time2 and to/)
   expect(text(await $.tool.call({ tool: CHART_TOOL_NAME, marks: [{ label: 'x' }] }))).toMatch(/skipped: a level needs a price, a note a time inside the chart\./)
-  const look = text(await $.tool.call({ tool: LOOK_TOOL_NAME, idea: 'short btc at 120', coin: 'BTC-PERP' } as never))
-  expect(look).toMatch(/^Second look: no Hyperliquid perp named BTC-PERP\./)
+  const look = text(await $.tool.call({ tool: LOOK_TOOL_NAME, idea: 'short btc at 120', coin: 'BTCX-PERP' } as never))
+  expect(look).toMatch(/^Second look: no Hyperliquid perp named BTCX-PERP\./)
   expect(look).not.toMatch(/exactly the 3 strongest/)
   expect(text(await $.tool.call({ tool: SWARM_TOOL_NAME, rules: ['rsi < 30 hold 10', 'rsi < 30 hold 10'] } as never))).toBe('Swarm: the 2 rules given are the same rule; give at least 2 different ones.')
 })
@@ -103,7 +103,7 @@ test('an empty TradingView list points at /lab-tv on; the export field promises 
     return { value: { tool: `mcp__lab-desk__${e.name}` } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(text(await $.tool.call({ tool: ALERTS_TOOL_NAME, action: 'list' } as never))).toMatch(/^Next: \/lab-tv on sets them up\.$/m)
+  expect(text(await $.tool.call({ tool: ALERTS_TOOL_NAME, action: 'list' } as never))).toMatch(/^Next: \/lab-tv on$/m)
   const read = JSON.stringify(regs.find(r => r.name === 'chart_read')?.inputSchema ?? {})
   expect(read).toMatch(/Pine Script v6 \(with its marks\) or Python/)
   expect(read).not.toMatch(/indicators and marks as Pine Script v6 or Python/)

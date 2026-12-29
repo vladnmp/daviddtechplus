@@ -93,9 +93,10 @@ test('the rule itself: old lines fail it, new ones hold', () => {
     'A.\nNext: /lab-chart BTC 1h\nNext: /lab-ind list',
     'A.\nNext: /lab-nosuch',
     'A.\nNext: /lab-mark undo brings them back.',
+    'A.\nNext: /lab-chart ETH 15m opens another coin or timeframe.',
   ]
   for (const b of bad) expect([b, nextProblem(b) === '']).toEqual([b, false])
-  for (const g of ['No step.', 'A.\nNext: /lab-mark undo', 'A.\nNext: ask Claude "try that again"\nMarket data: Hyperliquid (public)', 'A.\nNext: /lab-chart ETH 15m opens another coin or timeframe.', 'A.\nNext: /lab-test ta.roc(close, 1) > 0.5 hold 1 on 1h']) expect([g, nextProblem(g)]).toEqual([g, ''])
+  for (const g of ['No step.', 'A.\nNext: /lab-mark undo', 'A.\nNext: ask Claude "try that again"\nMarket data: Hyperliquid (public)', 'A.\nNext: /lab-test ta.roc(close, 1) > 0.5 hold 1 on 1h']) expect([g, nextProblem(g)]).toEqual([g, ''])
 })
 
 test('Tab takes an alert of two prices whole; "or" ends a command only before another one', () => {

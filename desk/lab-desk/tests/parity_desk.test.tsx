@@ -34,7 +34,8 @@ test('fees, watchlist and rules with no chart open: their own words, nothing ope
   expect(said.rules).toMatch(/trading rules/)
   expect(await chart($, { watchlist: 'off' })).toBe(`Watchlist off. /lab-watch brings it back.\n${NO_CHART}`)
   for (const t of [said.fees, said.watch, said.rules]) expect(t).toContain(NO_CHART)
-  expect(w.store.has('watch')).toBe(false)
+  // Off hides the list and keeps it.
+  expect([w.store.get('watch'), w.store.get('watchOff')]).toEqual([['BTC', 'ETH'], true])
   // Nothing opened and no candles read.
   expect(await readText($)).toMatch(/No chart is open\./)
   expect(w.reads.length).toBe(0)
@@ -50,13 +51,13 @@ test('the same words typed: /lab-fee, /lab-watch and /lab-rules say what the fie
 
 test('close runs alone and says what was not done; chart_read says the pane is closed until a chart opens again', { timeoutMs: 60_000 }, async ($, on) => {
   await deskD($, on)
-  expect(await chart($, { close: true, add: ['rsi'] })).toBe('Chart pane closed.\nNot done in this call: add; ask again for those.\nNext: /lab-chart BTC 1h opens it again.')
+  expect(await chart($, { close: true, add: ['rsi'] })).toBe('Chart pane closed.\nNot done in this call: add; ask again for those.\nNext: /lab-chart BTC 1h')
   expect(await readText($)).toMatch(/\nThe chart pane is closed: chart with a coin opens it again\.\n/)
   expect(await readText($)).toMatch(/\nIndicators: none\.\n/)
   await chart($, { coin: 'BTC' })
   expect(await readText($)).not.toMatch(/The chart pane is closed/)
   // The typed command is the same function.
-  expect(await run($, 'lab-chart', 'close')).toBe('Chart pane closed.')
+  expect(await run($, 'lab-chart', 'close')).toBe('Chart pane closed.\nNext: /lab-chart BTC 1h')
 })
 
 test('reset: ask shows the list and wipes nothing; everything wipes only after that list, within 10 minutes, once', { timeoutMs: 60_000 }, async ($, on) => {
@@ -189,8 +190,8 @@ test('chart_alerts off and clear, chart_trades keep: the /lab-tv and /lab-trades
   const w = await deskD($, on)
   const off = await call($, ALERTS_TOOL_NAME, { action: 'off' })
   expect(off).toBe(await run($, 'lab-tv', 'off'))
-  expect(off).toMatch(/^TradingView alerts off: the desk stopped reading them\./)
-  expect(await call($, ALERTS_TOOL_NAME, { action: 'clear' })).toBe('0 kept alerts dropped from this PC, and their pins.')
+  expect(off).toMatch(/^TradingView alerts were not on, and none are kept here\./)
+  expect(await call($, ALERTS_TOOL_NAME, { action: 'clear' })).toBe('No TradingView alerts are kept on this PC, so there was nothing to clear.\nNext: /lab-tv')
   const address = `0x${'ab'.repeat(20)}`
   const kept = await call($, TRADES_TOOL_NAME, { wallet: address, keep: true })
   expect(kept).toMatch(/^Kept 0x\S+ on this PC; it is never sent to DaviddTech\.\n/)

@@ -5,7 +5,7 @@ import { LONG, desk } from './fixtures-br'
 
 const OPEN = ['', 'when ', 'tell me when ', 'alert me if ', 'please ping me once ', 'the price of ', 'if ']
 /** A name as typed, and how the desk writes that coin; null when there is no such coin. */
-const NAMES: readonly [string, string | null][] = [['btc', 'BTC'], ['$SOL', 'SOL'], ['bitcoin', null], ['gold', 'Gold'], ['s&p 500', 'S&P 500'], ['wif', null], ['', 'ETH']]
+const NAMES: readonly [string, string | null][] = [['btc', 'BTC'], ['$SOL', 'SOL'], ['bitcoin', 'BTC'], ['shiba', null], ['gold', 'Gold'], ['s&p 500', 'S&P 500'], ['wif', null], ['', 'ETH']]
 const VERBS = [' above ', ' hits ', ' ', ' goes below ', ' reaches ', ' > ', ' at ']
 const TAILS = ['', ' breakout', ' or below 7', ' and tell me', ', retest']
 const BROKER = ['', ' on kraken', ' on coinbase', ' on hyperliquid', ' at binance']

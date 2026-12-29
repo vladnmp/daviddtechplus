@@ -45,8 +45,10 @@ test('the band is off until /lab-watch; then four coins with price and 24h chang
 test('/lab-watch sets the coins (kept in the store), a narrow band is one cut line, off hides it', { timeoutMs: 20000 }, async ($, on) => {
   const w = engine(on)
   mock.clock(on, { now: NOW })
-  const store = memStore(on)
-  const r = await $.command.run(typed('lab-watch', 'sol kpepe xyz'))
+  // XYZ was listed when it was saved; typed now, a word that is no coin changes nothing.
+  const store = memStore(on, { watch: ['SOL', 'kPEPE', 'XYZ'] })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const r = await $.command.run(typed('lab-watch', ''))
   expect(r.text).toContain('SOL, kPEPE, XYZ')
   expect(r.text).toContain('Not on Hyperliquid perps: XYZ.')
   expect(store.get('watch')).toEqual(['SOL', 'kPEPE', 'XYZ'])
@@ -58,7 +60,8 @@ test('/lab-watch sets the coins (kept in the store), a narrow band is one cut li
 
   const off = await $.command.run(typed('lab-watch', 'off'))
   expect(off.text).toContain('Watchlist off')
-  expect(store.has('watch')).toBe(false)
+  // Off hides it: the list stays saved, as the reply says.
+  expect(store.get('watch')).toEqual(['SOL', 'kPEPE', 'XYZ'])
   const gone = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await gone.find({ type: 'Text' }))?.text).toBe('engine')
   await gone.unmount()

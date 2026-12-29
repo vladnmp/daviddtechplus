@@ -56,7 +56,7 @@ test('/lab-mark says when a 13th mark took the oldest off', { timeoutMs: 20000 }
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(typed('lab-chart', 'BTC 1h'))
   const text = (await $.command.run(typed('lab-mark', '65000 resistance'))).text ?? ''
-  expect(text).toMatch(/^Drew level 65,000 resistance on BTC\. BTC keeps 12 marks, so the oldest came off\. \/lab-mark lists them/)
+  expect(text).toMatch(/^Drew level 65,000 resistance on BTC\. BTC keeps 12 marks, so the oldest came off\.\nNext: \/lab-alert 65000$/)
   const room = (await $.command.run(typed('lab-mark', 'clear'))).text
   expect(room).toBe('Marks cleared on BTC.\nNext: /lab-mark undo')
   expect((await $.command.run(typed('lab-mark', '64000 floor'))).text).not.toMatch(/came off/)
